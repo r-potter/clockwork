@@ -27,13 +27,14 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clockwork_rhi::{
-    Barrier, CommandBuffer, CommandList, CullMode, Extent2d, Extent3d, GpuResources, GpuTimepoint,
-    Layout, Program, Queue, QueueKind, Rect2d, RenderPassDesc, RenderState, RhiResult, Sampler,
-    SubmitDesc, Texture, TextureView, TransientFrame, Viewport,
+    Barrier, Buffer, CommandBuffer, CommandList, CullMode, Extent2d, Extent3d, GpuResources,
+    GpuTimepoint, Layout, Program, Queue, QueueKind, Rect2d, RenderPassDesc, RenderState,
+    RhiResult, Sampler, SubmitDesc, Texture, TextureView, TransientFrame, Upload, Viewport,
 };
 
 use super::{FrameGraph, running};
-use crate::commands::{self, Bound, BoundTexture};
+use crate::commands::{self, Bound, BoundBuffer, BoundTexture};
+use crate::desc::{BufferKind, TextureKind};
 use crate::live::LiveResources;
 use crate::pass::{Binding, ComputeRecorder, PassDesc, PassKind};
 use crate::push_data::{self, PushValue};
@@ -47,16 +48,34 @@ use crate::{
 };
 
 /// One frame's inputs.
-///
-/// Imports and uploads arrive later in `graph-execute`.
 #[derive(Debug)]
 pub struct Frame<'a> {
     /// The texture the frame renders to, as the output's description says.
     pub output: Texture,
+    /// The caller's resources the graph imports, each by the name the
+    /// description imports it as. Each must be in the accesses its import
+    /// says it's in before the frame, and is left in those it says after.
+    /// A name the description doesn't import is ignored, so one list can
+    /// serve several techniques. A name given twice panics.
+    pub imports: &'a [(&'a str, Resource)],
+    /// Uploads to acquire before the first pass, and wait for. Their
+    /// acquire barriers are recorded at the start of the first graphics
+    /// batch, which waits for their timepoints. A frame that fails acquires
+    /// none of them, so give them to the next frame again.
+    pub uploads: &'a [Upload],
     /// The frame's transient memory, which the caller has begun, and passes
     /// allocate per-draw data from. Every list is translated before
     /// [`FrameGraph::execute`] returns, so the caller can end it then.
     pub transient: &'a TransientFrame,
+}
+
+/// A resource the caller gives a frame, which the graph imports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resource {
+    /// A texture.
+    Texture(Texture),
+    /// A buffer.
+    Buffer(Buffer),
 }
 
 /// The last graphics batch of a frame: its command buffers, and the
@@ -152,23 +171,25 @@ impl Recording {
         }
     }
 
-    /// Binds the handles of the frame: `output` as the output of `desc`,
-    /// and `live`'s resources.
+    /// Binds the handles of `frame`: its output as the output of `desc`,
+    /// each of its imports `desc` imports, and `live`'s resources.
     ///
     /// # Panics
     ///
     /// Panics, naming it, if a pass `plan` runs uses a resource with no
-    /// handle, or sizes its dispatch by an import with none, or in debug
-    /// builds, if `output` isn't of the format and size
-    /// the plan's output is described as.
+    /// handle, or sizes its dispatch by an import with none, if the frame
+    /// gives a texture for a buffer `desc` imports, or a buffer for a
+    /// texture, or gives a name twice, or in debug builds, if its output isn't of the format and
+    /// size the plan's output is described as.
     fn bind(
         &mut self,
         desc: &GraphDesc,
         plan: &Plan,
-        output: Texture,
+        frame: &Frame<'_>,
         resources: &dyn GpuResources,
         live: &LiveResources,
     ) {
+        let output = frame.output;
         let bound = &mut self.bound;
         bound.textures.clear();
         bound.textures.resize(desc.textures.len(), None);
@@ -196,6 +217,57 @@ impl Recording {
             layers: info.array_layers,
             fresh: false,
         });
+        let imported_texture = |name: &str| {
+            desc.textures.iter().position(|texture| {
+                texture.name == name && matches!(texture.kind, TextureKind::Imported(_))
+            })
+        };
+        let imported_buffer = |name: &str| {
+            desc.buffers.iter().position(|buffer| {
+                buffer.name == name && matches!(buffer.kind, BufferKind::Imported(_))
+            })
+        };
+        for (index, &(name, resource)) in frame.imports.iter().enumerate() {
+            assert!(
+                !frame.imports[..index]
+                    .iter()
+                    .any(|&(other, _)| other == name),
+                "frame gives \"{name}\" to frame graph \"{}\" twice",
+                plan.label
+            );
+            let (given, imported) = match resource {
+                Resource::Texture(texture) => {
+                    if let Some(index) = imported_texture(name) {
+                        let info = resources.texture_info(texture);
+                        bound.textures[index] = Some(BoundTexture {
+                            texture,
+                            mips: info.mip_levels,
+                            layers: info.array_layers,
+                            fresh: false,
+                        });
+                        continue;
+                    }
+                    ("texture", imported_buffer(name).map(|_| "buffer"))
+                }
+                Resource::Buffer(buffer) => {
+                    if let Some(index) = imported_buffer(name) {
+                        bound.buffers[index] = Some(BoundBuffer {
+                            buffer,
+                            fresh: false,
+                        });
+                        continue;
+                    }
+                    ("buffer", imported_texture(name).map(|_| "texture"))
+                }
+            };
+            if let Some(imported) = imported {
+                panic!(
+                    "frame gives \"{name}\" as a {given}, but frame graph \"{}\" imports it as a \
+                     {imported}",
+                    plan.label
+                );
+            }
+        }
         live.bind(bound);
         for planned in &plan.passes {
             let pass = &plan.expanded[planned.pass].pass;
@@ -236,10 +308,16 @@ impl Recording {
         }
     }
 
-    /// Records the frame's first list, with `handover`, and its last, with
-    /// the barriers at the end of `plan`.
-    fn record_ends(&mut self, plan: &Plan, handover: &[Barrier]) {
+    /// Records the frame's first list, with the acquire barriers of
+    /// `uploads` and `handover`, and its last, with the barriers at the end
+    /// of `plan`.
+    fn record_ends(&mut self, plan: &Plan, uploads: &[Upload], handover: &[Barrier]) {
         self.start.reset();
+        for upload in uploads {
+            if !upload.acquire.is_empty() {
+                self.start.barrier(&upload.acquire);
+            }
+        }
         if !handover.is_empty() {
             self.start.barrier(handover);
         }
@@ -286,7 +364,8 @@ impl Recording {
 
     /// Translates the recorded lists of `plan`'s batches, a job per
     /// translation unit on `workers`, and submits each batch but the last
-    /// to its queue in `queues`, returning the last.
+    /// to its queue in `queues`, returning the last. The first graphics
+    /// batch, which acquires the frame's uploads, waits for `uploads`.
     ///
     /// Every list is translated before any batch is submitted, so a failure
     /// to translate leaves the frame unrun. A failure to submit a batch
@@ -307,6 +386,7 @@ impl Recording {
         plan: &Plan,
         queues: &[Arc<dyn Queue>; 3],
         workers: &dyn WorkerPool,
+        uploads: &[GpuTimepoint],
     ) -> RhiResult<FinalBatch> {
         let passes: Vec<&CommandList> = self
             .lists
@@ -373,6 +453,11 @@ impl Recording {
             while unit_batches.next_if_eq(&index).is_some() {
                 command_buffers.push(translated.next().expect("one result per unit")?);
             }
+            let wait_for = if Some(index) == first_graphics {
+                uploads
+            } else {
+                &[]
+            };
             if index == last {
                 assert_eq!(
                     batch.kind,
@@ -382,10 +467,13 @@ impl Recording {
                 );
                 return Ok(FinalBatch {
                     command_buffers,
-                    wait_for: Vec::new(),
+                    wait_for: wait_for.to_vec(),
                 });
             }
-            queue(queues, batch.kind).submit(SubmitDesc::new(command_buffers))?;
+            queue(queues, batch.kind).submit(SubmitDesc {
+                command_buffers,
+                wait_for,
+            })?;
         }
         unreachable!("a plan has a batch")
     }
@@ -746,7 +834,8 @@ impl FrameGraph {
     /// Returns the compile errors if the technique's graph doesn't compile,
     /// or the RHI's error if a resource can't be created, a recorder
     /// returns one, or translating or submitting fails. No frame is run,
-    /// and the next tries again.
+    /// and the next tries again: its uploads weren't acquired, so give them
+    /// to the next frame too.
     ///
     /// # Panics
     ///
@@ -780,8 +869,8 @@ impl FrameGraph {
             recording.plan = Some(prepared.number);
         }
         let desc = technique.desc();
-        recording.bind(desc, plan, frame.output, &**resources, prepared.live);
-        recording.record_ends(plan, prepared.live.handover());
+        recording.bind(desc, plan, frame, &**resources, prepared.live);
+        recording.record_ends(plan, frame.uploads, prepared.live.handover());
         let shared = Shared {
             plan,
             desc,
@@ -794,7 +883,12 @@ impl FrameGraph {
             data,
         };
         recording.record_passes(&shared, workers)?;
-        let final_batch = recording.submit(plan, queues, workers)?;
+        let uploads: Vec<GpuTimepoint> = frame
+            .uploads
+            .iter()
+            .map(|upload| upload.timepoint)
+            .collect();
+        let final_batch = recording.submit(plan, queues, workers, &uploads)?;
         prepared.live.frame_submitted(plan);
         Ok(final_batch)
     }

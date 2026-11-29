@@ -10,17 +10,17 @@ use std::sync::Arc;
 use clockwork_diagnostics::capture::TestSession;
 use clockwork_rhi::test_support::backend_options;
 use clockwork_rhi::{
-    Access, AddressMode, Barrier, BufferDesc, BufferUsage, CommandList, Extent2d, Extent3d, Filter,
-    Format, GpuAddress, GraphicsApi, MemoryLocation, QueueKind, RhiError, SamplerDesc, SubmitDesc,
-    TextureCopy, TextureDataLayout, TextureDesc, TextureDimension, TextureUsage, TextureView,
-    create,
+    Access, AddressMode, Barrier, Buffer, BufferDesc, BufferUsage, CommandList, Extent2d, Extent3d,
+    Filter, Format, GpuAddress, GraphicsApi, MemoryLocation, QueueKind, RenderHardwareInterface,
+    RhiError, SamplerDesc, SubmitDesc, Texture, TextureCopy, TextureDataLayout, TextureDesc,
+    TextureDimension, TextureUsage, TextureView, Upload, Uploader, create,
 };
 
 use crate::test_shaders::{self, TestProgram};
 use crate::{
     Attachment, ComputeRecorder, Constant, DispatchSize, ExecuteError, Frame, FrameGraph,
-    GraphDesc, OUTPUT, OutputDesc, Recorders, SamplerSettings, Serial, TargetMip, Technique,
-    TextureId, TextureSize, TransientTexture,
+    GraphDesc, ImportDesc, OUTPUT, OutputDesc, Recorders, Resource, SamplerSettings, Serial,
+    TargetMip, Technique, TextureId, TextureSize, TransientTexture,
 };
 
 /// The output's width and height, in texels.
@@ -35,20 +35,46 @@ const EXTENT: Extent3d = Extent3d::new_2d(SIZE, SIZE);
 /// How many bytes the output's texels take, tightly packed.
 const BYTES: u64 = (SIZE * SIZE * 4) as u64;
 
+/// What a test gives the frames [`render_with`] renders, made on its device.
+#[derive(Default)]
+struct Inputs {
+    /// The resources the graph imports, by name, given every frame.
+    imports: Vec<(&'static str, Resource)>,
+    /// The uploads the first frame acquires and waits for.
+    uploads: Vec<Upload>,
+    /// Textures to destroy once the frames finish.
+    textures: Vec<Texture>,
+    /// Buffers to destroy once the frames finish.
+    buffers: Vec<Buffer>,
+    /// The uploader that made the uploads, kept until the frames finish.
+    uploader: Option<Uploader>,
+}
+
 /// Renders `frames` frames of `graph` with `programs`, created for its
 /// technique, and `recorders`, to a 4 × 4 RGBA8 output, created for it,
 /// waiting for each, and returns the output's texels after the last, or the
 /// error of the first frame that fails. Everything it creates is destroyed
 /// either way.
-///
-/// A decoy texture view and sampler take the first slots of the heaps,
-/// before the graph's, so a pass that reads slot 0, as one with missing
-/// push data would, doesn't read what it should by chance.
 fn render(
     graph: GraphDesc,
     programs: &[(&str, TestProgram)],
     recorders: &Recorders<()>,
     frames: usize,
+) -> Result<Vec<u8>, ExecuteError> {
+    render_with(graph, programs, recorders, frames, |_| Inputs::default())
+}
+
+/// [`render`], with the imports and uploads `inputs` makes on the device.
+///
+/// A decoy texture view and sampler take the first slots of the heaps,
+/// before the graph's, so a pass that reads slot 0, as one with missing
+/// push data would, doesn't read what it should by chance.
+fn render_with(
+    graph: GraphDesc,
+    programs: &[(&str, TestProgram)],
+    recorders: &Recorders<()>,
+    frames: usize,
+    inputs: impl FnOnce(&dyn RenderHardwareInterface) -> Inputs,
 ) -> Result<Vec<u8>, ExecuteError> {
     let session = TestSession::new();
     let rhi = create(GraphicsApi::Vulkan, None, &backend_options(&session))
@@ -109,6 +135,7 @@ fn render(
         after: Access::CopyRead.into(),
     };
 
+    let inputs = inputs(&*rhi);
     let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
     let mut frame_graph = FrameGraph::new(Arc::clone(&resources), queues, "test");
     let programs = programs
@@ -129,6 +156,8 @@ fn render(
         let executed = frame_graph.execute(
             &Frame {
                 output,
+                imports: &inputs.imports,
+                uploads: if frame == 0 { &inputs.uploads } else { &[] },
                 transient: &transient,
             },
             &output_desc,
@@ -186,6 +215,13 @@ fn render(
         }
     };
     drop(frame_graph);
+    drop(inputs.uploader);
+    for texture in inputs.textures {
+        resources.destroy_texture(texture);
+    }
+    for buffer in inputs.buffers {
+        resources.destroy_buffer(buffer);
+    }
     resources.destroy_buffer(readback);
     resources.destroy_texture(output);
     resources.destroy_texture(decoy);
@@ -484,4 +520,214 @@ fn dispatched_passes_cover_their_mip() {
 fn dispatched_passes_run_a_fixed_size() {
     let texels = dispatch_and_copy(|_| DispatchSize::Groups([2, 2, 1]));
     assert_eq!(texels, coordinate_texels());
+}
+
+/// Texels for the 4 × 4 output: the top half red and the bottom half blue.
+fn halves() -> Vec<u8> {
+    let half = (SIZE * SIZE / 2) as usize;
+    let mut texels = [255, 0, 0, 255].repeat(half);
+    texels.extend([0, 0, 255, 255].repeat(half));
+    texels
+}
+
+/// A 4 × 4 texture of the output's format that's copied to and sampled.
+fn sampled_texture(label: &str) -> TextureDesc<'_> {
+    TextureDesc {
+        label,
+        dimension: TextureDimension::D2,
+        format: FORMAT,
+        extent: EXTENT,
+        mip_levels: 1,
+        array_layers: 1,
+        usage: TextureUsage::COPY_DESTINATION | TextureUsage::SAMPLED,
+    }
+}
+
+/// Adds to `graph` a fullscreen pass that copies `source` to the output,
+/// sampling it with a nearest sampler.
+fn show(graph: &mut GraphDesc, source: TextureId) {
+    let nearest = graph.sampler(
+        "nearest",
+        SamplerSettings::new(Filter::Nearest, AddressMode::ClampToEdge),
+    );
+    let output = graph.output();
+    graph
+        .fullscreen_pass("show", "sample texture")
+        .colour(output, Attachment::Discard)
+        .bind(source, Access::FragmentShaderSampledRead)
+        .bind_sampler(nearest);
+}
+
+/// The caller's buffer and texture are used by the passes that import
+/// them, from the accesses their imports say they're in, and left in those
+/// they say after: a pass copies a buffer the host wrote to an imported
+/// texture, which a fullscreen pass samples, over two frames.
+#[test]
+fn imported_resources_are_read_and_written() {
+    let mut graph = GraphDesc::new("imports");
+    let colours = graph.import_buffer(
+        "colours",
+        ImportDesc {
+            before: Access::HostWrite.into(),
+            after: Access::HostWrite.into(),
+        },
+    );
+    let canvas = graph.import_texture(
+        "canvas",
+        ImportDesc {
+            before: Access::None.into(),
+            after: Access::FragmentShaderSampledRead.into(),
+        },
+    );
+    graph
+        .transfer_pass("copy", "copy")
+        .read(colours, Access::CopyRead)
+        .write(canvas, Access::CopyWrite);
+    show(&mut graph, canvas);
+
+    let mut recorders = Recorders::new();
+    recorders.transfer("copy", |context, (), commands| {
+        commands.copy_buffer_to_texture(
+            context.buffer_address("colours"),
+            TextureDataLayout::tightly_packed(FORMAT, EXTENT),
+            TextureCopy {
+                texture: context.texture("canvas"),
+                mip: 0,
+                layers: 0..1,
+                origin: [0; 3],
+                extent: EXTENT,
+            },
+        );
+        Ok(())
+    });
+
+    let texels = render_with(
+        graph,
+        &[("sample texture", test_shaders::sample_texture())],
+        &recorders,
+        2,
+        |rhi| {
+            let resources = rhi.resources();
+            let colours = resources
+                .create_buffer(&BufferDesc {
+                    label: "colours",
+                    size: BYTES,
+                    usage: BufferUsage::COPIES,
+                    location: MemoryLocation::Upload,
+                })
+                .expect("the buffer is created");
+            resources.write_buffer(colours, 0, &halves());
+            let canvas = resources
+                .create_texture(&sampled_texture("canvas"))
+                .expect("the texture is created");
+            Inputs {
+                imports: vec![
+                    ("colours", Resource::Buffer(colours)),
+                    ("canvas", Resource::Texture(canvas)),
+                ],
+                textures: vec![canvas],
+                buffers: vec![colours],
+                ..Inputs::default()
+            }
+        },
+    )
+    .expect("the frames render");
+    assert_eq!(texels, halves());
+}
+
+/// A frame's uploads are acquired before its first pass, which waits for
+/// them: a fullscreen pass samples a texture uploaded with the RHI's
+/// uploader, which the graph imports in the accesses the upload leaves it
+/// in.
+#[test]
+fn uploads_are_acquired_and_waited_for() {
+    let mut graph = GraphDesc::new("upload");
+    let picture = graph.import_texture(
+        "picture",
+        ImportDesc {
+            before: Access::FragmentShaderSampledRead.into(),
+            after: Access::FragmentShaderSampledRead.into(),
+        },
+    );
+    show(&mut graph, picture);
+
+    let texels = render_with(
+        graph,
+        &[("sample texture", test_shaders::sample_texture())],
+        &Recorders::new(),
+        1,
+        |rhi| {
+            let resources = Arc::clone(rhi.resources());
+            let picture = resources
+                .create_texture(&sampled_texture("picture"))
+                .expect("the texture is created");
+            let mut uploader = Uploader::new(
+                Arc::clone(&resources),
+                Arc::clone(rhi.queue(QueueKind::Transfer)),
+                Arc::clone(rhi.queue(QueueKind::Graphics)),
+                "uploads",
+            );
+            uploader
+                .upload_texture(
+                    TextureCopy {
+                        texture: picture,
+                        mip: 0,
+                        layers: 0..1,
+                        origin: [0; 3],
+                        extent: EXTENT,
+                    },
+                    &halves(),
+                    Access::FragmentShaderSampledRead,
+                )
+                .expect("the upload is recorded");
+            let upload = uploader.flush().expect("the upload is flushed");
+            Inputs {
+                imports: vec![("picture", Resource::Texture(picture))],
+                uploads: vec![upload],
+                textures: vec![picture],
+                uploader: Some(uploader),
+                ..Inputs::default()
+            }
+        },
+    )
+    .expect("the frame renders");
+    assert_eq!(texels, halves());
+}
+
+/// A frame that gives an import's name twice panics, naming it.
+#[test]
+#[should_panic(expected = "frame gives \"canvas\" to frame graph \"twice\" twice")]
+fn an_import_given_twice_panics() {
+    let mut graph = GraphDesc::new("twice");
+    let canvas = graph.import_texture(
+        "canvas",
+        ImportDesc {
+            before: Access::None.into(),
+            after: Access::FragmentShaderSampledRead.into(),
+        },
+    );
+    show(&mut graph, canvas);
+    let _ = render_with(
+        graph,
+        &[("sample texture", test_shaders::sample_texture())],
+        &Recorders::new(),
+        1,
+        |rhi| {
+            let resources = rhi.resources();
+            let first = resources
+                .create_texture(&sampled_texture("first"))
+                .expect("the texture is created");
+            let second = resources
+                .create_texture(&sampled_texture("second"))
+                .expect("the texture is created");
+            Inputs {
+                imports: vec![
+                    ("canvas", Resource::Texture(first)),
+                    ("canvas", Resource::Texture(second)),
+                ],
+                textures: vec![first, second],
+                ..Inputs::default()
+            }
+        },
+    );
 }
