@@ -14,6 +14,9 @@ const FULLSCREEN: &[(ShaderStage, &CStr)] = &[
     (ShaderStage::Fragment, c"fragmentMain"),
 ];
 
+/// The stage of a compute pass's program, and its entry point.
+const COMPUTE: &[(ShaderStage, &CStr)] = &[(ShaderStage::Compute, c"main")];
+
 /// A test program's SPIR-V and stages.
 pub(crate) struct TestProgram {
     /// The program's label.
@@ -75,6 +78,17 @@ pub(crate) fn buffer_colour() -> TestProgram {
         "buffer colour",
         include_bytes!(concat!(env!("OUT_DIR"), "/buffer_colour.spv")),
         FULLSCREEN,
+    )
+}
+
+/// A compute program that writes each texel of the storage view whose
+/// heap index is in its push data with its coordinates, in workgroups of
+/// 3 × 3 (`shaders/tests/fill_texels.slang`).
+pub(crate) fn fill_texels() -> TestProgram {
+    TestProgram::new(
+        "fill texels",
+        include_bytes!(concat!(env!("OUT_DIR"), "/fill_texels.spv")),
+        COMPUTE,
     )
 }
 
