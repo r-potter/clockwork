@@ -340,7 +340,7 @@ Translating several lists at once is also the first remedy for design 0002's mis
 ### Ownership and lifetimes
 
 - **`FrameGraph`** owns the current plan, the transient and persistent resources and aliasing heaps it created, and a command list per pass, reused each frame. It holds an `Arc<dyn GpuResources>` and the `Arc<dyn Queue>`s. Dropping it destroys what it created, through deferred destruction.
-- **A `Technique`** owns the programs and samplers it created, and destroys them when it's dropped. `FrameGraph` holds the running technique, and `set_technique` drops the old one once its replacement is installed.
+- **A `Technique`** owns its programs, whether it compiled them or was given them, and the samplers it created, and destroys them when it's dropped. `FrameGraph` holds the running technique, and `set_technique` drops the old one once its replacement is installed.
 - **Imports, uploads and the transient frame** are the caller's, borrowed for one `execute`.
 - **Command buffers** are submitted within `execute`, except the last graphics batch's, which the caller presents or submits.
 - **Handles in a plan** are indices into the plan's own tables, not RHI handles, so a plan is pure data that can be compiled, compared and snapshotted with no GPU. The executor maps them to RHI handles when it creates the resources.
@@ -616,6 +616,13 @@ pub struct FinalBatch {
 }
 
 impl Technique {
+    /// A technique that renders `desc` with `programs`, which the caller
+    /// created and the technique now owns, creating the samplers `desc`
+    /// declares. `load` builds one with this.
+    ///
+    /// # Errors
+    /// Returns an error if a sampler can't be created.
+    pub fn new(desc: GraphDesc, programs: Vec<(String, Program)>, resources: &Arc<dyn GpuResources>) -> RhiResult<Self>;
     /// Loads a technique file, and compiles its programs.
     ///
     /// # Errors
@@ -881,3 +888,4 @@ Filled in at close-out.
 | 2026-11-27 | Revised during `graph-plan`: the property test that the checker rejects a plan with a barrier removed covers only barriers the plan needs. The compiler still records some it could leave out, which `TODO.md` lists: one on an import past the mips and layers its passes name, a global barrier another orders, one at the end of the frame the caller's own ordering covers, and one from the last frame's reads to the same reads of a persistent texture ("Test plan") |
 | 2026-11-27 | Revised during `graph-execute`: a persistent resource's description, which must be unchanged for it to keep its contents across a compile, includes the usage derived from its accesses, since a resource's usage is fixed when it's created. A new plan that uses a persistent resource in a new way, such as sampling a texture it only wrote, recreates it, and its contents are lost ("Executing") |
 | 2026-11-28 | Revised during `graph-execute`: recorders return `RhiResult<()>`, and `PassContext::texture_index` returns `RhiResult<DescriptorIndex>`, since indexing a view writes its descriptor the first time, which fails when the resource heap is full. The error reaches the caller of `execute`, which returns `RhiError`s ("Error handling"), rather than panicking in a recorder that has nowhere to return it. `PassContext::extent` is the output's size for a pass with no attachments ("Recorders", "API") |
+| 2026-11-29 | Revised during `graph-execute`: `Technique::new` builds a technique from a description and programs the caller created, which it owns, and creates the description's samplers. `graph-execute` tests the executor with graphs built in Rust, before `graph-techniques` brings technique files, and `Technique::load` will build on it. It panics if two programs share a name, or a fullscreen or compute pass the graph records names a program it isn't given, since those are mistakes in the code that built it, and destroys the programs as the panic unwinds, since it owns them from the start ("Ownership and lifetimes", "API") |

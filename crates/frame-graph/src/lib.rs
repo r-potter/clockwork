@@ -12,8 +12,13 @@
 //!
 //! So far the crate has the description and the compiler, [`compile()`],
 //! for one queue, with [`check()`], which checks a plan against the rules
-//! independently of the compiler, after every compile in debug builds. The
-//! executor follows.
+//! independently of the compiler, after every compile in debug builds. Of
+//! the executor, it has what the renderer gives it: a [`Technique`], which
+//! owns a description's programs and samplers; [`Recorders`], which record
+//! the passes a technique leaves to code, told about their pass by a
+//! [`PassContext`] and recording through [`RasterCommands`],
+//! [`ComputeCommands`] and [`TransferCommands`]; and a [`WorkerPool`] to
+//! record on. The `FrameGraph` that runs them follows.
 
 mod barriers;
 mod check;
@@ -25,6 +30,8 @@ mod desc;
 mod describe;
 mod error;
 mod expand;
+#[cfg(test)]
+mod fake_resources;
 mod grid;
 mod inputs;
 mod pass;
@@ -36,6 +43,7 @@ mod recording;
 mod render_passes;
 mod resources;
 mod schedule;
+mod technique;
 mod units;
 mod validate;
 mod workers;
@@ -55,4 +63,5 @@ pub use pass::{
 };
 pub use recorders::{PassContext, Recorders};
 pub use recording::{ComputeCommands, RasterCommands, TransferCommands};
+pub use technique::Technique;
 pub use workers::{Serial, WorkerPool};
