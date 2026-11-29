@@ -13,6 +13,7 @@
 //! Until it does, the frame's timings aren't collected.
 
 use std::collections::VecDeque;
+use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -56,21 +57,23 @@ impl PassTimings {
             .and_then(|timing| timing.duration)
     }
 
-    /// The passes' times in `submissions`, a frame's, in the order they
-    /// were submitted: each command buffer's outermost scopes, which are
-    /// the passes'.
-    pub(crate) fn from_submissions(submissions: &[SubmissionTimings]) -> Self {
-        let passes = submissions
-            .iter()
-            .flat_map(|submission| &submission.command_buffers)
-            .flat_map(|command_buffer| &command_buffer.scopes)
-            .filter(|scope| scope.depth == 0)
-            .map(|scope| PassTiming {
-                pass: scope.label.clone(),
-                duration: scope.duration,
-            })
-            .collect();
-        Self { passes }
+    /// Replaces these timings with the passes' times in `submissions`, a
+    /// frame's, which it empties, in the order they were submitted: each
+    /// command buffer's outermost scopes, which are the passes'. The
+    /// scopes' labels are moved, and the list's memory kept.
+    pub(crate) fn fill(&mut self, submissions: &mut Vec<SubmissionTimings>) {
+        self.passes.clear();
+        self.passes.extend(
+            submissions
+                .drain(..)
+                .flat_map(|submission| submission.command_buffers)
+                .flat_map(|command_buffer| command_buffer.scopes)
+                .filter(|scope| scope.depth == 0)
+                .map(|scope| PassTiming {
+                    pass: scope.label,
+                    duration: scope.duration,
+                }),
+        );
     }
 }
 
@@ -86,6 +89,11 @@ pub(crate) struct FrameTimings {
     pending: VecDeque<Vec<GpuTimepoint>>,
     /// The most recent frame whose timings have been collected.
     latest: Option<PassTimings>,
+    /// The timings `collect` fills before they replace `latest`, which
+    /// then become these, so the two lists' memory is kept.
+    next: PassTimings,
+    /// The submissions' timings `collect` takes, kept for their memory.
+    submissions: Vec<SubmissionTimings>,
 }
 
 impl FrameTimings {
@@ -141,15 +149,16 @@ impl FrameTimings {
                     return Ok(());
                 }
             }
-            let mut submissions = Vec::with_capacity(timepoints.len());
+            self.submissions.clear();
             for &timepoint in timepoints {
                 if let Some(timings) = queue(timepoint).take_timings(timepoint)? {
-                    submissions.push(timings);
+                    self.submissions.push(timings);
                 }
             }
-            let timings = PassTimings::from_submissions(&submissions);
-            if !timings.passes.is_empty() {
-                self.latest = Some(timings);
+            self.next.fill(&mut self.submissions);
+            if !self.next.passes.is_empty() {
+                let previous = self.latest.replace(mem::take(&mut self.next));
+                self.next = previous.unwrap_or_default();
             }
             self.pending.pop_front();
         }
@@ -208,7 +217,7 @@ mod tests {
     /// command buffer, and recorders' nested scopes are left out.
     #[test]
     fn passes_are_the_outermost_scopes() {
-        let submissions = [
+        let mut submissions = vec![
             SubmissionTimings {
                 command_buffers: vec![CommandBufferTimings {
                     label: "shadows + scene".to_owned(),
@@ -227,7 +236,9 @@ mod tests {
             },
         ];
 
-        let timings = PassTimings::from_submissions(&submissions);
+        let mut timings = PassTimings::default();
+        timings.fill(&mut submissions);
+        assert!(submissions.is_empty(), "the submissions are taken");
         let passes: Vec<_> = timings
             .passes()
             .iter()

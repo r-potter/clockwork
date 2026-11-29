@@ -30,3 +30,8 @@ proptest.workspace = true
 name = "compile"
 # Criterion has its own harness.
 harness = false
+
+[[bench]]
+name = "execute"
+# Criterion has its own harness.
+harness = false
