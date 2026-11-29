@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use clockwork_rhi::{QueueId, QueueKind};
 
-use crate::barriers::{PlannedBarrier, barriers};
+use crate::barriers::{PartEnd, PlannedBarrier, barriers};
 use crate::check::check;
 use crate::cull::cull;
 use crate::dependencies::{Dependencies, dependencies};
@@ -57,6 +57,9 @@ pub struct Plan {
     pub(crate) passes: Vec<PlannedPass>,
     /// The range of `barriers` recorded after the last group.
     pub(crate) end_of_frame: Range<usize>,
+    /// The accesses each part of a persistent resource that a pass uses is
+    /// left in at the end of the frame.
+    pub(crate) ends: Vec<PartEnd>,
 }
 
 /// A run of groups on one queue, submitted together.
@@ -204,6 +207,7 @@ fn compile_scheduled(
         barriers: derived.barriers,
         passes,
         end_of_frame: derived.end_of_frame,
+        ends: derived.ends,
     };
     if cfg!(debug_assertions) {
         assert_no_hazards(desc, &plan);

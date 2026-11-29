@@ -96,6 +96,20 @@ pub(crate) struct Barriers {
     pub(crate) groups: Vec<Range<usize>>,
     /// The range of `barriers` recorded after the last group.
     pub(crate) end_of_frame: Range<usize>,
+    /// The accesses each part of a persistent resource that a pass uses is
+    /// left in at the end of the frame.
+    pub(crate) ends: Vec<PartEnd>,
+}
+
+/// The accesses a part of a persistent resource is left in at the end of a
+/// frame, which the executor moves a kept resource to before the first
+/// frame after a compile (see [`PlannedBarrier::from_last_frame`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PartEnd {
+    /// The part: a part of a texture, or a buffer.
+    pub(crate) target: BarrierTarget,
+    /// The accesses it's left in.
+    pub(crate) accesses: AccessSet,
 }
 
 /// The barriers into a subresource this frame, by their indices.
@@ -251,6 +265,7 @@ pub(crate) fn barriers(
         }
     }
     let end_of_frame = start..barriers.len();
+    let ends = persistent_ends(desc, &textures, &buffers, &barriers);
     let mut combined = Vec::with_capacity(barriers.len());
     let groups = groups
         .into_iter()
@@ -261,7 +276,43 @@ pub(crate) fn barriers(
         barriers: combined,
         groups,
         end_of_frame,
+        ends,
     }
+}
+
+/// The accesses each part of each persistent resource of `desc` is left in
+/// at the end of the frame: each used cell of its grid in `textures`, or
+/// the buffer in `buffers`, by the latest of `barriers` into it.
+fn persistent_ends(
+    desc: &GraphDesc,
+    textures: &[Grid<Option<Used>>],
+    buffers: &[Option<Used>],
+    barriers: &[PlannedBarrier],
+) -> Vec<PartEnd> {
+    let mut ends = Vec::new();
+    for (index, (texture, grid)) in desc.textures.iter().zip(textures).enumerate() {
+        if !matches!(texture.kind, TextureKind::Persistent(_)) {
+            continue;
+        }
+        for (cell, used) in grid.cells.iter().enumerate() {
+            if let Some(used) = used {
+                let (mips, layers) = grid.bounds(cell);
+                ends.push(PartEnd {
+                    target: BarrierTarget::Texture(index, Subresource { mips, layers }),
+                    accesses: barriers[used.latest].after,
+                });
+            }
+        }
+    }
+    for (index, (buffer, used)) in desc.buffers.iter().zip(buffers).enumerate() {
+        if let (BufferKind::Persistent { .. }, Some(used)) = (&buffer.kind, used) {
+            ends.push(PartEnd {
+                target: BarrierTarget::Buffer(index),
+                accesses: barriers[used.latest].after,
+            });
+        }
+    }
+    ends
 }
 
 /// Appends to `combined` the barriers `recorded` together, those of a group
@@ -518,39 +569,52 @@ mod tests {
         TransientTexture,
     };
 
-    /// The barriers of `desc`, finished, compiled as written, one line per
-    /// pass and barrier, in the order they're recorded.
-    fn derived(desc: &GraphDesc) -> Vec<String> {
+    /// `desc`, finished, its expanded passes, the schedule that runs them
+    /// as written, and that schedule's barriers.
+    fn derive(desc: &GraphDesc) -> (GraphDesc, Vec<ExpandedPass>, Scheduled, Barriers) {
         let desc = finished(desc);
         let inputs = inputs();
         let validated = validate(&desc, &inputs).expect("the graph is valid");
-        let passes = &validated.passes;
-        let dependencies = dependencies(&desc, passes);
-        let kept = cull(&desc, passes, &dependencies);
+        let passes = validated.passes;
+        let dependencies = dependencies(&desc, &passes);
+        let kept = cull(&desc, &passes, &dependencies);
         let scheduled = schedule(Schedule::AsWritten, &kept);
         let derived = barriers(
             &desc,
             &inputs.output,
             &validated.textures,
-            passes,
+            &passes,
             &scheduled,
         );
+        (desc, passes, scheduled, derived)
+    }
+
+    /// `target`, one of `desc`'s, as a line names it.
+    fn target_name(desc: &GraphDesc, target: &BarrierTarget) -> String {
+        let range = |range: &Range<u32>| match range.end {
+            Subresource::REMAINING => format!("{}..", range.start),
+            end => format!("{}..{end}", range.start),
+        };
+        match target {
+            BarrierTarget::Texture(index, part) => format!(
+                "{} mips {} layers {}",
+                desc.textures[*index].name,
+                range(&part.mips),
+                range(&part.layers)
+            ),
+            BarrierTarget::Buffer(index) => desc.buffers[*index].name.clone(),
+            BarrierTarget::Global => "all memory".to_owned(),
+        }
+    }
+
+    /// The barriers of `desc`, finished, compiled as written, one line per
+    /// pass and barrier, in the order they're recorded.
+    fn derived(desc: &GraphDesc) -> Vec<String> {
+        let (desc, passes, scheduled, derived) = derive(desc);
+        let passes = &passes;
 
         let line = |barrier: &PlannedBarrier| {
-            let range = |range: &Range<u32>| match range.end {
-                Subresource::REMAINING => format!("{}..", range.start),
-                end => format!("{}..{end}", range.start),
-            };
-            let target = match &barrier.target {
-                BarrierTarget::Texture(index, part) => format!(
-                    "{} mips {} layers {}",
-                    desc.textures[*index].name,
-                    range(&part.mips),
-                    range(&part.layers)
-                ),
-                BarrierTarget::Buffer(index) => desc.buffers[*index].name.clone(),
-                BarrierTarget::Global => "all memory".to_owned(),
-            };
+            let target = target_name(&desc, &barrier.target);
             let carried = if barrier.from_last_frame {
                 " (from the last frame)"
             } else {
@@ -848,6 +912,51 @@ mod tests {
             "  target mips 0..1 layers 0..: CopyWrite -> FragmentShaderSampledRead",
         ];
         assert_eq!(derived(&graph), lines);
+    }
+
+    /// The plan records the accesses each part of a persistent resource a
+    /// pass uses ends the frame in, by the parts its grid splits it into,
+    /// and nothing for transient resources, imports, or parts no pass uses.
+    #[test]
+    fn persistent_parts_record_where_they_end() {
+        let mut graph = GraphDesc::new("ends");
+        let chain = graph.persistent_texture(
+            "chain",
+            TransientTexture {
+                mips: MipCount::Count(3),
+                ..texture()
+            },
+        );
+        let scratch = graph.transient_texture("scratch", texture());
+        let counters = graph.persistent_buffer("counters", 64);
+        graph.persistent_buffer("unused", 64);
+        graph
+            .compute_pass("fill", ComputeRecorder::recorder("fill"))
+            .write(chain.mip(0), Access::ComputeShaderWrite)
+            .write(scratch, Access::ComputeShaderWrite)
+            .write(counters, Access::ComputeShaderWrite);
+        graph
+            .compute_pass("read", ComputeRecorder::recorder("read"))
+            .read(chain.mip(0), Access::ComputeShaderSampledRead)
+            .read(chain.mip(1), Access::ComputeShaderSampledRead)
+            .read(scratch, Access::ComputeShaderSampledRead)
+            .read(counters, Access::ComputeShaderRead)
+            .side_effects();
+
+        let (desc, _, _, derived) = derive(&graph);
+        let ends: Vec<String> = derived
+            .ends
+            .iter()
+            .map(|end| format!("{}: {:?}", target_name(&desc, &end.target), end.accesses))
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                "chain mips 0..1 layers 0..1: ComputeShaderSampledRead",
+                "chain mips 1..2 layers 0..1: ComputeShaderSampledRead",
+                "counters: ComputeShaderRead",
+            ]
+        );
     }
 
     /// An import whose last use leaves it in the accesses it must be left
