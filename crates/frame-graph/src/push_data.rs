@@ -48,13 +48,6 @@ pub(crate) fn size(pass: &PassDesc) -> u32 {
 
 /// What a bound use of a resource puts in the push data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, builds it"
-    )
-)]
 pub(crate) enum PushValue {
     /// A texture view's heap index.
     Index(DescriptorIndex),
@@ -71,13 +64,6 @@ pub(crate) enum PushValue {
 ///
 /// Panics if `resource` gives an address for a texture or a heap index for
 /// a buffer, which is a bug in the executor.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-    )
-)]
 pub(crate) fn fill(
     pass: &PassDesc,
     mut resource: impl FnMut(usize) -> PushValue,
@@ -114,13 +100,6 @@ pub(crate) fn fill(
 }
 
 /// Writes `bytes` into `data` at `at`.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, calls `fill`"
-    )
-)]
 fn put(data: &mut [u8], at: usize, bytes: &[u8]) {
     data[at..at + bytes.len()].copy_from_slice(bytes);
 }

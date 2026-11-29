@@ -10,14 +10,16 @@ use std::sync::Arc;
 use clockwork_diagnostics::capture::TestSession;
 use clockwork_rhi::test_support::backend_options;
 use clockwork_rhi::{
-    Access, Barrier, BufferDesc, BufferUsage, CommandList, Extent2d, Extent3d, Format, GraphicsApi,
-    MemoryLocation, QueueKind, RhiError, SubmitDesc, TextureCopy, TextureDataLayout, TextureDesc,
-    TextureDimension, TextureUsage, create,
+    Access, AddressMode, Barrier, BufferDesc, BufferUsage, CommandList, Extent2d, Extent3d, Filter,
+    Format, GpuAddress, GraphicsApi, MemoryLocation, QueueKind, RhiError, SamplerDesc, SubmitDesc,
+    TextureCopy, TextureDataLayout, TextureDesc, TextureDimension, TextureUsage, TextureView,
+    create,
 };
 
+use crate::test_shaders::{self, TestProgram};
 use crate::{
-    Attachment, ExecuteError, Frame, FrameGraph, GraphDesc, OUTPUT, OutputDesc, Recorders, Serial,
-    Technique,
+    Attachment, Constant, ExecuteError, Frame, FrameGraph, GraphDesc, OUTPUT, OutputDesc,
+    Recorders, SamplerSettings, Serial, Technique, TextureSize, TransientTexture,
 };
 
 /// The output's width and height, in texels.
@@ -32,12 +34,18 @@ const EXTENT: Extent3d = Extent3d::new_2d(SIZE, SIZE);
 /// How many bytes the output's texels take, tightly packed.
 const BYTES: u64 = (SIZE * SIZE * 4) as u64;
 
-/// Renders `frames` frames of `graph` with `recorders` to a 4 × 4 RGBA8
-/// output, created for it, waiting for each, and returns the output's
-/// texels after the last, or the error of the first frame that fails.
-/// Everything it creates is destroyed either way.
+/// Renders `frames` frames of `graph` with `programs`, created for its
+/// technique, and `recorders`, to a 4 × 4 RGBA8 output, created for it,
+/// waiting for each, and returns the output's texels after the last, or the
+/// error of the first frame that fails. Everything it creates is destroyed
+/// either way.
+///
+/// A decoy texture view and sampler take the first slots of the heaps,
+/// before the graph's, so a pass that reads slot 0, as one with missing
+/// push data would, doesn't read what it should by chance.
 fn render(
     graph: GraphDesc,
+    programs: &[(&str, TestProgram)],
     recorders: &Recorders<()>,
     frames: usize,
 ) -> Result<Vec<u8>, ExecuteError> {
@@ -67,6 +75,29 @@ fn render(
             location: MemoryLocation::Readback,
         })
         .expect("the readback buffer is created");
+    let decoy = resources
+        .create_texture(&TextureDesc {
+            label: "decoy",
+            dimension: TextureDimension::D2,
+            format: FORMAT,
+            extent: Extent3d::new_2d(1, 1),
+            mip_levels: 1,
+            array_layers: 1,
+            usage: TextureUsage::SAMPLED,
+        })
+        .expect("the decoy texture is created");
+    resources
+        .texture_index(decoy, TextureView::sampled())
+        .expect("the decoy view is written");
+    let decoy_sampler = resources
+        .create_sampler(&SamplerDesc {
+            label: "decoy",
+            mag_filter: Filter::Linear,
+            min_filter: Filter::Linear,
+            mip_filter: Filter::Linear,
+            address_modes: [AddressMode::Repeat; 3],
+        })
+        .expect("the decoy sampler is created");
     let output_desc = OutputDesc {
         format: FORMAT,
         extent: Extent2d {
@@ -79,8 +110,17 @@ fn render(
 
     let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
     let mut frame_graph = FrameGraph::new(Arc::clone(&resources), queues, "test");
+    let programs = programs
+        .iter()
+        .map(|(name, program)| {
+            let created = resources
+                .create_program(&program.desc())
+                .expect("the program is created");
+            ((*name).to_owned(), created)
+        })
+        .collect();
     frame_graph.set_technique(
-        Technique::new(graph, Vec::new(), &resources).expect("the technique is created"),
+        Technique::new(graph, programs, &resources).expect("the technique is created"),
     );
     let mut failed = None;
     for frame in 0..frames {
@@ -147,6 +187,8 @@ fn render(
     drop(frame_graph);
     resources.destroy_buffer(readback);
     resources.destroy_texture(output);
+    resources.destroy_texture(decoy);
+    resources.destroy_sampler(decoy_sampler);
     texels
 }
 
@@ -198,7 +240,7 @@ fn recorders_fill_and_copy_offscreen() {
         Ok(())
     });
 
-    let texels = render(graph, &recorders, 2).expect("the frames render");
+    let texels = render(graph, &[], &recorders, 2).expect("the frames render");
     assert_eq!(texels, [255, 0, 0, 255].repeat((SIZE * SIZE) as usize));
 }
 
@@ -215,7 +257,7 @@ fn raster_passes_clear_their_attachments() {
     let mut recorders = Recorders::new();
     recorders.raster("nothing", |_, (), _| Ok(()));
 
-    let texels = render(graph, &recorders, 1).expect("the frame renders");
+    let texels = render(graph, &[], &recorders, 1).expect("the frame renders");
     assert_eq!(texels, [0, 255, 0, 255].repeat((SIZE * SIZE) as usize));
 }
 
@@ -225,7 +267,7 @@ fn a_recorders_error_is_returned() {
     let mut recorders = Recorders::new();
     recorders.transfer("fill", |_, (), _| Err(RhiError::DeviceLost));
 
-    let error = render(one_transfer_pass(), &recorders, 1).unwrap_err();
+    let error = render(one_transfer_pass(), &[], &recorders, 1).unwrap_err();
     assert!(
         matches!(error, ExecuteError::Rhi(RhiError::DeviceLost)),
         "{error:?}"
@@ -238,7 +280,7 @@ fn a_recorders_error_is_returned() {
     expected = "pass \"fill\" is recorded by the transfer recorder \"fill\", which isn't registered"
 )]
 fn a_missing_recorder_panics() {
-    let _ = render(one_transfer_pass(), &Recorders::new(), 1);
+    let _ = render(one_transfer_pass(), &[], &Recorders::new(), 1);
 }
 
 /// A recorder that returns with a debug region open panics, naming its
@@ -251,5 +293,127 @@ fn a_recorder_leaving_a_region_open_panics() {
         commands.begin_debug_region("left open");
         Ok(())
     });
-    let _ = render(one_transfer_pass(), &recorders, 1);
+    let _ = render(one_transfer_pass(), &[], &recorders, 1);
+}
+
+/// A fullscreen pass draws the fullscreen triangle with its program, whose
+/// push data holds the constant its binding gives.
+#[test]
+fn fullscreen_passes_fill_their_attachments() {
+    let mut graph = GraphDesc::new("fill");
+    let output = graph.output();
+    graph
+        .fullscreen_pass("fill", "fill colour")
+        .colour(output, Attachment::Discard)
+        .bind_constant(Constant::Float4([0.0, 0.0, 1.0, 1.0]));
+
+    let texels = render(
+        graph,
+        &[("fill colour", test_shaders::fill_colour())],
+        &Recorders::new(),
+        1,
+    )
+    .expect("the frame renders");
+    assert_eq!(texels, [0, 0, 255, 255].repeat((SIZE * SIZE) as usize));
+}
+
+/// A fullscreen pass's push data holds the heap indices of the texture and
+/// sampler it binds, so its program samples the texture an earlier pass
+/// wrote, after the barrier the graph derives from the binding's access.
+/// The texture's top half is red and its bottom half blue, so the output
+/// shows which way the fullscreen triangle's texture coordinates run.
+#[test]
+fn fullscreen_passes_sample_what_they_bind() {
+    let mut graph = GraphDesc::new("sample");
+    let nearest = graph.sampler(
+        "nearest",
+        SamplerSettings::new(Filter::Nearest, AddressMode::ClampToEdge),
+    );
+    let texels = graph.transient_buffer("texels", BYTES);
+    let source = graph.transient_texture(
+        "source",
+        TransientTexture::new(FORMAT, TextureSize::Fixed(EXTENT)),
+    );
+    graph
+        .transfer_pass("fill", "fill")
+        .write(texels, Access::CopyWrite);
+    graph
+        .transfer_pass("upload", "upload")
+        .read(texels, Access::CopyRead)
+        .write(source, Access::CopyWrite);
+    let output = graph.output();
+    graph
+        .fullscreen_pass("copy", "sample texture")
+        .colour(output, Attachment::Discard)
+        .bind(source, Access::FragmentShaderSampledRead)
+        .bind_sampler(nearest);
+
+    let mut recorders = Recorders::new();
+    recorders.transfer("fill", |context, (), commands| {
+        let texels = context.buffer_address("texels");
+        let half = BYTES / 2;
+        commands.fill_buffer(texels, half, 0xFF00_00FF);
+        commands.fill_buffer(GpuAddress(texels.0 + half), half, 0xFFFF_0000);
+        Ok(())
+    });
+    recorders.transfer("upload", |context, (), commands| {
+        commands.copy_buffer_to_texture(
+            context.buffer_address("texels"),
+            TextureDataLayout::tightly_packed(FORMAT, EXTENT),
+            TextureCopy {
+                texture: context.texture("source"),
+                mip: 0,
+                layers: 0..1,
+                origin: [0; 3],
+                extent: EXTENT,
+            },
+        );
+        Ok(())
+    });
+
+    let texels = render(
+        graph,
+        &[("sample texture", test_shaders::sample_texture())],
+        &recorders,
+        1,
+    )
+    .expect("the frame renders");
+    let half = (SIZE * SIZE / 2) as usize;
+    let mut expected = [255, 0, 0, 255].repeat(half);
+    expected.extend([0, 0, 255, 255].repeat(half));
+    assert_eq!(texels, expected);
+}
+
+/// A fullscreen pass's push data holds the address of the buffer it binds,
+/// aligned to 8 after a 4-byte constant, as Slang lays them out: its
+/// program reads a colour of halves through the address, and doubles it
+/// by the constant, to white.
+#[test]
+fn fullscreen_passes_read_the_buffers_they_bind() {
+    let mut graph = GraphDesc::new("buffer");
+    let colour = graph.transient_buffer("colour", 16);
+    graph
+        .transfer_pass("fill", "fill")
+        .write(colour, Access::CopyWrite);
+    let output = graph.output();
+    graph
+        .fullscreen_pass("show", "buffer colour")
+        .colour(output, Attachment::Discard)
+        .bind_constant(Constant::Float(2.0))
+        .bind(colour, Access::FragmentShaderRead);
+
+    let mut recorders = Recorders::new();
+    recorders.transfer("fill", |context, (), commands| {
+        commands.fill_buffer(context.buffer_address("colour"), 16, 0.5_f32.to_bits());
+        Ok(())
+    });
+
+    let texels = render(
+        graph,
+        &[("buffer colour", test_shaders::buffer_colour())],
+        &recorders,
+        1,
+    )
+    .expect("the frame renders");
+    assert_eq!(texels, [255; 4].repeat((SIZE * SIZE) as usize));
 }

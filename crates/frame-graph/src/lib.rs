@@ -51,6 +51,8 @@ mod render_passes;
 mod resources;
 mod schedule;
 mod technique;
+#[cfg(test)]
+mod test_shaders;
 mod units;
 mod validate;
 mod workers;

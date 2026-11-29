@@ -9,7 +9,11 @@
 //! A pass's list starts with its group's barriers if it's the group's
 //! first, then a debug region and a timing scope named for the pass, and
 //! for a pass with attachments, its render pass, with a viewport and
-//! scissor covering them. The pass is recorded inside them. The frame's
+//! scissor covering them. The pass is recorded inside them: by its
+//! recorder, or for a fullscreen pass, by the graph, which binds its
+//! program, fills its push data from its bindings, and draws three
+//! vertices, a triangle covering the attachments, culling nothing, with no
+//! depth test, and writing each colour attachment in full. The frame's
 //! first list, at the start of its first graphics batch, holds the handover
 //! of kept persistent resources, and its last the barriers at the end of
 //! the frame.
@@ -21,15 +25,16 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clockwork_rhi::{
-    Barrier, CommandBuffer, CommandList, Extent2d, GpuResources, GpuTimepoint, Program, Queue,
-    QueueKind, Rect2d, RenderPassDesc, RhiResult, Sampler, SubmitDesc, Texture, TransientFrame,
-    Viewport,
+    Barrier, CommandBuffer, CommandList, CullMode, Extent2d, GpuResources, GpuTimepoint, Layout,
+    Program, Queue, QueueKind, Rect2d, RenderPassDesc, RenderState, RhiResult, Sampler, SubmitDesc,
+    Texture, TextureView, TransientFrame, Viewport,
 };
 
 use super::{FrameGraph, running};
 use crate::commands::{self, Bound, BoundTexture};
 use crate::live::LiveResources;
-use crate::pass::{ComputeRecorder, PassDesc, PassKind};
+use crate::pass::{Binding, ComputeRecorder, PassDesc, PassKind};
+use crate::push_data::{self, PushValue};
 use crate::recorders::PassNames;
 use crate::render_passes::PlannedRenderPass;
 use crate::units::{UNIT_COMMANDS, partition};
@@ -74,6 +79,11 @@ struct PassList {
     /// The range of the plan's barriers recorded before it, if it's the
     /// first pass of its group.
     group_barriers: Option<Range<usize>>,
+    /// For a pass the graph records, what each of its uses puts in its push
+    /// data, by use, or `None` for one it doesn't bind.
+    push_values: Vec<Option<PushValue>>,
+    /// For a pass the graph records, its push data.
+    push_data: Vec<u8>,
 }
 
 /// What recording each frame reuses.
@@ -124,6 +134,8 @@ impl Recording {
                         depth: None,
                     },
                     group_barriers: None,
+                    push_values: Vec::new(),
+                    push_data: Vec::new(),
                 })
             })
             .collect();
@@ -361,6 +373,13 @@ impl Recording {
     }
 }
 
+/// The render state of a fullscreen pass's draw: the RHI's default, culling
+/// nothing, since the triangle's winding needn't matter, and with no depth
+/// test, since a fullscreen pass has only colour attachments.
+fn fullscreen_state() -> RenderState {
+    RenderState::default().cull(CullMode::None).depth(None)
+}
+
 /// What every pass's recording job reads.
 struct Shared<'a, D> {
     /// The plan.
@@ -405,6 +424,8 @@ fn record_pass<D>(
         barriers,
         render_pass,
         group_barriers,
+        push_values,
+        push_data,
     } = pass_list;
     let planned = &shared.plan.passes[index];
     let pass = &shared.plan.expanded[planned.pass].pass;
@@ -441,7 +462,19 @@ fn record_pass<D>(
         shared.resources,
         shared.transient,
     );
-    let result = record_with_recorder(list, pass, &context, shared);
+    let result = match &pass.kind {
+        PassKind::Fullscreen { program } => {
+            fill_push_data(pass, shared, bound, push_values, push_data).map(|()| {
+                list.set_render_state(&fullscreen_state());
+                list.bind_program(context.program(program));
+                if !push_data.is_empty() {
+                    list.push_data(0, push_data);
+                }
+                list.draw(3, 1);
+            })
+        }
+        _ => record_with_recorder(list, pass, &context, shared),
+    };
     if planned.render_pass.is_some() {
         list.end_render_pass();
     }
@@ -510,13 +543,77 @@ fn record_with_recorder<D>(
             }
             result
         }
-        PassKind::Fullscreen { .. } | PassKind::Compute(ComputeRecorder::Dispatch(_)) => {
+        PassKind::Fullscreen { .. } => unreachable!("the graph records fullscreen passes"),
+        PassKind::Compute(ComputeRecorder::Dispatch(_)) => {
             unimplemented!(
-                "pass \"{}\" is recorded by the graph, which arrives later in `graph-execute`",
+                "pass \"{}\" is dispatched by the graph, which arrives later in `graph-execute`",
                 pass.name
             )
         }
     }
+}
+
+/// Fills `push_data` with the push data of `pass`, which the graph records,
+/// from its bindings, with the frame's handles `bound`: each bound
+/// texture's heap index, of a storage view if its accesses use the
+/// `General` layout, as shaders' storage reads and writes do, and of a
+/// sampled view if not, each bound buffer's address, each sampler's heap
+/// index, and each constant. `push_values` holds what each
+/// use puts there.
+///
+/// # Errors
+///
+/// Returns an error if a texture view's descriptor can't be written, such
+/// as when the resource heap is full.
+fn fill_push_data<D>(
+    pass: &PassDesc,
+    shared: &Shared<'_, D>,
+    bound: &Bound,
+    push_values: &mut Vec<Option<PushValue>>,
+    push_data: &mut Vec<u8>,
+) -> RhiResult<()> {
+    push_values.clear();
+    push_values.resize(pass.uses.len(), None);
+    for binding in &pass.bindings {
+        let Binding::Use(index) = *binding else {
+            continue;
+        };
+        let used = &pass.uses[index];
+        push_values[index] = Some(match &used.resource {
+            ResourceUse::Texture(part) => {
+                let texture = bound.textures[part.texture.index()]
+                    .expect("every texture a pass that runs uses is bound")
+                    .texture;
+                let subresource = part.subresource.clone();
+                let view = if used.access.layout() == Some(Layout::General) {
+                    TextureView::Storage(subresource)
+                } else {
+                    TextureView::Sampled(subresource)
+                };
+                PushValue::Index(shared.resources.texture_index(texture, view)?)
+            }
+            ResourceUse::Buffer(buffer) => {
+                let buffer = bound.buffers[buffer.index()]
+                    .expect("every buffer a pass that runs uses is bound")
+                    .buffer;
+                PushValue::Address(shared.resources.buffer_address(buffer))
+            }
+            ResourceUse::Repeated(_) => {
+                unreachable!("expanding a valid description resolves every relative mip")
+            }
+        });
+    }
+    push_data::fill(
+        pass,
+        |index| push_values[index].expect("every bound use has a value"),
+        |sampler| {
+            shared
+                .resources
+                .sampler_index(shared.samplers[sampler.index()])
+        },
+        push_data,
+    );
+    Ok(())
 }
 
 /// The size of `planned`'s attachments: its first's mip, from its shape,
