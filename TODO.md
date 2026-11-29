@@ -367,6 +367,15 @@ Outstanding tasks and future work.
       an earlier one ran, leaving the frame partly run, which the live
       resources' fresh flags and handover don't model. Decide whether to
       treat that as fatal, as a lost device is, or to track what ran.
+- [ ] **Wait for uploads before the first pass on any queue, in
+      `graph-queues`.** R8 has uploads waited for before the first pass
+      that runs, but only the first graphics batch waits for them, where
+      their acquire barriers are recorded. While every pass runs on one
+      queue that's the same thing. Once a compute batch can run first, a
+      compute pass reading an upload, such as skinning uploaded vertices,
+      would not wait. Make every batch before the first graphics batch wait
+      for the uploads too, or acquire them on the queue that uses them
+      first.
 - [ ] **Add frame pacing.** The `winit` event loop runs in
       `ControlFlow::Poll` mode so the engine can pace frames itself. For now,
       the swapchain's FIFO present mode limits the frame rate to the

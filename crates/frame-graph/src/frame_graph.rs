@@ -8,7 +8,7 @@ use std::sync::Arc;
 use clockwork_rhi::{GpuResources, Queue, QueueKind};
 
 use self::execute::Recording;
-pub use self::execute::{FinalBatch, Frame};
+pub use self::execute::{FinalBatch, Frame, Resource};
 #[cfg(test)]
 use crate::ExecuteError;
 use crate::plans::Plans;

@@ -64,7 +64,7 @@ pub use desc::{
     TextureSize, TransientTexture,
 };
 pub use error::{CompileError, CompileErrors, ExecuteError};
-pub use frame_graph::{FinalBatch, Frame, FrameGraph};
+pub use frame_graph::{FinalBatch, Frame, FrameGraph, Resource};
 pub use inputs::{CompileInputs, OutputDesc, QueueLayout, Schedule};
 pub use pass::{
     Attachment, AttachmentTarget, ComputePassBuilder, ComputeRecorder, Constant, DispatchSize,
