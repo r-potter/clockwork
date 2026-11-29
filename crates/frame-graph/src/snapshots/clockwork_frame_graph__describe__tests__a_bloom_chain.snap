@@ -11,30 +11,37 @@ batch 0 on graphics
     barrier scene: color-attachment-write -> fragment-shader-sampled-read | compute-shader-sampled-read
     barrier bloom mip 0: fragment-shader-sampled-read -> compute-shader-write (after the last frame)
     pass "bright" (compute)
+      dispatch: 64 × 64 × 1 workgroups
   group 2
     barrier bloom mip 0: compute-shader-write -> compute-shader-sampled-read
     barrier bloom mip 1: compute-shader-sampled-read -> compute-shader-write (after the last frame)
     pass "downsample (mip 1)" (compute)
+      dispatch: mip 1 of "bloom", in workgroups of 8 × 8 × 1
   group 3
     barrier bloom mip 1: compute-shader-write -> compute-shader-sampled-read
     barrier bloom mip 2: compute-shader-sampled-read -> compute-shader-write (after the last frame)
     pass "downsample (mip 2)" (compute)
+      dispatch: mip 2 of "bloom", in workgroups of 8 × 8 × 1
   group 4
     barrier bloom mip 2: compute-shader-write -> compute-shader-sampled-read
     barrier bloom mip 3: compute-shader-sampled-read -> compute-shader-write (after the last frame)
     pass "downsample (mip 3)" (compute)
+      dispatch: mip 3 of "bloom", in workgroups of 8 × 8 × 1
   group 5
     barrier bloom mip 2: compute-shader-sampled-read -> compute-shader-read | compute-shader-write
     barrier bloom mip 3: compute-shader-write -> compute-shader-sampled-read
     pass "upsample (mip 2)" (compute)
+      dispatch: mip 2 of "bloom", in workgroups of 8 × 8 × 1
   group 6
     barrier bloom mip 1: compute-shader-sampled-read -> compute-shader-read | compute-shader-write
     barrier bloom mip 2: compute-shader-read | compute-shader-write -> compute-shader-sampled-read
     pass "upsample (mip 1)" (compute)
+      dispatch: mip 1 of "bloom", in workgroups of 8 × 8 × 1
   group 7
     barrier bloom mip 0: compute-shader-sampled-read -> compute-shader-read | compute-shader-write
     barrier bloom mip 1: compute-shader-read | compute-shader-write -> compute-shader-sampled-read
     pass "upsample (mip 0)" (compute)
+      dispatch: mip 0 of "bloom", in workgroups of 8 × 8 × 1
   group 8
     barrier output: acquired -> color-attachment-write
     barrier bloom mip 0: compute-shader-read | compute-shader-write -> fragment-shader-sampled-read

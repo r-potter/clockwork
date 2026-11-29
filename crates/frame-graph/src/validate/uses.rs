@@ -14,8 +14,8 @@ use crate::error::Errors;
 use crate::pass::{Binding, PassDesc, PassKind, Repeat, Use, UseRole};
 use crate::push_data;
 use crate::{
-    ComputeRecorder, GraphDesc, MipDirection, RelativeMip, RepeatedUse, ResourceUse, TextureId,
-    TextureUse,
+    ComputeRecorder, DispatchSize, GraphDesc, MipDirection, RelativeMip, RepeatedUse, ResourceUse,
+    TargetMip, TextureId, TextureUse,
 };
 
 /// Reports every mistake in each pass's queue and uses, and returns what
@@ -58,6 +58,9 @@ pub(super) fn check_uses(
                         texture: repeat.texture,
                     },
                 };
+            }
+            if !check.dispatch() {
+                mips = None;
             }
             let mut uses: Vec<_> = pass.uses.iter().map(|used| check.one(used)).collect();
             // A relative mip of another texture than the one the pass is
@@ -120,6 +123,13 @@ pub(super) fn check_overlaps(
     }
     reported
 }
+
+/// The most workgroups a dispatch runs along each axis on every device:
+/// the least `maxComputeWorkGroupCount` Vulkan allows. The RHI's dispatches
+/// don't check it, so a fixed dispatch size is checked here, naming its
+/// pass. A size by a mip is at most the largest texture's width, well
+/// within it.
+const MAX_DISPATCH_GROUPS: u32 = 65_535;
 
 /// Checks one pass, reporting each mistake with the pass's name.
 struct PassCheck<'a> {
@@ -243,6 +253,112 @@ impl PassCheck<'_> {
                         "uses \"{name}\" without binding it, but the graph dispatches it, so \
                          its program can't reach it"
                     ));
+                }
+            }
+        }
+    }
+
+    /// Checks the pass's dispatch size: that a compute pass the graph
+    /// dispatches has one, and no other pass does, that it runs at least
+    /// one workgroup of at least one invocation along each axis, that a
+    /// fixed count is at most [`MAX_DISPATCH_GROUPS`] along each, and that a
+    /// size by a mip names a texture the graph has, and a mip it has, or the
+    /// current mip of the texture the pass is repeated for. Returns whether
+    /// a pass repeated for each mip can be expanded, which it can't if its
+    /// size names a relative mip that can't be resolved.
+    fn dispatch(&mut self) -> bool {
+        let pass = self.pass;
+        let size = match (&pass.kind, pass.dispatch) {
+            (PassKind::Compute(ComputeRecorder::Dispatch(_)), None) => {
+                self.report("is dispatched by the graph, but has no dispatch size");
+                return true;
+            }
+            (PassKind::Compute(ComputeRecorder::Recorder(recorder)), Some(_)) => {
+                self.report(&format!(
+                    "has a dispatch size, but the recorder \"{recorder}\" records it, which \
+                     dispatches itself"
+                ));
+                return true;
+            }
+            (_, None) => return true,
+            (_, Some(size)) => size,
+        };
+        match size {
+            DispatchSize::Groups(groups) => {
+                if groups.contains(&0) {
+                    self.report(&format!(
+                        "dispatches {groups:?} workgroups, but runs at least one along each axis"
+                    ));
+                }
+                if groups.iter().any(|&count| count > MAX_DISPATCH_GROUPS) {
+                    self.report(&format!(
+                        "dispatches {groups:?} workgroups, but every device runs only \
+                         {MAX_DISPATCH_GROUPS} along each axis"
+                    ));
+                }
+                true
+            }
+            DispatchSize::MipOf {
+                texture,
+                mip,
+                group,
+            } => {
+                if group.contains(&0) {
+                    self.report(&format!(
+                        "dispatches workgroups of {group:?} invocations, but a workgroup has at \
+                         least one along each axis"
+                    ));
+                }
+                let Some(decl) = self.desc.textures.get(texture.index()) else {
+                    self.report(&format!(
+                        "sizes its dispatch by texture {}, which this graph doesn't have",
+                        texture.0
+                    ));
+                    return !matches!(mip, TargetMip::Relative(_));
+                };
+                match mip {
+                    TargetMip::Index(index) => {
+                        let mips = self.shapes[texture.index()].map(|shape| shape.mips);
+                        if let Some(mips) = mips.filter(|&mips| index >= mips) {
+                            self.report(&format!(
+                                "sizes its dispatch by mip {index} of \"{}\", which has {mips} \
+                                 mips",
+                                decl.name
+                            ));
+                        }
+                        true
+                    }
+                    TargetMip::Relative(RelativeMip::Previous) => {
+                        self.report(&format!(
+                            "sizes its dispatch by the previous mip of \"{}\", but a \
+                             repetition's dispatch is sized by the mip it makes",
+                            decl.name
+                        ));
+                        false
+                    }
+                    TargetMip::Relative(RelativeMip::Current) => match pass.repeat {
+                        None => {
+                            self.report(&format!(
+                                "sizes its dispatch by the current mip of \"{}\", but isn't \
+                                 repeated for each mip",
+                                decl.name
+                            ));
+                            false
+                        }
+                        Some(repeat) if repeat.texture != texture => {
+                            // A repeat of a texture the graph doesn't have
+                            // is reported already.
+                            if let Some(repeated) = self.desc.textures.get(repeat.texture.index()) {
+                                self.report(&format!(
+                                    "sizes its dispatch by the current mip of \"{}\", but is \
+                                     repeated for each mip of \"{}\"",
+                                    decl.name, repeated.name
+                                ));
+                            }
+                            false
+                        }
+                        Some(_) => true,
+                    },
                 }
             }
         }
@@ -584,8 +700,8 @@ mod tests {
     use super::*;
     use crate::validate::test_support::messages;
     use crate::{
-        Attachment, BufferId, ComputeRecorder, Constant, ImportDesc, MipCount, MipDirection,
-        SamplerId, SamplerSettings, TextureSize, TransientTexture,
+        Attachment, BufferId, ComputeRecorder, Constant, DispatchSize, ImportDesc, MipCount,
+        MipDirection, SamplerId, SamplerSettings, TextureSize, TransientTexture,
     };
 
     /// A graph with a one-mip texture "hdr", a four-mip texture "bloom", an
@@ -622,21 +738,25 @@ mod tests {
             .write(bloom.mip(0), Access::CopyWrite);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
         graph
             .compute_pass("once", ComputeRecorder::dispatch("once"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(hdr.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(TextureId(9).current_mip(), Access::ComputeShaderWrite);
         // A relative mip of another texture than one the graph doesn't
         // have, which is reported already, isn't reported again.
         graph
             .compute_pass("missing", ComputeRecorder::dispatch("missing"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(TextureId(9), MipDirection::Down, ..)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
         graph
             .compute_pass("other", ComputeRecorder::dispatch("other"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(hdr.current_mip(), Access::ComputeShaderWrite);
 
@@ -663,10 +783,12 @@ mod tests {
         let (mut graph, _, bloom, _, lights) = graph();
         graph
             .compute_pass("copy", ComputeRecorder::dispatch("copy"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.current_mip(), Access::CopyWrite);
         graph
             .compute_pass("past", ComputeRecorder::dispatch("past"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, 9..)
             .bind(bloom.current_mip(), Access::CopyWrite)
             .bind(
@@ -742,11 +864,13 @@ mod tests {
             .bind(lights, Access::ComputeShaderRead);
         graph
             .compute_pass("dispatched", ComputeRecorder::dispatch("dispatched"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(bloom.mip(0), Access::ComputeShaderWrite)
             .bind_sampler(SamplerId(3))
             .read(lights, Access::ComputeShaderRead);
         graph
             .compute_pass("indirect", ComputeRecorder::dispatch("indirect"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(lights, Access::IndirectRead | Access::ComputeShaderRead);
         graph
             .fullscreen_pass("wrong stage", "wrong stage")
@@ -765,6 +889,94 @@ mod tests {
                  through a shader",
                 "pass \"wrong stage\" is a fullscreen pass, so it can't use \"hdr\" with \
                  ComputeShaderSampledRead",
+            ]
+        );
+    }
+
+    /// A compute pass the graph dispatches needs a dispatch size, of at
+    /// least one workgroup of at least one invocation along each axis, by a
+    /// mip the texture has, or by the current mip of the texture the pass
+    /// is repeated for. A pass a recorder records has none. An import's
+    /// mips are the caller's, so any mip of one is valid.
+    #[test]
+    fn dispatch_sizes_must_suit_the_pass() {
+        let (mut graph, hdr, bloom, font, _) = graph();
+        let mip = |texture, mip| DispatchSize::MipOf {
+            texture,
+            mip: TargetMip::Index(mip),
+            group: [8, 8, 1],
+        };
+        let current = |texture| DispatchSize::MipOf {
+            texture,
+            mip: TargetMip::Relative(RelativeMip::Current),
+            group: [8, 8, 1],
+        };
+        let sizes = [
+            ("unsized", None),
+            ("empty", Some(DispatchSize::Groups([4, 0, 1]))),
+            ("huge", Some(DispatchSize::Groups([65_536, 1, 1]))),
+            ("most", Some(DispatchSize::Groups([65_535, 65_535, 65_535]))),
+            (
+                "no invocations",
+                Some(DispatchSize::MipOf {
+                    texture: bloom,
+                    mip: TargetMip::Index(0),
+                    group: [8, 0, 1],
+                }),
+            ),
+            ("missing", Some(mip(TextureId(9), 0))),
+            ("past", Some(mip(bloom, 4))),
+            ("imported", Some(mip(font, 3))),
+            ("unrepeated", Some(current(bloom))),
+        ];
+        for (name, size) in sizes {
+            let mut pass = graph.compute_pass(name, ComputeRecorder::dispatch(name));
+            if let Some(size) = size {
+                pass.dispatch(size);
+            }
+        }
+        graph
+            .compute_pass("recorded", ComputeRecorder::recorder("recorded"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]));
+        let repeated = [
+            (
+                "previous",
+                DispatchSize::MipOf {
+                    texture: bloom,
+                    mip: TargetMip::Relative(RelativeMip::Previous),
+                    group: [8, 8, 1],
+                },
+            ),
+            ("other", current(hdr)),
+            ("repeated", current(bloom)),
+        ];
+        for (name, size) in repeated {
+            graph
+                .compute_pass(name, ComputeRecorder::dispatch(name))
+                .dispatch(size)
+                .for_each_mip(bloom, MipDirection::Down, 1..);
+        }
+
+        assert_eq!(
+            messages(&graph),
+            [
+                "pass \"unsized\" is dispatched by the graph, but has no dispatch size",
+                "pass \"empty\" dispatches [4, 0, 1] workgroups, but runs at least one along each \
+                 axis",
+                "pass \"huge\" dispatches [65536, 1, 1] workgroups, but every device runs only \
+                 65535 along each axis",
+                "pass \"no invocations\" dispatches workgroups of [8, 0, 1] invocations, but a \
+                 workgroup has at least one along each axis",
+                "pass \"missing\" sizes its dispatch by texture 9, which this graph doesn't have",
+                "pass \"past\" sizes its dispatch by mip 4 of \"bloom\", which has 4 mips",
+                "pass \"unrepeated\" sizes its dispatch by the current mip of \"bloom\", but isn't \
+                 repeated for each mip",
+                "pass \"recorded\" has a dispatch size, but the recorder \"recorded\" records it, \
+                 which dispatches itself",
+                "pass \"previous\" sizes its dispatch by the previous mip of \"bloom\", but a \
+                 repetition's dispatch is sized by the mip it makes",
+                "pass \"other\" sizes its dispatch by the current mip of \"hdr\", but is repeated \
+                 for each mip of \"bloom\"",
             ]
         );
     }
@@ -846,6 +1058,7 @@ mod tests {
         let (mut graph, ..) = graph();
         graph
             .compute_pass("cull", ComputeRecorder::dispatch("cull"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .queue(QueueKind::Transfer);
         assert_eq!(
             messages(&graph),

@@ -336,6 +336,53 @@ impl ComputeRecorder {
     }
 }
 
+/// How many workgroups a compute pass the graph dispatches runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DispatchSize {
+    /// This many workgroups along each axis.
+    Groups([u32; 3]),
+    /// Enough workgroups of `group` invocations to run one invocation per
+    /// texel of a mip of `texture`: its width, height and depth, each
+    /// divided by the group's and rounded up. A pass repeated for each mip
+    /// of the texture sizes each repetition by the mip it makes, with
+    /// [`RelativeMip::Current`].
+    ///
+    /// Layers aren't counted: a dispatch sized by a mip of a texture array
+    /// or cube map covers one layer's texels, so a program that writes
+    /// every layer loops over them, or the pass gives a fixed size with
+    /// [`Groups`](Self::Groups).
+    MipOf {
+        /// The texture.
+        texture: TextureId,
+        /// The mip: a mip of the texture, or the current mip of a pass
+        /// repeated for each of its mips.
+        mip: TargetMip,
+        /// The invocations in a workgroup along each axis, as the program's
+        /// `numthreads` declares them.
+        group: [u32; 3],
+    },
+}
+
+impl DispatchSize {
+    /// The size of the repetition of a repeated pass that makes mip
+    /// `current`: a mip relative to the repetition becomes that mip, and any
+    /// other size is unchanged.
+    pub(crate) fn at_mip(self, current: u32) -> Self {
+        match self {
+            Self::MipOf {
+                texture,
+                mip: TargetMip::Relative(RelativeMip::Current),
+                group,
+            } => Self::MipOf {
+                texture,
+                mip: TargetMip::Index(current),
+                group,
+            },
+            size => size,
+        }
+    }
+}
+
 /// A pass, as written.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PassDesc {
@@ -354,6 +401,9 @@ pub(crate) struct PassDesc {
     /// What the graph puts in its push data, in order, for a pass the graph
     /// records.
     pub(crate) bindings: Vec<Binding>,
+    /// How many workgroups it runs, for a compute pass the graph
+    /// dispatches.
+    pub(crate) dispatch: Option<DispatchSize>,
 }
 
 /// A constant a binding puts in a pass's push data.
@@ -792,6 +842,18 @@ builder! {
 read_write!(ComputePassBuilder);
 bindings!(ComputePassBuilder);
 for_each_mip!(ComputePassBuilder);
+
+impl ComputePassBuilder<'_> {
+    /// Sets how many workgroups the graph's dispatch runs, for a pass the
+    /// graph dispatches. Compiling reports one the graph dispatches with no
+    /// size, and one a recorder records with one, since the recorder
+    /// dispatches itself.
+    pub fn dispatch(&mut self, size: DispatchSize) -> &mut Self {
+        self.0.pass.dispatch = Some(size);
+        self
+    }
+}
+
 queue!(
     ComputePassBuilder,
     "A compute pass may ask for graphics or compute. Compiling reports one that asks for transfer."
@@ -815,7 +877,7 @@ mod tests {
     use clockwork_rhi::{Extent3d, Format};
 
     use super::*;
-    use crate::{GraphDesc, TextureSize, TransientTexture};
+    use crate::{DispatchSize, GraphDesc, TextureSize, TransientTexture};
 
     /// A graph with a one-mip texture, a four-mip texture and a buffer.
     fn graph() -> (GraphDesc, TextureId, TextureId, BufferId) {
@@ -965,6 +1027,7 @@ mod tests {
         let (mut graph, _, bloom, _) = graph();
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .read(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .write(bloom.current_mip(), Access::ComputeShaderWrite);
@@ -972,7 +1035,9 @@ mod tests {
             .fullscreen_pass("upsample", "upsample")
             .for_each_mip(bloom, MipDirection::Up, ..)
             .colour(bloom.current_mip().attachment(0), Attachment::Discard);
-        graph.compute_pass("once", ComputeRecorder::dispatch("once"));
+        graph
+            .compute_pass("once", ComputeRecorder::dispatch("once"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]));
 
         let repeated = |mip, layers| {
             ResourceUse::Repeated(RepeatedUse {
@@ -1094,6 +1159,7 @@ mod tests {
             .colour(output, Attachment::Discard);
         graph
             .compute_pass("blur", ComputeRecorder::dispatch("blur"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(bloom.mip(0), Access::ComputeShaderSampledRead)
             .bind(bloom.mip(1), Access::ComputeShaderWrite)
             .bind_constant(Constant::Float4([1.0, 0.0, 0.0, 0.0]));
@@ -1139,6 +1205,7 @@ mod tests {
         let (mut graph, _, _, lights) = graph();
         graph
             .compute_pass("cull", ComputeRecorder::dispatch("cull"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .queue(QueueKind::Compute)
             .write(lights, Access::ComputeShaderWrite);
         graph

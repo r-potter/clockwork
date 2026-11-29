@@ -1,7 +1,8 @@
 //! Expansion, the second step of compiling (design 0003, "Compiling"): each
 //! pass repeated for each mip of a texture becomes a pass per mip, named
 //! with its mip, whose uses name that mip and the one the repetition before
-//! made in place of the relative ones. The steps after it see only plain
+//! made in place of the relative ones, and whose dispatch, if it's sized by
+//! the current mip, is sized by that mip. The steps after it see only plain
 //! passes, so a mip chain's barriers come from the usual rules.
 
 use std::ops::Range;
@@ -76,6 +77,7 @@ pub(crate) fn expand(passes: &[PassDesc], mips: &[Option<Range<u32>>]) -> Vec<Ex
                     name: format!("{} (mip {mip})", pass.name),
                     uses,
                     repeat: None,
+                    dispatch: pass.dispatch.map(|size| size.at_mip(mip)),
                     ..pass.clone()
                 },
             });
@@ -117,7 +119,8 @@ mod tests {
     use super::*;
     use crate::pass::{Binding, RepeatedUse, UseRole};
     use crate::{
-        Attachment, ComputeRecorder, GraphDesc, MipCount, TextureId, TextureSize, TransientTexture,
+        Attachment, ComputeRecorder, DispatchSize, GraphDesc, MipCount, TargetMip, TextureId,
+        TextureSize, TransientTexture,
     };
 
     /// A graph with a four-mip texture "bloom".
@@ -146,6 +149,37 @@ mod tests {
             .collect()
     }
 
+    /// A repeated pass's dispatch sized by the current mip is sized by each
+    /// repetition's own, and a fixed size is the same in each.
+    #[test]
+    fn each_repetition_dispatches_for_its_mip() {
+        let (mut graph, bloom) = graph();
+        graph
+            .compute_pass("by mip", ComputeRecorder::dispatch("by mip"))
+            .dispatch(DispatchSize::MipOf {
+                texture: bloom,
+                mip: TargetMip::Relative(RelativeMip::Current),
+                group: [8, 8, 1],
+            })
+            .for_each_mip(bloom, MipDirection::Up, ..3);
+        graph
+            .compute_pass("fixed", ComputeRecorder::dispatch("fixed"))
+            .dispatch(DispatchSize::Groups([2, 2, 1]))
+            .for_each_mip(bloom, MipDirection::Down, 2..);
+
+        let expanded = expand(&graph.passes, &[Some(0..3), Some(2..4)]);
+        let sizes: Vec<_> = expanded.iter().map(|pass| pass.pass.dispatch).collect();
+        let by_mip = |mip| {
+            Some(DispatchSize::MipOf {
+                texture: bloom,
+                mip: TargetMip::Index(mip),
+                group: [8, 8, 1],
+            })
+        };
+        let fixed = Some(DispatchSize::Groups([2, 2, 1]));
+        assert_eq!(sizes, [by_mip(2), by_mip(1), by_mip(0), fixed, fixed]);
+    }
+
     /// A pass repeated down the chain becomes a pass per mip, from the
     /// lowest-numbered, each reading the mip numbered one less and writing
     /// its own, between the passes as written, which are unchanged.
@@ -157,6 +191,7 @@ mod tests {
             .write(bloom.mip(0), Access::CopyWrite);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
@@ -213,6 +248,7 @@ mod tests {
         let (mut graph, bloom) = graph();
         graph
             .compute_pass("upsample", ComputeRecorder::dispatch("upsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Up, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
@@ -263,6 +299,7 @@ mod tests {
         let (mut graph, bloom) = graph();
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, 9..)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
 
@@ -293,6 +330,7 @@ mod tests {
         let shadows = graph.transient_texture("shadows", chain);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(shadows, MipDirection::Down, 2..)
             .bind(
                 RepeatedUse {

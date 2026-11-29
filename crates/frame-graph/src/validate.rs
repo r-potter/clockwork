@@ -269,7 +269,8 @@ mod tests {
     use super::test_support::{OUTPUT_WRITER, finished, inputs, messages};
     use super::*;
     use crate::{
-        Attachment, ComputeRecorder, MipCount, MipDirection, TextureSize, TransientTexture,
+        Attachment, ComputeRecorder, DispatchSize, MipCount, MipDirection, TextureSize,
+        TransientTexture,
     };
 
     /// A graph with a 256 × 256 texture of four mips, "bloom", and a pass
@@ -297,6 +298,7 @@ mod tests {
         let (mut graph, bloom) = graph();
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
@@ -329,6 +331,7 @@ mod tests {
         // second writing it, and is read by the first before it's written.
         graph
             .compute_pass("overlap", ComputeRecorder::dispatch("overlap"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite)
@@ -389,6 +392,7 @@ mod tests {
         for (name, other) in [("other", hdr), ("missing", TextureId(9))] {
             graph
                 .compute_pass(name, ComputeRecorder::dispatch(name))
+                .dispatch(DispatchSize::Groups([1, 1, 1]))
                 .for_each_mip(bloom, MipDirection::Down, 0..)
                 .bind(other.previous_mip(), Access::ComputeShaderSampledRead)
                 .bind(bloom.current_mip(), Access::ComputeShaderWrite);
@@ -412,6 +416,7 @@ mod tests {
         let lights = graph.transient_buffer("lights", 64);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite)
