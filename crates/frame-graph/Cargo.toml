@@ -21,6 +21,8 @@ clockwork-diagnostics = { workspace = true, features = ["test-support"] }
 # builds.
 clockwork-rhi = { workspace = true, features = ["test-support"] }
 criterion.workspace = true
+# A thread pool for the tests' worker pool, so recording runs in parallel.
+rayon.workspace = true
 insta.workspace = true
 proptest.workspace = true
 
