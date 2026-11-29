@@ -1,0 +1,203 @@
+//! A fake of [`GpuResources`] for the executor's T0 tests. Compiled only
+//! for tests.
+//!
+//! It fakes what the executor creates and destroys so far: samplers, which
+//! it issues as unissued handles and remembers the descriptions of, and
+//! programs, which tests create themselves and the fake only sees
+//! destroyed. It panics on destroying an object twice, or one it doesn't
+//! know. The other methods panic.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use clockwork_rhi::test_support::unissued_sampler;
+use clockwork_rhi::{
+    Buffer, BufferDesc, Capabilities, DescriptorIndex, GpuAddress, GpuResources, HeapKind, Limits,
+    Program, ProgramDesc, RhiError, RhiResult, Sampler, SamplerDesc, Texture, TextureDesc,
+    TextureInfo, TextureView, TransientFrame,
+};
+
+use crate::SamplerSettings;
+
+/// What the fake holds.
+#[derive(Debug, Default)]
+struct State {
+    /// Each sampler it created, in the order it created them, with its
+    /// label and settings.
+    samplers: Vec<(Sampler, String, SamplerSettings)>,
+    /// The samplers destroyed, in the order they were destroyed.
+    destroyed_samplers: Vec<Sampler>,
+    /// The programs destroyed, in the order they were destroyed.
+    destroyed_programs: Vec<Program>,
+    /// How many more samplers it creates before failing, or `None` for no
+    /// limit.
+    remaining_samplers: Option<usize>,
+}
+
+/// A fake of [`GpuResources`] that records what's created and destroyed.
+#[derive(Debug)]
+pub(crate) struct FakeResources {
+    /// The device's capabilities, which nothing reads yet.
+    capabilities: Capabilities,
+    /// What's been created and destroyed.
+    state: Mutex<State>,
+}
+
+impl FakeResources {
+    /// A fake that has created nothing.
+    pub(crate) fn new() -> Self {
+        Self {
+            capabilities: Capabilities {
+                device_name: "fake".to_owned(),
+                bc_compression: false,
+                limits: Limits {
+                    max_texture_dimension_2d: 16_384,
+                    max_compute_workgroup_size: [1_024, 1_024, 64],
+                    optimal_copy_offset_alignment: 64,
+                },
+            },
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    /// Fails to create samplers once it has created `count` more, as a full
+    /// sampler heap does.
+    pub(crate) fn fail_samplers_after(&self, count: usize) {
+        self.state().remaining_samplers = Some(count);
+    }
+
+    /// Each sampler created, in order, with its label and settings.
+    pub(crate) fn samplers(&self) -> Vec<(Sampler, String, SamplerSettings)> {
+        self.state().samplers.clone()
+    }
+
+    /// The samplers destroyed, in order.
+    pub(crate) fn destroyed_samplers(&self) -> Vec<Sampler> {
+        self.state().destroyed_samplers.clone()
+    }
+
+    /// The programs destroyed, in order.
+    pub(crate) fn destroyed_programs(&self) -> Vec<Program> {
+        self.state().destroyed_programs.clone()
+    }
+
+    /// The fake's state.
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl GpuResources for FakeResources {
+    fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
+    }
+
+    fn create_buffer(&self, _: &BufferDesc<'_>) -> RhiResult<Buffer> {
+        unimplemented!("the fake doesn't create buffers")
+    }
+
+    fn destroy_buffer(&self, _: Buffer) {
+        unimplemented!("the fake doesn't destroy buffers")
+    }
+
+    fn buffer_address(&self, _: Buffer) -> GpuAddress {
+        unimplemented!("the fake doesn't have buffers")
+    }
+
+    fn buffer_size(&self, _: Buffer) -> u64 {
+        unimplemented!("the fake doesn't have buffers")
+    }
+
+    fn write_buffer(&self, _: Buffer, _: u64, _: &[u8]) {
+        unimplemented!("the fake doesn't have buffers")
+    }
+
+    fn read_buffer(&self, _: Buffer, _: u64, _: &mut [u8]) -> RhiResult<()> {
+        unimplemented!("the fake doesn't have buffers")
+    }
+
+    fn create_texture(&self, _: &TextureDesc<'_>) -> RhiResult<Texture> {
+        unimplemented!("the fake doesn't create textures")
+    }
+
+    fn destroy_texture(&self, _: Texture) {
+        unimplemented!("the fake doesn't destroy textures")
+    }
+
+    fn texture_info(&self, _: Texture) -> TextureInfo {
+        unimplemented!("the fake doesn't have textures")
+    }
+
+    fn texture_index(&self, _: Texture, _: TextureView) -> RhiResult<DescriptorIndex> {
+        unimplemented!("the fake doesn't have textures")
+    }
+
+    fn create_sampler(&self, desc: &SamplerDesc<'_>) -> RhiResult<Sampler> {
+        let mut state = self.state();
+        if let Some(remaining) = &mut state.remaining_samplers {
+            if *remaining == 0 {
+                return Err(RhiError::DescriptorHeapFull {
+                    heap: HeapKind::Sampler,
+                    label: desc.label.to_owned(),
+                });
+            }
+            *remaining -= 1;
+        }
+        let index = u32::try_from(state.samplers.len()).expect("tests create few samplers");
+        let sampler = unissued_sampler(index);
+        let settings = SamplerSettings {
+            mag_filter: desc.mag_filter,
+            min_filter: desc.min_filter,
+            mip_filter: desc.mip_filter,
+            address_modes: desc.address_modes,
+        };
+        state
+            .samplers
+            .push((sampler, desc.label.to_owned(), settings));
+        Ok(sampler)
+    }
+
+    fn destroy_sampler(&self, sampler: Sampler) {
+        let mut state = self.state();
+        assert!(
+            state
+                .samplers
+                .iter()
+                .any(|&(created, ..)| created == sampler),
+            "{sampler:?} wasn't created by the fake"
+        );
+        assert!(
+            !state.destroyed_samplers.contains(&sampler),
+            "{sampler:?} is destroyed twice"
+        );
+        state.destroyed_samplers.push(sampler);
+    }
+
+    fn sampler_index(&self, _: Sampler) -> DescriptorIndex {
+        unimplemented!("the fake doesn't index samplers")
+    }
+
+    fn create_program(&self, _: &ProgramDesc<'_>) -> RhiResult<Program> {
+        unimplemented!("tests make their programs with `unissued_program`")
+    }
+
+    fn destroy_program(&self, program: Program) {
+        let mut state = self.state();
+        assert!(
+            !state.destroyed_programs.contains(&program),
+            "{program:?} is destroyed twice"
+        );
+        state.destroyed_programs.push(program);
+    }
+
+    fn collect_garbage(&self) {
+        unimplemented!("the fake doesn't collect garbage")
+    }
+
+    fn begin_transient_frame(&self) -> TransientFrame {
+        unimplemented!("the fake has no transient memory")
+    }
+
+    fn end_transient_frame(&self, _: TransientFrame) {
+        unimplemented!("the fake has no transient memory")
+    }
+}
