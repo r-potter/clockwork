@@ -1,12 +1,20 @@
 //! `FrameGraph`: compiles plans, owns what they create, and executes them
 //! (design 0003, "Executing", "Ownership and lifetimes").
 
+mod execute;
+
 use std::sync::Arc;
 
 use clockwork_rhi::{GpuResources, Queue, QueueKind};
 
+use self::execute::Recording;
+pub use self::execute::{FinalBatch, Frame};
+#[cfg(test)]
+use crate::ExecuteError;
 use crate::plans::Plans;
-use crate::{CompileInputs, ExecuteError, OutputDesc, Plan, QueueLayout, Schedule, Technique};
+#[cfg(test)]
+use crate::plans::Prepared;
+use crate::{CompileInputs, OutputDesc, QueueLayout, Schedule, Technique};
 
 /// Compiles plans, owns what they create, and executes them.
 ///
@@ -28,6 +36,11 @@ pub struct FrameGraph {
     schedule: Schedule,
     /// The current plan, and the resources created for it.
     plans: Plans,
+    /// What creates and destroys resources, and looks up their indices and
+    /// addresses.
+    resources: Arc<dyn GpuResources>,
+    /// What recording each frame reuses.
+    recording: Recording,
 }
 
 impl FrameGraph {
@@ -44,7 +57,9 @@ impl FrameGraph {
             technique: None,
             generation: 0,
             schedule: Schedule::default(),
-            plans: Plans::new(resources),
+            plans: Plans::new(Arc::clone(&resources)),
+            resources,
+            recording: Recording::new(label),
         }
     }
 
@@ -77,8 +92,18 @@ impl FrameGraph {
         }
     }
 
-    /// The plan for a frame rendering to `output`, compiled first if the
-    /// technique, the output, the queues or the schedule changed.
+    /// What a plan for a frame rendering to `output` is compiled for.
+    fn compile_inputs(&self, output: &OutputDesc) -> CompileInputs {
+        CompileInputs {
+            output: *output,
+            queues: self.queue_layout(),
+            schedule: self.schedule,
+        }
+    }
+
+    /// The plan for a frame rendering to `output`, with its resources,
+    /// compiled first if the technique, the output, the queues or the
+    /// schedule changed, as [`execute`](Self::execute) prepares it.
     ///
     /// # Errors
     ///
@@ -88,21 +113,21 @@ impl FrameGraph {
     /// # Panics
     ///
     /// Panics if no technique has been set.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`execute`, later in `graph-execute`, calls it")
-    )]
-    pub(crate) fn prepare(&mut self, output: &OutputDesc) -> Result<&Plan, ExecuteError> {
-        let inputs = CompileInputs {
-            output: *output,
-            queues: self.queue_layout(),
-            schedule: self.schedule,
-        };
-        let technique = self.technique.as_ref().unwrap_or_else(|| {
-            panic!("frame graph \"{}\" has no technique to execute", self.label)
-        });
+    #[cfg(test)]
+    fn prepare(&mut self, output: &OutputDesc) -> Result<Prepared<'_>, ExecuteError> {
+        let inputs = self.compile_inputs(output);
+        let technique = running(self.technique.as_ref(), &self.label);
         self.plans.prepare(technique, self.generation, &inputs)
     }
+}
+
+/// The running technique, `technique`, of the frame graph `label`.
+///
+/// # Panics
+///
+/// Panics if no technique has been set.
+fn running<'a>(technique: Option<&'a Technique>, label: &str) -> &'a Technique {
+    technique.unwrap_or_else(|| panic!("frame graph \"{label}\" has no technique to execute"))
 }
 
 /// [`QueueKind::ALL`]'s order is the order [`FrameGraph::new`] takes queues
@@ -159,7 +184,7 @@ mod tests {
         let (fake, mut graph) = frame_graph();
         graph.set_technique(technique(&fake, "copy"));
         let output = inputs().output;
-        let plan = graph.prepare(&output).unwrap();
+        let plan = graph.prepare(&output).unwrap().plan;
 
         assert_eq!(
             plan.batches

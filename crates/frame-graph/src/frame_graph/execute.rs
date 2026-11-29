@@ -1,0 +1,631 @@
+//! Executing a frame (design 0003, "Executing").
+//!
+//! Each frame binds the plan's resources to handles, records each pass into
+//! a command list of its own, a job per pass on the worker pool, then
+//! translates the lists into command buffers, a job per translation unit,
+//! and submits them, batch by batch. The last graphics batch is returned,
+//! for the caller to present or submit.
+//!
+//! A pass's list starts with its group's barriers if it's the group's
+//! first, then a debug region and a timing scope named for the pass, and
+//! for a pass with attachments, its render pass, with a viewport and
+//! scissor covering them. The pass is recorded inside them. The frame's
+//! first list, at the start of its first graphics batch, holds the handover
+//! of kept persistent resources, and its last the barriers at the end of
+//! the frame.
+//!
+//! The lists are kept from frame to frame, and made again only when the
+//! plan is.
+
+use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use clockwork_rhi::{
+    Barrier, CommandBuffer, CommandList, Extent2d, GpuResources, GpuTimepoint, Program, Queue,
+    QueueKind, Rect2d, RenderPassDesc, RhiResult, Sampler, SubmitDesc, Texture, TransientFrame,
+    Viewport,
+};
+
+use super::{FrameGraph, running};
+use crate::commands::{self, Bound, BoundTexture};
+use crate::live::LiveResources;
+use crate::pass::{ComputeRecorder, PassDesc, PassKind};
+use crate::recorders::PassNames;
+use crate::render_passes::PlannedRenderPass;
+use crate::units::{UNIT_COMMANDS, partition};
+use crate::{
+    ComputeCommands, ExecuteError, GraphDesc, OutputDesc, PassContext, Plan, RasterCommands,
+    Recorders, ResourceUse, Technique, TransferCommands, WorkerPool,
+};
+
+/// One frame's inputs.
+///
+/// Imports and uploads arrive later in `graph-execute`.
+#[derive(Debug)]
+pub struct Frame<'a> {
+    /// The texture the frame renders to, as the output's description says.
+    pub output: Texture,
+    /// The frame's transient memory, which the caller has begun, and passes
+    /// allocate per-draw data from. Every list is translated before
+    /// [`FrameGraph::execute`] returns, so the caller can end it then.
+    pub transient: &'a TransientFrame,
+}
+
+/// The last graphics batch of a frame: its command buffers, and the
+/// timepoints it waits for, for the caller to present with the surface
+/// image or submit.
+#[derive(Debug)]
+pub struct FinalBatch {
+    /// The command buffers, in the order they run.
+    pub command_buffers: Vec<CommandBuffer>,
+    /// The timepoints the batch waits for.
+    pub wait_for: Vec<GpuTimepoint>,
+}
+
+/// A pass's command list, and the memory recording it reuses.
+#[derive(Debug)]
+struct PassList {
+    /// The list, labelled with the pass's name.
+    list: CommandList,
+    /// The RHI barriers of its group, if it's the group's first pass.
+    barriers: Vec<Barrier>,
+    /// Its render pass, if it has attachments.
+    render_pass: RenderPassDesc,
+    /// The range of the plan's barriers recorded before it, if it's the
+    /// first pass of its group.
+    group_barriers: Option<Range<usize>>,
+}
+
+/// What recording each frame reuses.
+#[derive(Debug)]
+pub(super) struct Recording {
+    /// The number of the plan the lists were made for, or `None` before
+    /// the first.
+    plan: Option<u64>,
+    /// Each pass's list, in the order the passes run.
+    lists: Vec<Mutex<PassList>>,
+    /// The frame's first list, holding the handover.
+    start: CommandList,
+    /// The frame's last list, holding the barriers at its end.
+    end: CommandList,
+    /// The RHI barriers at the end of the frame.
+    end_barriers: Vec<Barrier>,
+    /// The handles bound for the frame.
+    bound: Bound,
+}
+
+impl Recording {
+    /// Nothing recorded yet, for the frame graph `label`.
+    pub(super) fn new(label: &str) -> Self {
+        Self {
+            plan: None,
+            lists: Vec::new(),
+            start: CommandList::new(&format!("{label}: start of frame")),
+            end: CommandList::new(&format!("{label}: end of frame")),
+            end_barriers: Vec::new(),
+            bound: Bound {
+                textures: Vec::new(),
+                buffers: Vec::new(),
+            },
+        }
+    }
+
+    /// Makes a list for each pass `plan` runs.
+    fn make_lists(&mut self, plan: &Plan) {
+        self.lists = plan
+            .passes
+            .iter()
+            .map(|planned| {
+                Mutex::new(PassList {
+                    list: CommandList::new(&plan.expanded[planned.pass].pass.name),
+                    barriers: Vec::new(),
+                    render_pass: RenderPassDesc {
+                        colour: Vec::new(),
+                        depth: None,
+                    },
+                    group_barriers: None,
+                })
+            })
+            .collect();
+        for group in &plan.groups {
+            if let Some(first) = self.lists.get_mut(group.passes.start) {
+                first
+                    .get_mut()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .group_barriers = Some(group.barriers.clone());
+            }
+        }
+    }
+
+    /// Binds the handles of the frame: `output` as the output of `desc`,
+    /// and `live`'s resources.
+    ///
+    /// # Panics
+    ///
+    /// Panics, naming it, if a pass `plan` runs uses a resource with no
+    /// handle, or in debug builds, if `output` isn't of the format and size
+    /// the plan's output is described as.
+    fn bind(
+        &mut self,
+        desc: &GraphDesc,
+        plan: &Plan,
+        output: Texture,
+        resources: &dyn GpuResources,
+        live: &LiveResources,
+    ) {
+        let bound = &mut self.bound;
+        bound.textures.clear();
+        bound.textures.resize(desc.textures.len(), None);
+        bound.buffers.clear();
+        bound.buffers.resize(desc.buffers.len(), None);
+        let info = resources.texture_info(output);
+        let described = plan.output;
+        debug_assert!(
+            info.format == described.format
+                && info.extent.width == described.extent.width
+                && info.extent.height == described.extent.height,
+            "frame graph \"{}\" renders to a {:?} texture of {} \u{d7} {}, but its output is \
+             described as {:?}, {} \u{d7} {}",
+            plan.label,
+            info.format,
+            info.extent.width,
+            info.extent.height,
+            described.format,
+            described.extent.width,
+            described.extent.height,
+        );
+        bound.textures[desc.output().index()] = Some(BoundTexture {
+            texture: output,
+            mips: info.mip_levels,
+            layers: info.array_layers,
+            fresh: false,
+        });
+        live.bind(bound);
+        for planned in &plan.passes {
+            let pass = &plan.expanded[planned.pass].pass;
+            for used in &pass.uses {
+                let (has_handle, name) = match &used.resource {
+                    ResourceUse::Texture(part) => {
+                        let index = part.texture.index();
+                        (bound.textures[index].is_some(), &plan.texture_names[index])
+                    }
+                    ResourceUse::Buffer(buffer) => {
+                        let index = buffer.index();
+                        (bound.buffers[index].is_some(), &plan.buffer_names[index])
+                    }
+                    ResourceUse::Repeated(_) => {
+                        unreachable!("expanding a valid description resolves every relative mip")
+                    }
+                };
+                assert!(
+                    has_handle,
+                    "pass \"{}\" of frame graph \"{}\" uses \"{name}\", which the frame doesn't give",
+                    pass.name, plan.label
+                );
+            }
+        }
+    }
+
+    /// Records the frame's first list, with `handover`, and its last, with
+    /// the barriers at the end of `plan`.
+    fn record_ends(&mut self, plan: &Plan, handover: &[Barrier]) {
+        self.start.reset();
+        if !handover.is_empty() {
+            self.start.barrier(handover);
+        }
+        self.end.reset();
+        self.end_barriers.clear();
+        commands::barriers(
+            &plan.barriers[plan.end_of_frame.clone()],
+            &self.bound,
+            &mut self.end_barriers,
+        );
+        if !self.end_barriers.is_empty() {
+            self.end.barrier(&self.end_barriers);
+        }
+    }
+
+    /// Records each pass, a job per pass on `workers`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error a recorder returns.
+    fn record_passes<D: Sync>(
+        &self,
+        shared: &Shared<'_, D>,
+        workers: &dyn WorkerPool,
+    ) -> RhiResult<()> {
+        let failed = Mutex::new(None);
+        let record = |index: usize| {
+            let mut list = self.lists[index]
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Err(error) = record_pass(&mut list, index, shared, &self.bound) {
+                failed
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(error);
+            }
+        };
+        workers.for_each(self.lists.len(), &record);
+        match failed.into_inner().unwrap_or_else(PoisonError::into_inner) {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// Translates the recorded lists of `plan`'s batches, a job per
+    /// translation unit on `workers`, and submits each batch but the last
+    /// to its queue in `queues`, returning the last.
+    ///
+    /// Every list is translated before any batch is submitted, so a failure
+    /// to translate leaves the frame unrun. A failure to submit a batch
+    /// after an earlier one was submitted would leave it partly run, which
+    /// the live resources' state doesn't model. A plan has one batch until
+    /// `graph-queues`, which `TODO.md` asks to handle that.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error translating or submitting returns.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the plan's last batch isn't on the graphics queue, which
+    /// is a bug in the compiler.
+    fn submit(
+        &mut self,
+        plan: &Plan,
+        queues: &[Arc<dyn Queue>; 3],
+        workers: &dyn WorkerPool,
+    ) -> RhiResult<FinalBatch> {
+        let passes: Vec<&CommandList> = self
+            .lists
+            .iter_mut()
+            .map(|list| &list.get_mut().unwrap_or_else(PoisonError::into_inner).list)
+            .collect();
+
+        // Every batch's lists, in the order they run, and the translation
+        // units, with the batch of each, as ranges of them.
+        let mut lists = Vec::with_capacity(passes.len() + 2);
+        let mut units = Vec::new();
+        let mut partitioned = Vec::new();
+        let last = plan.batches.len() - 1;
+        let first_graphics = plan
+            .batches
+            .iter()
+            .position(|batch| batch.kind == QueueKind::Graphics);
+        for (index, batch) in plan.batches.iter().enumerate() {
+            let start = lists.len();
+            if Some(index) == first_graphics && self.start.command_count() > 0 {
+                lists.push(&self.start);
+            }
+            let groups = &plan.groups[batch.groups.clone()];
+            if let (Some(first), Some(final_group)) = (groups.first(), groups.last()) {
+                lists.extend(&passes[first.passes.start..final_group.passes.end]);
+            }
+            if index == last && self.end.command_count() > 0 {
+                lists.push(&self.end);
+            }
+            partitioned.clear();
+            partition(
+                lists[start..].iter().map(|list| list.command_count()),
+                UNIT_COMMANDS,
+                &mut partitioned,
+            );
+            units.extend(
+                partitioned
+                    .iter()
+                    .map(|unit| (index, start + unit.start..start + unit.end)),
+            );
+        }
+
+        let translated: Vec<Mutex<Option<RhiResult<CommandBuffer>>>> =
+            units.iter().map(|_| Mutex::new(None)).collect();
+        let translate = |index: usize| {
+            let (batch, range) = &units[index];
+            let queue = queue(queues, plan.batches[*batch].kind);
+            let result = queue.translate_lists(&lists[range.clone()]);
+            *translated[index]
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(result);
+        };
+        workers.for_each(units.len(), &translate);
+        let mut translated = translated.into_iter().map(|result| {
+            result
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner)
+                .expect("every unit is translated")
+        });
+
+        let mut unit_batches = units.iter().map(|&(batch, _)| batch).peekable();
+        for (index, batch) in plan.batches.iter().enumerate() {
+            let mut command_buffers = Vec::new();
+            while unit_batches.next_if_eq(&index).is_some() {
+                command_buffers.push(translated.next().expect("one result per unit")?);
+            }
+            if index == last {
+                assert_eq!(
+                    batch.kind,
+                    QueueKind::Graphics,
+                    "the last batch of frame graph \"{}\" isn't on the graphics queue",
+                    plan.label
+                );
+                return Ok(FinalBatch {
+                    command_buffers,
+                    wait_for: Vec::new(),
+                });
+            }
+            queue(queues, batch.kind).submit(SubmitDesc::new(command_buffers))?;
+        }
+        unreachable!("a plan has a batch")
+    }
+}
+
+/// What every pass's recording job reads.
+struct Shared<'a, D> {
+    /// The plan.
+    plan: &'a Plan,
+    /// The description it was compiled from.
+    desc: &'a GraphDesc,
+    /// The technique's programs, by name.
+    programs: &'a [(String, Program)],
+    /// The description's samplers, indexed by `SamplerId`.
+    samplers: &'a [Sampler],
+    /// What looks up heap indices and addresses, and textures' sizes.
+    resources: &'a dyn GpuResources,
+    /// The frame's transient memory.
+    transient: &'a TransientFrame,
+    /// The output's size.
+    output: Extent2d,
+    /// The recorders.
+    recorders: &'a Recorders<D>,
+    /// The frame's data.
+    data: &'a D,
+}
+
+/// Records the pass at `index` in the plan's passes into `list`, with the
+/// frame's handles `bound`.
+///
+/// # Errors
+///
+/// Returns the error its recorder returns.
+///
+/// # Panics
+///
+/// Panics if no recorder of the pass's kind is registered under the name
+/// it gives, or the recorder leaves a debug region or timing scope open.
+fn record_pass<D>(
+    pass_list: &mut PassList,
+    index: usize,
+    shared: &Shared<'_, D>,
+    bound: &Bound,
+) -> RhiResult<()> {
+    let PassList {
+        list,
+        barriers,
+        render_pass,
+        group_barriers,
+    } = pass_list;
+    let planned = &shared.plan.passes[index];
+    let pass = &shared.plan.expanded[planned.pass].pass;
+    list.reset();
+    if let Some(range) = group_barriers {
+        barriers.clear();
+        commands::barriers(&shared.plan.barriers[range.clone()], bound, barriers);
+        if !barriers.is_empty() {
+            list.barrier(barriers);
+        }
+    }
+    list.begin_debug_region(&pass.name);
+    list.begin_timing(&pass.name);
+    let extent = match &planned.render_pass {
+        Some(planned) => {
+            commands::fill_render_pass(planned, bound, render_pass);
+            list.begin_render_pass(render_pass);
+            let extent = render_pass_extent(shared, planned, bound);
+            list.set_viewport(&Viewport::from_extent(extent));
+            list.set_scissor(Rect2d::from_extent(extent));
+            extent
+        }
+        None => shared.output,
+    };
+    let context = PassContext::new(
+        PassNames {
+            desc: shared.desc,
+            pass,
+            extent,
+            bound,
+            programs: shared.programs,
+            samplers: shared.samplers,
+        },
+        shared.resources,
+        shared.transient,
+    );
+    let result = record_with_recorder(list, pass, &context, shared);
+    if planned.render_pass.is_some() {
+        list.end_render_pass();
+    }
+    list.end_timing();
+    list.end_debug_region();
+    result
+}
+
+/// Records `pass` into `list` with its recorder, told about it by
+/// `context`.
+///
+/// # Errors
+///
+/// Returns the error the recorder returns.
+///
+/// # Panics
+///
+/// Panics if no recorder of the pass's kind is registered under the name
+/// it gives, or the recorder leaves a debug region or timing scope open.
+fn record_with_recorder<D>(
+    list: &mut CommandList,
+    pass: &PassDesc,
+    context: &PassContext<'_>,
+    shared: &Shared<'_, D>,
+) -> RhiResult<()> {
+    let missing = |kind: &str, recorder: &str| -> ! {
+        panic!(
+            "pass \"{}\" is recorded by the {kind} recorder \"{recorder}\", which isn't registered",
+            pass.name
+        )
+    };
+    match &pass.kind {
+        PassKind::Raster { recorder } => {
+            let record = shared
+                .recorders
+                .raster_recorder(recorder)
+                .unwrap_or_else(|| missing("raster", recorder));
+            let mut commands = RasterCommands::new(list);
+            let result = record(context, shared.data, &mut commands);
+            if result.is_ok() {
+                commands.check_closed();
+            }
+            result
+        }
+        PassKind::Compute(ComputeRecorder::Recorder(recorder)) => {
+            let record = shared
+                .recorders
+                .compute_recorder(recorder)
+                .unwrap_or_else(|| missing("compute", recorder));
+            let mut commands = ComputeCommands::new(list);
+            let result = record(context, shared.data, &mut commands);
+            if result.is_ok() {
+                commands.check_closed();
+            }
+            result
+        }
+        PassKind::Transfer { recorder } => {
+            let record = shared
+                .recorders
+                .transfer_recorder(recorder)
+                .unwrap_or_else(|| missing("transfer", recorder));
+            let mut commands = TransferCommands::new(list);
+            let result = record(context, shared.data, &mut commands);
+            if result.is_ok() {
+                commands.check_closed();
+            }
+            result
+        }
+        PassKind::Fullscreen { .. } | PassKind::Compute(ComputeRecorder::Dispatch(_)) => {
+            unimplemented!(
+                "pass \"{}\" is recorded by the graph, which arrives later in `graph-execute`",
+                pass.name
+            )
+        }
+    }
+}
+
+/// The size of `planned`'s attachments: its first's mip, from its shape,
+/// or for an import, from its texture, which `bound` gives.
+fn render_pass_extent<D>(
+    shared: &Shared<'_, D>,
+    planned: &PlannedRenderPass,
+    bound: &Bound,
+) -> Extent2d {
+    let (texture, mip) = planned
+        .colour
+        .first()
+        .map(|attachment| (attachment.texture, attachment.mip))
+        .or_else(|| {
+            planned
+                .depth
+                .as_ref()
+                .map(|attachment| (attachment.texture, attachment.mip))
+        })
+        .expect("a render pass has an attachment");
+    let (width, height) = match shared.plan.textures[texture] {
+        Some(shape) => shape.mip_size(mip),
+        None => {
+            let handle = bound.textures[texture]
+                .expect("every texture a render pass names is bound")
+                .texture;
+            let extent = shared.resources.texture_info(handle).extent;
+            let halve = |length: u32| length.checked_shr(mip).unwrap_or(0).max(1);
+            (halve(extent.width), halve(extent.height))
+        }
+    };
+    Extent2d { width, height }
+}
+
+/// The queue in `queues` that passes of `kind` run on.
+fn queue(queues: &[Arc<dyn Queue>; 3], kind: QueueKind) -> &dyn Queue {
+    let [graphics, compute, transfer] = queues;
+    match kind {
+        QueueKind::Graphics => &**graphics,
+        QueueKind::Compute => &**compute,
+        QueueKind::Transfer => &**transfer,
+    }
+}
+
+impl FrameGraph {
+    /// Records, translates and submits a frame rendering to `frame`'s
+    /// output, which `output` describes, compiling a plan first if the
+    /// technique, the output, the queues or the schedule changed.
+    /// `recorders` record the passes the technique leaves to code, reading
+    /// `data`, and `workers` run the jobs that record and translate.
+    ///
+    /// Returns the last graphics batch, for the caller to present or
+    /// submit.
+    ///
+    /// # Errors
+    ///
+    /// Returns the compile errors if the technique's graph doesn't compile,
+    /// or the RHI's error if a resource can't be created, a recorder
+    /// returns one, or translating or submitting fails. No frame is run,
+    /// and the next tries again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no technique has been set, a pass names a recorder that
+    /// isn't registered, or a recorder panics or leaves a debug region or
+    /// timing scope open.
+    pub fn execute<D: Sync>(
+        &mut self,
+        frame: &Frame<'_>,
+        output: &OutputDesc,
+        recorders: &Recorders<D>,
+        data: &D,
+        workers: &dyn WorkerPool,
+    ) -> Result<FinalBatch, ExecuteError> {
+        let inputs = self.compile_inputs(output);
+        let Self {
+            label,
+            queues,
+            technique,
+            generation,
+            plans,
+            resources,
+            recording,
+            ..
+        } = self;
+        let technique: &Technique = running(technique.as_ref(), label);
+        let prepared = plans.prepare(technique, *generation, &inputs)?;
+        let plan = prepared.plan;
+        if recording.plan != Some(prepared.number) {
+            recording.make_lists(plan);
+            recording.plan = Some(prepared.number);
+        }
+        let desc = technique.desc();
+        recording.bind(desc, plan, frame.output, &**resources, prepared.live);
+        recording.record_ends(plan, prepared.live.handover());
+        let shared = Shared {
+            plan,
+            desc,
+            programs: technique.programs(),
+            samplers: technique.samplers(),
+            resources: &**resources,
+            transient: frame.transient,
+            output: output.extent,
+            recorders,
+            data,
+        };
+        recording.record_passes(&shared, workers)?;
+        let final_batch = recording.submit(plan, queues, workers)?;
+        prepared.live.frame_submitted(plan);
+        Ok(final_batch)
+    }
+}

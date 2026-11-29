@@ -360,6 +360,13 @@ Outstanding tasks and future work.
 
       Each costs a little recording and translating, not correctness.
       Narrow the test's exceptions as each is left out.
+- [ ] **Handle a frame whose later batch fails to submit, in
+      `graph-queues`.** `FrameGraph::execute` translates every list before
+      submitting, so a failure to translate leaves the frame unrun. Once a
+      plan has batches on several queues, a batch can fail to submit after
+      an earlier one ran, leaving the frame partly run, which the live
+      resources' fresh flags and handover don't model. Decide whether to
+      treat that as fatal, as a lost device is, or to track what ran.
 - [ ] **Add frame pacing.** The `winit` event loop runs in
       `ControlFlow::Poll` mode so the engine can pace frames itself. For now,
       the swapchain's FIFO present mode limits the frame rate to the
