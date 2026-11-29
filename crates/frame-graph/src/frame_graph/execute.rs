@@ -23,6 +23,7 @@
 //! The lists are kept from frame to frame, and made again only when the
 //! plan is.
 
+use std::mem;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -124,6 +125,17 @@ pub(super) struct Recording {
     end_barriers: Vec<Barrier>,
     /// The handles bound for the frame.
     bound: Bound,
+    /// The memory of each frame's lists, in the order they run, empty
+    /// between frames, which `submit` reuses.
+    ordered: Vec<&'static CommandList>,
+    /// Each frame's translation units, with the batch of each, as ranges
+    /// of its lists.
+    units: Vec<(usize, Range<usize>)>,
+    /// One batch's units, as `partition` gives them.
+    partitioned: Vec<Range<usize>>,
+    /// Each unit's command buffer once it's translated, or the error
+    /// translating it returned.
+    translated: Vec<Mutex<Option<RhiResult<CommandBuffer>>>>,
 }
 
 impl Recording {
@@ -139,6 +151,10 @@ impl Recording {
                 textures: Vec::new(),
                 buffers: Vec::new(),
             },
+            ordered: Vec::new(),
+            units: Vec::new(),
+            partitioned: Vec::new(),
+            translated: Vec::new(),
         }
     }
 
@@ -390,49 +406,72 @@ impl Recording {
         uploads: &[GpuTimepoint],
         unit_commands: usize,
     ) -> RhiResult<(FinalBatch, Vec<GpuTimepoint>)> {
-        let passes: Vec<&CommandList> = self
-            .lists
-            .iter_mut()
-            .map(|list| &list.get_mut().unwrap_or_else(PoisonError::into_inner).list)
-            .collect();
-
-        // Every batch's lists, in the order they run, and the translation
-        // units, with the batch of each, as ranges of them.
-        let mut lists = Vec::with_capacity(passes.len() + 2);
-        let mut units = Vec::new();
-        let mut partitioned = Vec::new();
+        // Every batch's lists, in the order they run: each pass's, with the
+        // frame's first list before the first graphics batch's and its last
+        // after the last batch's. The memory is kept from frame to frame.
+        let mut lists = reuse(&mut self.ordered);
+        lists.extend(
+            self.lists
+                .iter_mut()
+                .map(|list| &list.get_mut().unwrap_or_else(PoisonError::into_inner).list),
+        );
         let last = plan.batches.len() - 1;
         let first_graphics = plan
             .batches
             .iter()
             .position(|batch| batch.kind == QueueKind::Graphics);
+        // How many passes each batch runs: those of its groups, which may be
+        // none.
+        let batch_passes = |batch: &crate::compile::Batch| -> usize {
+            plan.groups[batch.groups.clone()]
+                .iter()
+                .map(|group| group.passes.len())
+                .sum()
+        };
+        let has_start = self.start.command_count() > 0;
+        if let Some(first_graphics) = first_graphics.filter(|_| has_start) {
+            // The passes run in batch order, so the first graphics batch's
+            // start after every pass of the batches before it.
+            let at = plan.batches[..first_graphics]
+                .iter()
+                .map(batch_passes)
+                .sum();
+            lists.insert(at, &self.start);
+        }
+        if self.end.command_count() > 0 {
+            lists.push(&self.end);
+        }
+
+        // The translation units, with the batch of each, as ranges of the
+        // lists.
+        self.units.clear();
+        let mut start = 0;
         for (index, batch) in plan.batches.iter().enumerate() {
-            let start = lists.len();
-            if Some(index) == first_graphics && self.start.command_count() > 0 {
-                lists.push(&self.start);
-            }
-            let groups = &plan.groups[batch.groups.clone()];
-            if let (Some(first), Some(final_group)) = (groups.first(), groups.last()) {
-                lists.extend(&passes[first.passes.start..final_group.passes.end]);
+            let mut end = start + batch_passes(batch);
+            if Some(index) == first_graphics && has_start {
+                end += 1;
             }
             if index == last && self.end.command_count() > 0 {
-                lists.push(&self.end);
+                end += 1;
             }
-            partitioned.clear();
+            self.partitioned.clear();
             partition(
-                lists[start..].iter().map(|list| list.command_count()),
+                lists[start..end].iter().map(|list| list.command_count()),
                 unit_commands,
-                &mut partitioned,
+                &mut self.partitioned,
             );
-            units.extend(
-                partitioned
+            self.units.extend(
+                self.partitioned
                     .iter()
                     .map(|unit| (index, start + unit.start..start + unit.end)),
             );
+            start = end;
         }
 
-        let translated: Vec<Mutex<Option<RhiResult<CommandBuffer>>>> =
-            units.iter().map(|_| Mutex::new(None)).collect();
+        self.translated.clear();
+        self.translated
+            .resize_with(self.units.len(), || Mutex::new(None));
+        let (units, translated) = (&self.units, &self.translated);
         let translate = |index: usize| {
             let (batch, range) = &units[index];
             let queue = queue(queues, plan.batches[*batch].kind);
@@ -442,14 +481,16 @@ impl Recording {
                 .unwrap_or_else(PoisonError::into_inner) = Some(result);
         };
         workers.for_each(units.len(), &translate);
-        let mut translated = translated.into_iter().map(|result| {
+        restore(&mut self.ordered, lists);
+        let mut translated = self.translated.iter_mut().map(|result| {
             result
-                .into_inner()
+                .get_mut()
                 .unwrap_or_else(PoisonError::into_inner)
+                .take()
                 .expect("every unit is translated")
         });
 
-        let mut unit_batches = units.iter().map(|&(batch, _)| batch).peekable();
+        let mut unit_batches = self.units.iter().map(|&(batch, _)| batch).peekable();
         let mut submitted = Vec::with_capacity(last);
         for (index, batch) in plan.batches.iter().enumerate() {
             let mut command_buffers = Vec::new();
@@ -488,6 +529,34 @@ impl Recording {
 /// test, since a fullscreen pass has only colour attachments.
 fn fullscreen_state() -> RenderState {
     RenderState::default().cull(CullMode::None).depth(None)
+}
+
+/// `cache`'s memory, emptied, as a vector of references that live less
+/// long.
+///
+/// The two types differ only in lifetime, so collecting the empty vector
+/// through `map` reuses its allocation: the standard library collects a
+/// `vec::IntoIter` in place when the element types' sizes and alignments
+/// match. That's an optimization, not a documented guarantee. If a release
+/// stopped making it, this would still be correct, but allocate each frame,
+/// which the executing benchmark's count of `execute`'s allocations would
+/// show, and nothing else would, since the check doesn't run it.
+fn reuse<'a, T: ?Sized>(cache: &mut Vec<&'static T>) -> Vec<&'a T> {
+    cache.clear();
+    mem::take(cache)
+        .into_iter()
+        .map(|_| unreachable!("the cache is empty"))
+        .collect()
+}
+
+/// Gives `cache` back the memory of `references`, which [`reuse`] lent,
+/// emptied, by collecting in place as `reuse` does.
+fn restore<T: ?Sized>(cache: &mut Vec<&'static T>, mut references: Vec<&T>) {
+    references.clear();
+    *cache = references
+        .into_iter()
+        .map(|_| unreachable!("the references were cleared"))
+        .collect();
 }
 
 /// What every pass's recording job reads.

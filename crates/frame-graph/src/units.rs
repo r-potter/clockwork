@@ -25,9 +25,13 @@
 
 use std::ops::Range;
 
-/// The commands a translation unit holds before it closes: a starting
-/// point, which the executing benchmarks tune.
-pub(crate) const UNIT_COMMANDS: usize = 1_000;
+/// The commands a translation unit holds before it closes, which the
+/// executing benchmark tuned. Over 32 passes of about 500 commands each,
+/// 2000 makes eight units, one for each of eight workers, and translates
+/// faster on one thread than smaller units, which make more command
+/// buffers. Larger units leave workers idle, and a frame of small passes
+/// is one unit at any of these.
+pub(crate) const UNIT_COMMANDS: usize = 2_000;
 
 /// Appends to `units` the translation units of a batch whose lists hold
 /// `counts` commands, in the order they run, with `threshold` the commands

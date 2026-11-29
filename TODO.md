@@ -376,6 +376,22 @@ Outstanding tasks and future work.
       would not wait. Make every batch before the first graphics batch wait
       for the uploads too, or acquire them on the queue that uses them
       first.
+- [ ] **Cut the RHI's allocations in translating and taking timings.**
+      The frame graph's executing benchmark counts 58 allocations in a
+      steady-state frame of 32 passes, of which the graph makes one, the
+      final batch's `Vec` of command buffers. About 48 are
+      `Queue::translate_lists` translating the frame's 33 lists, about 1.4
+      a list, and the rest submitting and `Queue::take_timings`, which
+      returns each scope's label as a new `String`. Design 0002's budgets
+      cover translation's time, not its allocations; find where they come
+      from, and keep what can be kept from one translation to the next.
+- [ ] **Record small passes without the worker pool.** The frame graph's
+      executing benchmark records 32 passes of a few commands each in
+      about 38 µs on one thread, and about 99 µs on eight `rayon` workers,
+      since a job per pass costs more than the pass. Heavy passes gain
+      from the pool, 660 µs against 212 µs. Consider recording passes
+      whose last frame held few commands inline, on the calling thread,
+      or in batches of several to a job.
 - [ ] **Add frame pacing.** The `winit` event loop runs in
       `ControlFlow::Poll` mode so the engine can pace frames itself. For now,
       the swapchain's FIFO present mode limits the frame rate to the
