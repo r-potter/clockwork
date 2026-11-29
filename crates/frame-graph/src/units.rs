@@ -27,7 +27,10 @@ use std::ops::Range;
 
 /// The commands a translation unit holds before it closes: a starting
 /// point, which the executing benchmarks tune.
-#[expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, uses it")]
+#[expect(
+    dead_code,
+    reason = "`FrameGraph::execute`, later in `graph-execute`, uses it"
+)]
 pub(crate) const UNIT_COMMANDS: usize = 1_000;
 
 /// Appends to `units` the translation units of a batch whose lists hold
@@ -41,7 +44,10 @@ pub(crate) const UNIT_COMMANDS: usize = 1_000;
 /// ask for.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+    expect(
+        dead_code,
+        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+    )
 )]
 pub(crate) fn partition(
     counts: impl IntoIterator<Item = usize>,

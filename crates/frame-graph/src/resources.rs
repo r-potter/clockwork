@@ -46,7 +46,10 @@ impl CreatedTexture {
     /// Its description for the RHI, named `label`.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+        expect(
+            dead_code,
+            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+        )
     )]
     pub(crate) fn desc(self, label: &str) -> TextureDesc<'_> {
         TextureDesc {
@@ -76,7 +79,10 @@ impl CreatedBuffer {
     /// Its description for the RHI, named `label`.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+        expect(
+            dead_code,
+            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+        )
     )]
     pub(crate) fn desc(self, label: &str) -> BufferDesc<'_> {
         BufferDesc {
@@ -93,7 +99,10 @@ impl CreatedBuffer {
 /// with the usage every access of those passes needs.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+    expect(
+        dead_code,
+        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+    )
 )]
 pub(crate) fn created(desc: &GraphDesc, plan: &Plan) -> Created {
     let mut texture_usage = vec![None::<TextureUsage>; desc.textures.len()];

@@ -85,7 +85,7 @@ impl Technique {
         not(test),
         expect(
             dead_code,
-            reason = "`FrameGraph`, later in `graph-execute`, gives them to passes"
+            reason = "`FrameGraph::execute`, later in `graph-execute`, gives them to passes"
         )
     )]
     pub(crate) fn programs(&self) -> &[(String, Program)] {
@@ -97,7 +97,7 @@ impl Technique {
         not(test),
         expect(
             dead_code,
-            reason = "`FrameGraph`, later in `graph-execute`, gives them to passes"
+            reason = "`FrameGraph::execute`, later in `graph-execute`, gives them to passes"
         )
     )]
     pub(crate) fn samplers(&self) -> &[Sampler] {

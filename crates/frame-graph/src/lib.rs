@@ -18,7 +18,9 @@
 //! the passes a technique leaves to code, told about their pass by a
 //! [`PassContext`] and recording through [`RasterCommands`],
 //! [`ComputeCommands`] and [`TransferCommands`]; and a [`WorkerPool`] to
-//! record on. The `FrameGraph` that runs them follows.
+//! record on. A [`FrameGraph`] holds the running technique, and compiles a
+//! plan for it, and creates the plan's resources, when what the plan is
+//! compiled from changes. Executing it follows.
 
 mod barriers;
 mod check;
@@ -32,17 +34,19 @@ mod error;
 mod expand;
 #[cfg(test)]
 mod fake_resources;
+mod frame_graph;
 mod grid;
 mod inputs;
 #[cfg_attr(
     not(test),
     expect(
         dead_code,
-        reason = "`FrameGraph`, later in `graph-execute`, keeps them"
+        reason = "`FrameGraph::execute`, later in `graph-execute`, binds them"
     )
 )]
 mod live;
 mod pass;
+mod plans;
 mod push_data;
 #[cfg(test)]
 mod random_graphs;
@@ -62,7 +66,8 @@ pub use desc::{
     BufferId, GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerId, SamplerSettings, TextureId,
     TextureSize, TransientTexture,
 };
-pub use error::{CompileError, CompileErrors};
+pub use error::{CompileError, CompileErrors, ExecuteError};
+pub use frame_graph::FrameGraph;
 pub use inputs::{CompileInputs, OutputDesc, QueueLayout, Schedule};
 pub use pass::{
     Attachment, AttachmentTarget, ComputePassBuilder, ComputeRecorder, Constant,

@@ -1,11 +1,16 @@
-//! The errors compiling reports (design 0003, "Error handling").
+//! The errors compiling and executing report (design 0003, "Error
+//! handling").
 //!
 //! Compiling reports every mistake it finds at once, each naming the passes
 //! and resources involved, so a technique's author fixes them in one go
-//! rather than one per run.
+//! rather than one per run. Executing a frame compiles it first if anything
+//! it's compiled from changed, so it reports those mistakes too, as well as
+//! the RHI's errors.
 
 use std::error::Error;
 use std::fmt;
+
+use clockwork_rhi::RhiError;
 
 /// One mistake in a graph's description, naming the passes and resources
 /// involved.
@@ -65,6 +70,47 @@ impl fmt::Display for CompileErrors {
 }
 
 impl Error for CompileErrors {}
+
+/// Why a frame couldn't be executed.
+#[derive(Debug)]
+pub enum ExecuteError {
+    /// The technique's graph doesn't compile, for the frame's output and
+    /// queues.
+    Compile(CompileErrors),
+    /// The RHI failed: creating a resource, or translating or submitting.
+    Rhi(RhiError),
+}
+
+impl fmt::Display for ExecuteError {
+    /// Writes the error it wraps.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Compile(errors) => errors.fmt(f),
+            Self::Rhi(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for ExecuteError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Compile(errors) => Some(errors),
+            Self::Rhi(error) => Some(error),
+        }
+    }
+}
+
+impl From<CompileErrors> for ExecuteError {
+    fn from(errors: CompileErrors) -> Self {
+        Self::Compile(errors)
+    }
+}
+
+impl From<RhiError> for ExecuteError {
+    fn from(error: RhiError) -> Self {
+        Self::Rhi(error)
+    }
+}
 
 /// Collects errors as compiling finds them.
 #[derive(Debug, Default)]
