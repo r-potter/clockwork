@@ -10,11 +10,11 @@ use std::sync::Arc;
 use clockwork_diagnostics::capture::TestSession;
 use clockwork_rhi::test_support::backend_options;
 use clockwork_rhi::{
-    Access, AddressMode, Barrier, Buffer, BufferDesc, BufferUsage, CommandList, CullMode, Extent2d,
-    Extent3d, Filter, Format, GpuAddress, GpuResources, GraphicsApi, MemoryLocation, QueueKind,
-    RenderHardwareInterface, RenderState, RhiError, SamplerDesc, SubmitDesc, Texture, TextureCopy,
-    TextureDataLayout, TextureDesc, TextureDimension, TextureUsage, TextureView, Upload, Uploader,
-    create,
+    Access, AddressMode, Barrier, Blend, BlendComponent, BlendFactor, BlendOp, Buffer, BufferDesc,
+    BufferUsage, ColourWrite, CommandList, CullMode, Extent2d, Extent3d, Filter, Format,
+    GpuAddress, GpuResources, GraphicsApi, MemoryLocation, QueueKind, RenderHardwareInterface,
+    RenderState, RhiError, SamplerDesc, SubmitDesc, Texture, TextureCopy, TextureDataLayout,
+    TextureDesc, TextureDimension, TextureUsage, TextureView, Upload, Uploader, create,
 };
 
 use crate::test_shaders::{self, TestProgram};
@@ -74,7 +74,15 @@ fn render_with(
     frames: usize,
     inputs: impl FnOnce(&dyn RenderHardwareInterface) -> Inputs,
 ) -> Result<Vec<u8>, ExecuteError> {
-    let mut texels = render_frames(graph, programs, recorders, frames, inputs, |_, _, _| {})?;
+    let mut texels = render_frames(
+        graph,
+        programs,
+        recorders,
+        frames,
+        Pacing::WaitForEach,
+        inputs,
+        |_, _, _| {},
+    )?;
     Ok(texels.pop().expect("a frame is rendered"))
 }
 
@@ -96,10 +104,21 @@ fn technique(
     Technique::new(graph, programs, resources).expect("the technique is created")
 }
 
+/// How [`render_frames`] paces its frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pacing {
+    /// Each frame is waited for before the next, and read back.
+    WaitForEach,
+    /// The frames are submitted without waiting between them, so they're in
+    /// flight together, and only the last is read back.
+    InFlight,
+}
+
 /// [`render_with`], calling `before_frame` with each frame's number, the
 /// frame graph and the device's resources before the frame, so a test can
 /// replace the technique, and returning the output's texels after every
-/// frame.
+/// frame, or after the last one only if they're paced
+/// [`InFlight`](Pacing::InFlight).
 ///
 /// A decoy texture view and sampler take the first slots of the heaps,
 /// before the graph's, so a pass that reads slot 0, as one with missing
@@ -109,6 +128,7 @@ fn render_frames(
     programs: &[(&str, TestProgram)],
     recorders: &Recorders<()>,
     frames: usize,
+    pacing: Pacing,
     inputs: impl FnOnce(&dyn RenderHardwareInterface) -> Inputs,
     mut before_frame: impl FnMut(usize, &mut FrameGraph, &Arc<dyn GpuResources>),
 ) -> Result<Vec<Vec<u8>>, ExecuteError> {
@@ -167,9 +187,21 @@ fn render_frames(
             width: SIZE,
             height: SIZE,
         },
-        before: Access::None.into(),
+        before: Access::CopyRead.into(),
         after: Access::CopyRead.into(),
     };
+    // Every frame finds the output where the last left it, after its copy
+    // to the readback buffer, so frames in flight together are ordered on
+    // it. The first finds it there too, after this.
+    let mut prepare = CommandList::new("prepare the output");
+    prepare.barrier(&[Barrier::texture(output, Access::None, Access::CopyRead)]);
+    graphics
+        .submit(SubmitDesc::new(vec![
+            graphics
+                .translate_lists(&[&prepare])
+                .expect("it translates"),
+        ]))
+        .expect("the output is prepared");
 
     let inputs = inputs(&*rhi);
     let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
@@ -200,7 +232,14 @@ fn render_frames(
                 break;
             }
         };
+        // The last frame's copy wrote the readback buffer, which the host
+        // may have read since.
         let mut list = CommandList::new("read back");
+        list.barrier(&[Barrier::buffer(
+            readback,
+            Access::HostRead,
+            Access::CopyWrite,
+        )]);
         list.copy_texture_to_buffer(
             TextureCopy {
                 texture: output,
@@ -226,12 +265,14 @@ fn render_frames(
             })
             .expect("the frame is submitted");
         resources.end_transient_frame(transient);
-        graphics.wait(done).expect("the frame finishes");
-        let mut texels = vec![0; BYTES as usize];
-        resources
-            .read_buffer(readback, 0, &mut texels)
-            .expect("the texels are read");
-        rendered.push(texels);
+        if pacing == Pacing::WaitForEach || frame + 1 == frames {
+            graphics.wait(done).expect("the frame finishes");
+            let mut texels = vec![0; BYTES as usize];
+            resources
+                .read_buffer(readback, 0, &mut texels)
+                .expect("the texels are read");
+            rendered.push(texels);
+        }
     }
 
     let texels = match failed {
@@ -833,6 +874,7 @@ fn graph_renders_offscreen() {
         ],
         &recorders,
         2,
+        Pacing::WaitForEach,
         |rhi| {
             let resources = Arc::clone(rhi.resources());
             let bytes: Vec<u8> = TRIANGLE
@@ -955,4 +997,167 @@ fn mip_chain_in_graph() {
             );
         }
     }
+}
+
+/// A persistent texture keeps its contents from one frame to the next. A
+/// technique clears its red to 10 in the first frame, after sampling it to
+/// the output, so the texture ends that frame as an attachment. Then a
+/// technique with the same texture, which keeps it with its contents, has
+/// a raster pass add 1 to its red each frame, by blending, and a fullscreen
+/// pass copies it to the output, so frame n reads back 10 + n.
+///
+/// New memory is often zeroed, so starting from 10 shows the switch kept
+/// the texture rather than creating it again, and the new technique
+/// expects it sampled at the end of a frame, so the switch hands it over
+/// from the attachment the old technique left it as.
+#[test]
+fn persistent_texture_accumulates() {
+    /// A graph whose raster pass renders to the persistent texture
+    /// "history", starting as `attachment` says, with the recorder
+    /// `recorder`, and that copies it to the output: after the raster pass
+    /// if `then_show`, and before it if not, so it ends the frame as an
+    /// attachment, and is used the same ways either way.
+    fn accumulating(
+        attachment: Attachment<[f32; 4]>,
+        recorder: &str,
+        then_show: bool,
+    ) -> GraphDesc {
+        let mut graph = GraphDesc::new("accumulate");
+        let history = graph.persistent_texture(
+            "history",
+            TransientTexture::new(FORMAT, TextureSize::Fixed(EXTENT)),
+        );
+        if !then_show {
+            show(&mut graph, history);
+        }
+        graph
+            .raster_pass("accumulate", recorder)
+            .colour(history, attachment)
+            .side_effects();
+        if then_show {
+            show(&mut graph, history);
+        }
+        graph
+    }
+
+    let mut recorders = Recorders::new();
+    recorders.raster("nothing", |_, (), _| Ok(()));
+    recorders.raster("add", |context, (), commands| {
+        let add = BlendComponent {
+            source: BlendFactor::One,
+            destination: BlendFactor::One,
+            operation: BlendOp::Add,
+        };
+        let blend = ColourWrite {
+            blend: Some(Blend {
+                colour: add,
+                alpha: add,
+            }),
+            ..ColourWrite::default()
+        };
+        commands.bind_program(context.program("fill colour"));
+        commands.set_render_state(
+            &RenderState::default()
+                .cull(CullMode::None)
+                .depth(None)
+                .colour(0, blend),
+        );
+        let one: [f32; 4] = [1.0 / 255.0, 0.0, 0.0, 0.0];
+        let bytes: Vec<u8> = one.iter().flat_map(|value| value.to_ne_bytes()).collect();
+        commands.push_data(0, &bytes);
+        commands.draw(3, 1);
+        Ok(())
+    });
+
+    let programs = [
+        ("fill colour", test_shaders::fill_colour()),
+        ("sample texture", test_shaders::sample_texture()),
+    ];
+    let frames = render_frames(
+        accumulating(
+            Attachment::Clear([10.0 / 255.0, 0.0, 0.0, 1.0]),
+            "nothing",
+            false,
+        ),
+        &programs,
+        &recorders,
+        4,
+        Pacing::WaitForEach,
+        |_| Inputs::default(),
+        |frame, frame_graph, resources| {
+            if frame == 1 {
+                let graph = accumulating(Attachment::Keep, "add", true);
+                frame_graph.set_technique(technique(resources, graph, &programs));
+            }
+        },
+    )
+    .expect("the frames render");
+    // The first frame shows the texture before it's cleared, so only the
+    // frames after are checked.
+    for (frame, texels) in frames.iter().enumerate().skip(1) {
+        let red = 10 + u8::try_from(frame).expect("there are few frames");
+        assert_eq!(
+            *texels,
+            [red, 0, 0, 255].repeat((SIZE * SIZE) as usize),
+            "frame {frame}"
+        );
+    }
+}
+
+/// Frames in flight together each use the graph's transient resources
+/// safely: three frames that each fill a transient buffer, copy it to a
+/// transient texture and sample that to the output are submitted without
+/// waiting between them, so each frame's first uses are ordered after the
+/// last frame's, with no validation messages, and the last is read back.
+#[test]
+fn transients_survive_frames_in_flight() {
+    let mut graph = GraphDesc::new("in flight");
+    let texels = graph.transient_buffer("texels", BYTES);
+    let image = graph.transient_texture(
+        "image",
+        TransientTexture::new(FORMAT, TextureSize::Output { scale: 1.0 }),
+    );
+    graph
+        .transfer_pass("fill", "fill")
+        .write(texels, Access::CopyWrite);
+    graph
+        .transfer_pass("upload", "upload")
+        .read(texels, Access::CopyRead)
+        .write(image, Access::CopyWrite);
+    show(&mut graph, image);
+
+    let mut recorders = Recorders::new();
+    recorders.transfer("fill", |context, (), commands| {
+        let texels = context.buffer_address("texels");
+        let half = BYTES / 2;
+        commands.fill_buffer(texels, half, 0xFF00_00FF);
+        commands.fill_buffer(GpuAddress(texels.0 + half), half, 0xFFFF_0000);
+        Ok(())
+    });
+    recorders.transfer("upload", |context, (), commands| {
+        commands.copy_buffer_to_texture(
+            context.buffer_address("texels"),
+            TextureDataLayout::tightly_packed(FORMAT, EXTENT),
+            TextureCopy {
+                texture: context.texture("image"),
+                mip: 0,
+                layers: 0..1,
+                origin: [0; 3],
+                extent: EXTENT,
+            },
+        );
+        Ok(())
+    });
+
+    let frames = render_frames(
+        graph,
+        &[("sample texture", test_shaders::sample_texture())],
+        &recorders,
+        3,
+        Pacing::InFlight,
+        |_| Inputs::default(),
+        |_, _, _| {},
+    )
+    .expect("the frames render");
+    assert_eq!(frames, [halves()]);
 }
