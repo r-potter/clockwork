@@ -321,8 +321,8 @@ mod tests {
     use super::*;
     use crate::expand::expand;
     use crate::{
-        Attachment, BufferId, ComputeRecorder, ImportDesc, MipCount, MipDirection, TextureId,
-        TextureSize, TransientTexture,
+        Attachment, BufferId, ComputeRecorder, DispatchSize, ImportDesc, MipCount, MipDirection,
+        TextureId, TextureSize, TransientTexture,
     };
 
     /// No hazards.
@@ -776,6 +776,7 @@ mod tests {
             .write(bloom.mip(0), Access::CopyWrite);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);

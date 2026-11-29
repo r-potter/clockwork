@@ -7,15 +7,15 @@ use std::ops::Range;
 
 use clockwork_rhi::{AccessSet, LoadOp, QueueKind, StoreOp, Subresource};
 
-use crate::Plan;
 use crate::barriers::{BarrierTarget, PlannedBarrier};
 use crate::render_passes::{PlannedAttachment, PlannedRenderPass};
+use crate::{DispatchSize, Plan, RelativeMip, TargetMip};
 
 impl Plan {
     /// A readable description of the plan, for snapshot tests and
     /// debugging: each batch and the queue it's submitted to, each group's
     /// barriers and passes, each render pass's load and store operations,
-    /// and the barriers at the end of the frame.
+    /// each dispatch's size, and the barriers at the end of the frame.
     ///
     /// Accesses are written as their names are in the RHI, in lower case
     /// with hyphens, such as `compute-shader-write`. A barrier names the
@@ -34,6 +34,9 @@ impl Plan {
                 for planned in &self.passes[group.passes.clone()] {
                     let pass = &self.expanded[planned.pass].pass;
                     lines.push(format!("    pass \"{}\" ({})", pass.name, pass.kind.name()));
+                    if let Some(size) = pass.dispatch {
+                        lines.push(format!("      dispatch: {}", self.dispatch(size)));
+                    }
                     if let Some(render_pass) = &planned.render_pass {
                         lines.push(format!(
                             "      render pass: {}",
@@ -50,6 +53,32 @@ impl Plan {
         let mut text = lines.join("\n");
         text.push('\n');
         text
+    }
+
+    /// `size`, a pass's dispatch size, as part of a line of
+    /// [`describe`](Self::describe): its workgroups, or the mip it's sized by
+    /// and the workgroups' size.
+    fn dispatch(&self, size: DispatchSize) -> String {
+        let axes = |[x, y, z]: [u32; 3]| format!("{x} \u{d7} {y} \u{d7} {z}");
+        match size {
+            DispatchSize::Groups(groups) => format!("{} workgroups", axes(groups)),
+            DispatchSize::MipOf {
+                texture,
+                mip,
+                group,
+            } => {
+                let mip = match mip {
+                    TargetMip::Index(mip) => format!("mip {mip}"),
+                    TargetMip::Relative(RelativeMip::Current) => "the current mip".to_owned(),
+                    TargetMip::Relative(RelativeMip::Previous) => "the previous mip".to_owned(),
+                };
+                format!(
+                    "{mip} of \"{}\", in workgroups of {}",
+                    self.texture_names[texture.index()],
+                    axes(group)
+                )
+            }
+        }
     }
 
     /// `barrier`, as a line of [`describe`](Self::describe).
@@ -203,7 +232,7 @@ mod tests {
     use super::*;
     use crate::validate::test_support::inputs;
     use crate::{
-        Attachment, ComputeRecorder, GraphDesc, MipCount, MipDirection, TextureSize,
+        Attachment, ComputeRecorder, DispatchSize, GraphDesc, MipCount, MipDirection, TextureSize,
         TransientTexture, compile,
     };
 
@@ -292,15 +321,26 @@ mod tests {
             .colour(scene, Attachment::Clear([0.0, 0.0, 0.0, 1.0]));
         graph
             .compute_pass("bright", ComputeRecorder::dispatch("bright"))
+            .dispatch(DispatchSize::Groups([64, 64, 1]))
             .bind(scene, Access::ComputeShaderSampledRead)
             .bind(bloom.mip(0), Access::ComputeShaderWrite);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::MipOf {
+                texture: bloom,
+                mip: TargetMip::Relative(RelativeMip::Current),
+                group: [8, 8, 1],
+            })
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
         graph
             .compute_pass("upsample", ComputeRecorder::dispatch("upsample"))
+            .dispatch(DispatchSize::MipOf {
+                texture: bloom,
+                mip: TargetMip::Relative(RelativeMip::Current),
+                group: [8, 8, 1],
+            })
             .for_each_mip(bloom, MipDirection::Up, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(

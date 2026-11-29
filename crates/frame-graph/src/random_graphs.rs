@@ -24,8 +24,9 @@ use crate::expand::ExpandedPass;
 use crate::schedule::{Scheduled, layout_clash, schedule};
 use crate::validate::test_support::{finished, inputs};
 use crate::{
-    Attachment, BufferId, ComputeRecorder, GraphDesc, ImportDesc, MipCount, MipDirection, Plan,
-    Schedule, TextureId, TextureSize, TextureUse, TransientTexture, check, compile,
+    Attachment, BufferId, ComputeRecorder, DispatchSize, GraphDesc, ImportDesc, MipCount,
+    MipDirection, Plan, RelativeMip, Schedule, TargetMip, TextureId, TextureSize, TextureUse,
+    TransientTexture, check, compile,
 };
 
 /// The accesses an imported texture can be in before and after a frame.
@@ -652,6 +653,11 @@ fn chain(
     let id = texture.id;
     let mut builder = graph.compute_pass(name, ComputeRecorder::dispatch("chain"));
     builder
+        .dispatch(DispatchSize::MipOf {
+            texture: id,
+            mip: TargetMip::Relative(RelativeMip::Current),
+            group: [8, 8, 1],
+        })
         .for_each_mip(id, direction, ..)
         .bind(id.previous_mip(), Access::ComputeShaderSampledRead)
         .bind(id.current_mip(), Access::ComputeShaderWrite);

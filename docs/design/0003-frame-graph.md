@@ -450,6 +450,15 @@ impl RasterPassBuilder<'_> {
 // and the bindings `bind`, `bind_sampler` and `bind_constant`, where their
 // kind allows.
 
+/// How many workgroups a compute pass the graph dispatches runs.
+pub enum DispatchSize {
+    /// This many workgroups along each axis.
+    Groups([u32; 3]),
+    /// Enough workgroups of `group` invocations for one invocation per
+    /// texel of a mip: a fixed mip, or the current mip of a repeated pass.
+    MipOf { texture: TextureId, mip: TargetMip, group: [u32; 3] },
+}
+
 /// How an attachment's contents start. `T` is the clear value: four floats
 /// for colour, one for depth, as in the RHI's `LoadOp`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -900,3 +909,4 @@ Filled in at close-out.
 | 2026-11-29 | Revised during `graph-execute`: `Technique::new` builds a technique from a description and programs the caller created, which it owns, and creates the description's samplers. `graph-execute` tests the executor with graphs built in Rust, before `graph-techniques` brings technique files, and `Technique::load` will build on it. It panics if two programs share a name, or a fullscreen or compute pass the graph records names a program it isn't given, since those are mistakes in the code that built it, and destroys the programs as the panic unwinds, since it owns them from the start ("Ownership and lifetimes", "API") |
 | 2026-11-29 | Revised during `graph-execute`: `execute` returns an `ExecuteError`, which is either the `CompileErrors` of a technique that doesn't compile for the frame's output and queues, or an `RhiError`, since `execute` compiles a plan whenever what it's compiled from changes. The design left the error type unnamed. A failed compile or resource creation runs no frame, and keeps the old plan's resources, so persistent contents survive, and the next frame tries again. `FrameGraph` is `Sync`, since it holds only shared handles and plain data, rather than not, as the threading table said ("Threading", "Error handling", "API") |
 | 2026-11-29 | Revised during `graph-execute`: a pass whose recorder isn't registered panics when it's recorded, naming the pass and the recorder, rather than failing the compile. Compiling sees only the description, and `execute` is given the recorders each frame, so they can change without the plan changing, and a missing one is a bug in the code that registers them ("Recorders", "Error handling") |
+| 2026-11-29 | Revised during `graph-execute`: a compute pass the graph dispatches is sized by `ComputePassBuilder::dispatch` with a `DispatchSize`: a fixed count of workgroups, or enough workgroups of a group's invocations for one invocation per texel of a mip, as a technique file's `dispatch = { mip-of, group }` says. The mip is a fixed one, or a repeated pass's current mip, which expansion resolves for each repetition; the previous mip isn't allowed, since a repetition's work is the mip it makes. Validation reports a dispatched pass with no size, a recorded one with one, a count or group of zero along an axis, a fixed count above 65,535, the least Vulkan allows any device, and a texture or mip the graph doesn't have. Layers aren't counted, so a dispatch by a mip of an array or cube map covers one layer. `Plan::describe` prints each dispatch's size ("API", "Compiling", "Data structures and layout") |

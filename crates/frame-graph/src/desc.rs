@@ -405,6 +405,7 @@ impl GraphDesc {
             side_effects: false,
             repeat: None,
             bindings: Vec::new(),
+            dispatch: None,
         });
         let pass = self.passes.last_mut().expect("a pass was just pushed");
         (id, pass)
@@ -428,6 +429,7 @@ mod tests {
     use clockwork_rhi::Access;
 
     use super::*;
+    use crate::DispatchSize;
 
     /// A one-mip texture the size of the output.
     fn full_size() -> TransientTexture {
@@ -528,6 +530,7 @@ mod tests {
         let second = graph.fullscreen_pass("tone map", "tone-map").id();
         let third = graph
             .compute_pass("blur", ComputeRecorder::dispatch("blur"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .id();
         let fourth = graph.transfer_pass("readback", "readback").id();
 

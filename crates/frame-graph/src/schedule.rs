@@ -200,7 +200,8 @@ mod tests {
     use crate::validate::test_support::{finished, inputs};
     use crate::validate::validate;
     use crate::{
-        ComputeRecorder, GraphDesc, MipCount, MipDirection, TextureSize, TransientTexture,
+        ComputeRecorder, DispatchSize, GraphDesc, MipCount, MipDirection, TextureSize,
+        TransientTexture,
     };
 
     /// `desc`, a valid description, compiled as far as scheduling it as
@@ -265,11 +266,13 @@ mod tests {
             .write(unread, Access::CopyWrite);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
         graph
             .compute_pass("composite", ComputeRecorder::dispatch("composite"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(bloom, Access::ComputeShaderSampledRead)
             .side_effects();
 

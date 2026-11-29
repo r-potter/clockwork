@@ -142,7 +142,7 @@ mod tests {
 
     use super::*;
     use crate::fake_resources::FakeResources;
-    use crate::{Attachment, SamplerSettings, TextureSize, TransientTexture};
+    use crate::{Attachment, DispatchSize, SamplerSettings, TextureSize, TransientTexture};
 
     /// A clamped, linearly filtered sampler's settings.
     const LINEAR: SamplerSettings = SamplerSettings::new(Filter::Linear, AddressMode::ClampToEdge);
@@ -162,6 +162,7 @@ mod tests {
         );
         graph
             .compute_pass("blur", ComputeRecorder::dispatch("blur"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(scene, Access::ComputeShaderWrite);
         let output = graph.output();
         graph

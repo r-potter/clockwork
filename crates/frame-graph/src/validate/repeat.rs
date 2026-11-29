@@ -136,8 +136,8 @@ mod tests {
 
     use crate::validate::test_support::messages;
     use crate::{
-        Attachment, ComputeRecorder, GraphDesc, ImportDesc, MipCount, MipDirection, TextureId,
-        TextureSize, TransientTexture,
+        Attachment, ComputeRecorder, DispatchSize, GraphDesc, ImportDesc, MipCount, MipDirection,
+        TextureId, TextureSize, TransientTexture,
     };
 
     /// A graph with a four-mip texture "bloom".
@@ -166,6 +166,7 @@ mod tests {
         previous: bool,
     ) {
         let mut pass = graph.compute_pass(name, ComputeRecorder::dispatch(name));
+        pass.dispatch(DispatchSize::Groups([1, 1, 1]));
         pass.for_each_mip(texture, direction, mips);
         if previous {
             pass.bind(texture.previous_mip(), Access::ComputeShaderSampledRead);
@@ -358,6 +359,7 @@ mod tests {
         ] {
             graph
                 .compute_pass(name, ComputeRecorder::dispatch(name))
+                .dispatch(DispatchSize::Groups([1, 1, 1]))
                 .for_each_mip(texture, MipDirection::Down, ..);
         }
         assert_eq!(

@@ -711,7 +711,7 @@ mod tests {
     use super::*;
     use crate::validate::test_support::{finished, inputs};
     use crate::{
-        Attachment, ComputeRecorder, ImportDesc, MipCount, MipDirection, TextureSize,
+        Attachment, ComputeRecorder, DispatchSize, ImportDesc, MipCount, MipDirection, TextureSize,
         TransientTexture, compile,
     };
 
@@ -736,15 +736,18 @@ mod tests {
             .colour(scene, Attachment::Clear([0.0; 4]));
         graph
             .compute_pass("bright", ComputeRecorder::dispatch("bright"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(scene, Access::ComputeShaderSampledRead)
             .bind(bloom.mip(0), Access::ComputeShaderWrite);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
         graph
             .compute_pass("upsample", ComputeRecorder::dispatch("upsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Up, ..)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(

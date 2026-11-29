@@ -325,7 +325,9 @@ mod tests {
     use super::*;
     use crate::validate::test_support::{finished, inputs, messages};
     use crate::validate::validate;
-    use crate::{ComputeRecorder, ImportDesc, MipDirection, SamplerSettings, TextureId};
+    use crate::{
+        ComputeRecorder, DispatchSize, ImportDesc, MipDirection, SamplerSettings, TextureId,
+    };
 
     /// A texture of `size`, with one mip and one layer.
     fn sized(size: TextureSize) -> TransientTexture {
@@ -410,6 +412,7 @@ mod tests {
         let bloom = graph.transient_texture("bloom", chain);
         graph
             .compute_pass("bloom", ComputeRecorder::dispatch("bloom"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..)
             .write(bloom.current_mip(), Access::ComputeShaderWrite);
         for name in [

@@ -192,8 +192,8 @@ mod tests {
     use crate::validate::test_support::{inputs, messages};
     use crate::validate::validate;
     use crate::{
-        Attachment, BufferId, CompileError, ComputeRecorder, ImportDesc, MipCount, MipDirection,
-        TextureId, TextureSize, TransientTexture,
+        Attachment, BufferId, CompileError, ComputeRecorder, DispatchSize, ImportDesc, MipCount,
+        MipDirection, TextureId, TextureSize, TransientTexture,
     };
 
     /// The resources of [`graph`].
@@ -339,11 +339,13 @@ mod tests {
             .write(bloom.mip(0), Access::CopyWrite);
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, ..3)
             .bind(bloom.previous_mip(), Access::ComputeShaderSampledRead)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
         graph
             .compute_pass("composite", ComputeRecorder::dispatch("composite"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(bloom.mip(2), Access::ComputeShaderSampledRead)
             .bind(bloom.mip(3), Access::ComputeShaderSampledRead);
         assert_eq!(
@@ -360,10 +362,12 @@ mod tests {
         let (mut graph, Resources { bloom, .. }) = graph();
         graph
             .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .for_each_mip(bloom, MipDirection::Down, 9..)
             .bind(bloom.current_mip(), Access::ComputeShaderWrite);
         graph
             .compute_pass("composite", ComputeRecorder::dispatch("composite"))
+            .dispatch(DispatchSize::Groups([1, 1, 1]))
             .bind(bloom, Access::ComputeShaderSampledRead);
         assert_eq!(
             messages(&graph),
