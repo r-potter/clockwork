@@ -46,6 +46,6 @@ fn main() {
     for name in SHADERS {
         let source = shaders.join(format!("{name}.slang"));
         let output = out_dir.join(format!("{name}.spv"));
-        compile::compile(&slangc, &source, rhi_shaders, &output);
+        compile::compile(&slangc, &source, &[rhi_shaders], &output);
     }
 }

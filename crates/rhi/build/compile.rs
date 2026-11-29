@@ -1,9 +1,10 @@
 //! Compiles Slang shaders to SPIR-V with `slangc`, as every build script
 //! that compiles shaders does.
 //!
-//! Shared by `clockwork-rhi`'s `build.rs` and the application's, each of
-//! which includes this file as a module with `#[path]`, beside
-//! [`slangc`](super::slangc), so both compile with the same options.
+//! Shared by `clockwork-rhi`'s `build.rs`, `clockwork-frame-graph`'s and
+//! the application's, each of which includes this file as a module with
+//! `#[path]`, beside [`slangc`](super::slangc), so all compile with the
+//! same options.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,14 +31,14 @@ pub(crate) fn find_slangc() -> PathBuf {
 }
 
 /// Compiles `source` to SPIR-V at `output` with `slangc`, finding the
-/// modules it imports in `include`, and has Cargo rerun the build script
+/// modules it imports in `includes`, and has Cargo rerun the build script
 /// when `source` changes.
 ///
 /// # Panics
 ///
 /// Panics, failing the build, if `slangc` can't be run, or the shader
 /// fails to compile.
-pub(crate) fn compile(slangc: &Path, source: &Path, include: &Path, output: &Path) {
+pub(crate) fn compile(slangc: &Path, source: &Path, includes: &[&Path], output: &Path) {
     println!("cargo::rerun-if-changed={}", source.display());
     // Every entry point in the file (marked with `[shader(...)]`) is
     // compiled into the one SPIR-V module, keeping its name. Shaders read
@@ -45,10 +46,12 @@ pub(crate) fn compile(slangc: &Path, source: &Path, include: &Path, output: &Pat
     // no mapping is given when their shader objects are created (design
     // 0002, "Binding model"). The capability changes nothing in a shader
     // that doesn't read them.
-    let status = Command::new(slangc)
-        .arg(source)
-        .arg("-I")
-        .arg(include)
+    let mut command = Command::new(slangc);
+    command.arg(source);
+    for include in includes {
+        command.arg("-I").arg(include);
+    }
+    let status = command
         .args([
             "-target",
             "spirv",

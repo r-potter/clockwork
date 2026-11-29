@@ -368,6 +368,8 @@ T1 tests that dispatch or draw use the test shaders in `crates/rhi/shaders/tests
 2. List it in `TEST_SHADERS` in `crates/rhi/build.rs`.
 3. Describe it with a function in `crates/rhi/src/test_shaders.rs` returning a `TestProgram`, documenting its push data in order and how it's run (its workgroup size, or how many vertices to draw). `TestProgram::desc()` gives the `ProgramDesc` for `create_program`.
 
+The frame graph's T1 tests use test shaders of their own, in `crates/frame-graph/shaders/tests/`, which its `build.rs` compiles the same way, with `assets/shaders/` on the include path too, for the graph's module, `graph.slang`. A fullscreen pass's program calls `fullscreen` from it in its vertex shader. Add one as above, listing it in `TEST_SHADERS` in `crates/frame-graph/build.rs` and describing it in `crates/frame-graph/src/test_shaders.rs`. The graph lays out its passes' push data from their bindings, so declare the push data's fields in the order the test binds them. `render` in `crates/frame-graph/src/gpu_tests.rs` creates a decoy view and sampler first, as below.
+
 `index_push_data` in `crates/rhi/src/vulkan/translate/gpu_tests.rs` lays out heap slots as the shaders declare them, each a 4-byte index.
 
 A test that renders checks what it rendered, by copying the attachment to a readback buffer. The triangle program's helpers there, `assert_triangle_centre` and `texel`, check an 8×8 attachment's centre against the triangle's blended colours, and a corner against the clear value. Make sure the result depends on what's tested:

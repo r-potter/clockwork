@@ -54,6 +54,6 @@ fn main() {
     for name in TEST_SHADERS {
         let source = tests.join(format!("{name}.slang"));
         let output = out_dir.join(format!("{name}.spv"));
-        compile::compile(&slangc, &source, shaders, &output);
+        compile::compile(&slangc, &source, &[shaders], &output);
     }
 }
