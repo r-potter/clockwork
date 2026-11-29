@@ -387,7 +387,7 @@ impl Recording {
         queues: &[Arc<dyn Queue>; 3],
         workers: &dyn WorkerPool,
         uploads: &[GpuTimepoint],
-    ) -> RhiResult<FinalBatch> {
+    ) -> RhiResult<(FinalBatch, Vec<GpuTimepoint>)> {
         let passes: Vec<&CommandList> = self
             .lists
             .iter_mut()
@@ -448,6 +448,7 @@ impl Recording {
         });
 
         let mut unit_batches = units.iter().map(|&(batch, _)| batch).peekable();
+        let mut submitted = Vec::with_capacity(last);
         for (index, batch) in plan.batches.iter().enumerate() {
             let mut command_buffers = Vec::new();
             while unit_batches.next_if_eq(&index).is_some() {
@@ -465,15 +466,16 @@ impl Recording {
                     "the last batch of frame graph \"{}\" isn't on the graphics queue",
                     plan.label
                 );
-                return Ok(FinalBatch {
+                let final_batch = FinalBatch {
                     command_buffers,
                     wait_for: wait_for.to_vec(),
-                });
+                };
+                return Ok((final_batch, submitted));
             }
-            queue(queues, batch.kind).submit(SubmitDesc {
+            submitted.push(queue(queues, batch.kind).submit(SubmitDesc {
                 command_buffers,
                 wait_for,
-            })?;
+            })?);
         }
         unreachable!("a plan has a batch")
     }
@@ -827,7 +829,9 @@ impl FrameGraph {
     /// `data`, and `workers` run the jobs that record and translate.
     ///
     /// Returns the last graphics batch, for the caller to present or
-    /// submit.
+    /// submit, and then report with [`submitted`](Self::submitted), so its
+    /// passes' timings are collected. Each frame collects the timings of
+    /// earlier frames that have completed, for [`timings`](Self::timings).
     ///
     /// # Errors
     ///
@@ -859,8 +863,11 @@ impl FrameGraph {
             plans,
             resources,
             recording,
+            timings,
             ..
         } = self;
+        timings.starting();
+        timings.collect(queues)?;
         let technique: &Technique = running(technique.as_ref(), label);
         let prepared = plans.prepare(technique, *generation, &inputs)?;
         let plan = prepared.plan;
@@ -888,8 +895,9 @@ impl FrameGraph {
             .iter()
             .map(|upload| upload.timepoint)
             .collect();
-        let final_batch = recording.submit(plan, queues, workers, &uploads)?;
+        let (final_batch, submitted) = recording.submit(plan, queues, workers, &uploads)?;
         prepared.live.frame_submitted(plan);
+        timings.executed(submitted);
         Ok(final_batch)
     }
 }

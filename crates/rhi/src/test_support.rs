@@ -6,7 +6,8 @@
 //! T1 tests create backends configured as the RHI's are, and
 //! [`unissued_texture`], [`unissued_buffer`], [`unissued_program`] and
 //! [`unissued_sampler`], so their T0 tests can build and compare commands
-//! that name objects with no device. The rest, which
+//! that name objects with no device, and [`unissued_timepoint`], so they
+//! can keep track of submissions with none. The rest, which
 //! decides whether a test needs a capability, is only for the RHI's tests.
 //!
 //! This is the only place tests read the environment (design 0001,
@@ -30,7 +31,10 @@ use anyhow::{Result, bail};
 use clockwork_diagnostics::capture::TestSession;
 
 use crate::handle::Handle;
-use crate::{BackendOptions, Buffer, Program, Sampler, Texture, Validation, ValidationFeatures};
+use crate::{
+    BackendOptions, Buffer, GpuTimepoint, Program, QueueId, Sampler, Texture, Validation,
+    ValidationFeatures,
+};
 
 /// Restricts T1 tests to devices whose names contain its value.
 pub const CLOCKWORK_DEVICE: &str = "CLOCKWORK_DEVICE";
@@ -87,6 +91,14 @@ pub fn unissued_program(index: u32) -> Program {
 /// [`unissued_texture`] is for textures.
 pub fn unissued_sampler(index: u32) -> Sampler {
     Sampler::from_handle(Handle::unissued(index))
+}
+
+/// A timepoint no queue returned, distinct for each `value`, for T0 tests
+/// of code that keeps track of submissions, without a device. It's on a
+/// queue whose ID no device's queue has, so a queue given it panics, as
+/// for a timepoint it didn't return.
+pub fn unissued_timepoint(value: u64) -> GpuTimepoint {
+    GpuTimepoint::new(QueueId::new(u32::MAX), value)
 }
 
 /// The capabilities required by [`CLOCKWORK_REQUIRED_CAPABILITIES`], each of

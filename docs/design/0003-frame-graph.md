@@ -212,7 +212,7 @@ Transient resources live from their first use in a frame to their last, which on
 4. **Partition** each batch's lists, in the order they run, into translation units (see "Coalescing"). This runs on the calling thread, once every list is recorded.
 5. **Translate,** a job per unit, on the worker pool, each translating its lists, in order, into one command buffer for its queue.
 6. **Submit** the batches in the plan's order, each with its waits, collecting each submission's timepoint for the batches that wait on it. The last graphics batch isn't submitted: it's returned to the caller, who presents it with the surface image through `RenderHardwareInterface::present`, or submits it when the output is offscreen.
-7. **Collect timings.** Each frame takes the timings of earlier frames whose submissions have completed (`Queue::take_timings`), and keeps the most recent complete frame's per-pass GPU times for `FrameGraph::timings`. A command buffer translated from several lists reports each pass's timing scope separately, as nested scopes do now, so coalescing doesn't merge passes' times.
+7. **Collect timings.** Each frame takes the timings of earlier frames whose submissions have completed (`Queue::take_timings`), and keeps the most recent complete frame's per-pass GPU times for `FrameGraph::timings`. The caller submits or presents the last batch, so it reports that submission's timepoint with `FrameGraph::submitted`, and a frame it doesn't report has no timings. A command buffer translated from several lists reports each pass's timing scope separately, as nested scopes do now, so coalescing doesn't merge passes' times.
 
 Every list that uses the frame's transient memory is translated before `execute` returns, so the caller can end the transient frame afterwards, as 0002's "Transient memory" requires.
 
@@ -615,6 +615,9 @@ impl FrameGraph {
     /// The GPU time of each pass in the most recent frame whose timings have
     /// been read back.
     pub fn timings(&self) -> Option<&PassTimings>;
+    /// Reports the timepoint the last frame's final batch reached when the
+    /// caller submitted or presented it, so its timings can be collected.
+    pub fn submitted(&mut self, timepoint: GpuTimepoint);
 }
 
 /// Why a frame couldn't be executed.
@@ -910,3 +913,4 @@ Filled in at close-out.
 | 2026-11-29 | Revised during `graph-execute`: `execute` returns an `ExecuteError`, which is either the `CompileErrors` of a technique that doesn't compile for the frame's output and queues, or an `RhiError`, since `execute` compiles a plan whenever what it's compiled from changes. The design left the error type unnamed. A failed compile or resource creation runs no frame, and keeps the old plan's resources, so persistent contents survive, and the next frame tries again. `FrameGraph` is `Sync`, since it holds only shared handles and plain data, rather than not, as the threading table said ("Threading", "Error handling", "API") |
 | 2026-11-29 | Revised during `graph-execute`: a pass whose recorder isn't registered panics when it's recorded, naming the pass and the recorder, rather than failing the compile. Compiling sees only the description, and `execute` is given the recorders each frame, so they can change without the plan changing, and a missing one is a bug in the code that registers them ("Recorders", "Error handling") |
 | 2026-11-29 | Revised during `graph-execute`: a compute pass the graph dispatches is sized by `ComputePassBuilder::dispatch` with a `DispatchSize`: a fixed count of workgroups, or enough workgroups of a group's invocations for one invocation per texel of a mip, as a technique file's `dispatch = { mip-of, group }` says. The mip is a fixed one, or a repeated pass's current mip, which expansion resolves for each repetition; the previous mip isn't allowed, since a repetition's work is the mip it makes. Validation reports a dispatched pass with no size, a recorded one with one, a count or group of zero along an axis, a fixed count above 65,535, the least Vulkan allows any device, and a texture or mip the graph doesn't have. Layers aren't counted, so a dispatch by a mip of an array or cube map covers one layer. `Plan::describe` prints each dispatch's size ("API", "Compiling", "Data structures and layout") |
+| 2026-11-29 | Revised during `graph-execute`: the caller submits or presents a frame's last batch, so the graph can't know that submission's timepoint to take its timings. `FrameGraph::submitted` reports it, and a frame that isn't reported has no timings. `PassTimings` lists each pass's time in the order they ran, from each command buffer's outermost timing scopes, so recorders' nested scopes are left out ("Executing", "API") |

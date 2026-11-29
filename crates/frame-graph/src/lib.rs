@@ -53,6 +53,7 @@ mod schedule;
 mod technique;
 #[cfg(test)]
 mod test_shaders;
+mod timings;
 mod units;
 mod validate;
 mod workers;
@@ -74,4 +75,5 @@ pub use pass::{
 pub use recorders::{PassContext, Recorders};
 pub use recording::{ComputeCommands, RasterCommands, TransferCommands};
 pub use technique::Technique;
+pub use timings::{PassTiming, PassTimings};
 pub use workers::{Serial, WorkerPool};
