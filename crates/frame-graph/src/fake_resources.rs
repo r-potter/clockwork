@@ -1,15 +1,15 @@
 //! A fake of [`GpuResources`] for the executor's T0 tests. Compiled only
 //! for tests.
 //!
-//! It fakes what the executor creates and destroys so far: samplers, which
-//! it issues as unissued handles and remembers the descriptions of, and
-//! programs, which tests create themselves and the fake only sees
-//! destroyed. It panics on destroying an object twice, or one it doesn't
-//! know. The other methods panic.
+//! It fakes what the executor creates and destroys so far: textures,
+//! buffers and samplers, which it issues as unissued handles and remembers
+//! the labels of, and programs, which tests create themselves and the fake
+//! only sees destroyed. It panics on destroying an object twice, or one it
+//! doesn't know. The other methods panic.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use clockwork_rhi::test_support::unissued_sampler;
+use clockwork_rhi::test_support::{unissued_buffer, unissued_sampler, unissued_texture};
 use clockwork_rhi::{
     Buffer, BufferDesc, Capabilities, DescriptorIndex, GpuAddress, GpuResources, HeapKind, Limits,
     Program, ProgramDesc, RhiError, RhiResult, Sampler, SamplerDesc, Texture, TextureDesc,
@@ -21,6 +21,19 @@ use crate::SamplerSettings;
 /// What the fake holds.
 #[derive(Debug, Default)]
 struct State {
+    /// Each texture it created, in the order it created them, with its
+    /// label.
+    textures: Vec<(Texture, String)>,
+    /// The textures destroyed, in the order they were destroyed.
+    destroyed_textures: Vec<Texture>,
+    /// Each buffer it created, in the order it created them, with its
+    /// label.
+    buffers: Vec<(Buffer, String)>,
+    /// The buffers destroyed, in the order they were destroyed.
+    destroyed_buffers: Vec<Buffer>,
+    /// How many more textures and buffers it creates before failing, or
+    /// `None` for no limit.
+    remaining_resources: Option<usize>,
     /// Each sampler it created, in the order it created them, with its
     /// label and settings.
     samplers: Vec<(Sampler, String, SamplerSettings)>,
@@ -59,6 +72,32 @@ impl FakeResources {
         }
     }
 
+    /// Fails to create textures and buffers once it has created `count`
+    /// more, together, as a device out of memory does.
+    pub(crate) fn fail_resources_after(&self, count: usize) {
+        self.state().remaining_resources = Some(count);
+    }
+
+    /// The label of each texture created, in order, with its handle.
+    pub(crate) fn textures(&self) -> Vec<(Texture, String)> {
+        self.state().textures.clone()
+    }
+
+    /// The textures destroyed, in order.
+    pub(crate) fn destroyed_textures(&self) -> Vec<Texture> {
+        self.state().destroyed_textures.clone()
+    }
+
+    /// The label of each buffer created, in order, with its handle.
+    pub(crate) fn buffers(&self) -> Vec<(Buffer, String)> {
+        self.state().buffers.clone()
+    }
+
+    /// The buffers destroyed, in order.
+    pub(crate) fn destroyed_buffers(&self) -> Vec<Buffer> {
+        self.state().destroyed_buffers.clone()
+    }
+
     /// Fails to create samplers once it has created `count` more, as a full
     /// sampler heap does.
     pub(crate) fn fail_samplers_after(&self, count: usize) {
@@ -86,17 +125,65 @@ impl FakeResources {
     }
 }
 
+impl State {
+    /// Counts a texture or buffer created, or returns the error a device
+    /// out of memory does, naming `label`, if it's created its last.
+    fn create_resource(&mut self, label: &str) -> RhiResult<()> {
+        if let Some(remaining) = &mut self.remaining_resources {
+            if *remaining == 0 {
+                return Err(RhiError::OutOfDeviceMemory {
+                    label: label.to_owned(),
+                });
+            }
+            *remaining -= 1;
+        }
+        Ok(())
+    }
+}
+
+/// The index of the next of `created`'s handles, as `unissued_*` takes it.
+fn next_index<T>(created: &[T]) -> u32 {
+    u32::try_from(created.len()).expect("tests create few objects")
+}
+
+/// Records `object` as destroyed in `destroyed`, after checking it's one of
+/// `created`, and not already destroyed.
+///
+/// # Panics
+///
+/// Panics if it isn't, or it is.
+fn destroy<T: PartialEq + std::fmt::Debug + Copy>(
+    created: &[(T, String)],
+    destroyed: &mut Vec<T>,
+    object: T,
+) {
+    assert!(
+        created.iter().any(|&(made, _)| made == object),
+        "{object:?} wasn't created by the fake"
+    );
+    assert!(
+        !destroyed.contains(&object),
+        "{object:?} is destroyed twice"
+    );
+    destroyed.push(object);
+}
+
 impl GpuResources for FakeResources {
     fn capabilities(&self) -> &Capabilities {
         &self.capabilities
     }
 
-    fn create_buffer(&self, _: &BufferDesc<'_>) -> RhiResult<Buffer> {
-        unimplemented!("the fake doesn't create buffers")
+    fn create_buffer(&self, desc: &BufferDesc<'_>) -> RhiResult<Buffer> {
+        let mut state = self.state();
+        state.create_resource(desc.label)?;
+        let buffer = unissued_buffer(next_index(&state.buffers));
+        state.buffers.push((buffer, desc.label.to_owned()));
+        Ok(buffer)
     }
 
-    fn destroy_buffer(&self, _: Buffer) {
-        unimplemented!("the fake doesn't destroy buffers")
+    fn destroy_buffer(&self, buffer: Buffer) {
+        let state = &mut *self.state();
+        destroy(&state.buffers, &mut state.destroyed_buffers, buffer);
     }
 
     fn buffer_address(&self, _: Buffer) -> GpuAddress {
@@ -115,12 +202,17 @@ impl GpuResources for FakeResources {
         unimplemented!("the fake doesn't have buffers")
     }
 
-    fn create_texture(&self, _: &TextureDesc<'_>) -> RhiResult<Texture> {
-        unimplemented!("the fake doesn't create textures")
+    fn create_texture(&self, desc: &TextureDesc<'_>) -> RhiResult<Texture> {
+        let mut state = self.state();
+        state.create_resource(desc.label)?;
+        let texture = unissued_texture(next_index(&state.textures));
+        state.textures.push((texture, desc.label.to_owned()));
+        Ok(texture)
     }
 
-    fn destroy_texture(&self, _: Texture) {
-        unimplemented!("the fake doesn't destroy textures")
+    fn destroy_texture(&self, texture: Texture) {
+        let state = &mut *self.state();
+        destroy(&state.textures, &mut state.destroyed_textures, texture);
     }
 
     fn texture_info(&self, _: Texture) -> TextureInfo {
@@ -142,8 +234,7 @@ impl GpuResources for FakeResources {
             }
             *remaining -= 1;
         }
-        let index = u32::try_from(state.samplers.len()).expect("tests create few samplers");
-        let sampler = unissued_sampler(index);
+        let sampler = unissued_sampler(next_index(&state.samplers));
         let settings = SamplerSettings {
             mag_filter: desc.mag_filter,
             min_filter: desc.min_filter,

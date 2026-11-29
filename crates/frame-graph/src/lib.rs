@@ -34,6 +34,14 @@ mod expand;
 mod fake_resources;
 mod grid;
 mod inputs;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "`FrameGraph`, later in `graph-execute`, keeps them"
+    )
+)]
+mod live;
 mod pass;
 mod push_data;
 #[cfg(test)]

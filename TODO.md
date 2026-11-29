@@ -516,3 +516,10 @@ Outstanding tasks and future work.
       `actions/cache@v4` targets Node.js 20, which is deprecated, and runs
       it on Node.js 24 instead. Move to a version that targets Node.js 24
       when there is one.
+- [ ] **Reconsider where test fakes live.** Fakes such as
+      `crates/frame-graph/src/fake_resources.rs`, a `GpuResources` for the
+      executor's T0 tests, and `crates/rhi/src/upload/fake.rs` sit among the
+      modules they test, compiled only for tests, so a crate's source mixes
+      its API with test doubles. Consider a layout that keeps them apart,
+      such as a `test_support` module per crate, or a shared test-support
+      crate, and record it in `docs/testing.md`.
