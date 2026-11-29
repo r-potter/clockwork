@@ -5,7 +5,7 @@ mod execute;
 
 use std::sync::Arc;
 
-use clockwork_rhi::{GpuResources, Queue, QueueKind};
+use clockwork_rhi::{GpuResources, GpuTimepoint, Queue, QueueKind};
 
 use self::execute::Recording;
 pub use self::execute::{FinalBatch, Frame, Resource};
@@ -14,6 +14,7 @@ use crate::ExecuteError;
 use crate::plans::Plans;
 #[cfg(test)]
 use crate::plans::Prepared;
+use crate::timings::{FrameTimings, PassTimings};
 use crate::{CompileInputs, OutputDesc, QueueLayout, Schedule, Technique};
 
 /// Compiles plans, owns what they create, and executes them.
@@ -41,6 +42,9 @@ pub struct FrameGraph {
     resources: Arc<dyn GpuResources>,
     /// What recording each frame reuses.
     recording: Recording,
+    /// Frames whose timings are yet to be collected, and the latest
+    /// collected.
+    timings: FrameTimings,
 }
 
 impl FrameGraph {
@@ -60,6 +64,7 @@ impl FrameGraph {
             plans: Plans::new(Arc::clone(&resources)),
             resources,
             recording: Recording::new(label),
+            timings: FrameTimings::default(),
         }
     }
 
@@ -74,6 +79,23 @@ impl FrameGraph {
     pub fn set_technique(&mut self, technique: Technique) {
         self.technique = Some(technique);
         self.generation += 1;
+    }
+
+    /// Tells the graph that the last frame's final batch, the one
+    /// [`execute`](Self::execute) returned, was submitted or presented,
+    /// reaching `timepoint`, so its passes' timings can be collected once
+    /// it's reached. A frame that isn't reported has no timings.
+    pub fn submitted(&mut self, timepoint: GpuTimepoint) {
+        self.timings.submitted(timepoint);
+    }
+
+    /// The GPU time of each pass in the most recent frame whose timings have
+    /// been collected, or `None` before any. Each
+    /// [`execute`](Self::execute) collects those of earlier frames whose
+    /// submissions have completed and were reported with
+    /// [`submitted`](Self::submitted).
+    pub fn timings(&self) -> Option<&PassTimings> {
+        self.timings.latest()
     }
 
     /// Sets how passes are scheduled. The next frame compiles again if it

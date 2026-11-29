@@ -264,6 +264,7 @@ fn render_frames(
                 wait_for: &batch.wait_for,
             })
             .expect("the frame is submitted");
+        frame_graph.submitted(done);
         resources.end_transient_frame(transient);
         if pacing == Pacing::WaitForEach || frame + 1 == frames {
             graphics.wait(done).expect("the frame finishes");
@@ -1104,14 +1105,12 @@ fn persistent_texture_accumulates() {
     }
 }
 
-/// Frames in flight together each use the graph's transient resources
-/// safely: three frames that each fill a transient buffer, copy it to a
-/// transient texture and sample that to the output are submitted without
-/// waiting between them, so each frame's first uses are ordered after the
-/// last frame's, with no validation messages, and the last is read back.
-#[test]
-fn transients_survive_frames_in_flight() {
-    let mut graph = GraphDesc::new("in flight");
+/// A graph that fills the transient buffer "texels" with red and blue
+/// halves, copies it to the transient texture "image", and samples that to
+/// the output, with its recorders. The fill's recorder times its first
+/// half in a scope of its own, nested in the pass's.
+fn fill_upload_show() -> (GraphDesc, Recorders<()>) {
+    let mut graph = GraphDesc::new("fill, upload, show");
     let texels = graph.transient_buffer("texels", BYTES);
     let image = graph.transient_texture(
         "image",
@@ -1130,7 +1129,9 @@ fn transients_survive_frames_in_flight() {
     recorders.transfer("fill", |context, (), commands| {
         let texels = context.buffer_address("texels");
         let half = BYTES / 2;
+        commands.begin_timing("top half");
         commands.fill_buffer(texels, half, 0xFF00_00FF);
+        commands.end_timing();
         commands.fill_buffer(GpuAddress(texels.0 + half), half, 0xFFFF_0000);
         Ok(())
     });
@@ -1148,7 +1149,16 @@ fn transients_survive_frames_in_flight() {
         );
         Ok(())
     });
+    (graph, recorders)
+}
 
+/// Frames in flight together each use the graph's transient resources
+/// safely: three frames of [`fill_upload_show`] are submitted without
+/// waiting between them, so each frame's first uses are ordered after the
+/// last frame's, with no validation messages, and the last is read back.
+#[test]
+fn transients_survive_frames_in_flight() {
+    let (graph, recorders) = fill_upload_show();
     let frames = render_frames(
         graph,
         &[("sample texture", test_shaders::sample_texture())],
@@ -1160,4 +1170,56 @@ fn transients_survive_frames_in_flight() {
     )
     .expect("the frames render");
     assert_eq!(frames, [halves()]);
+}
+
+/// Every pass of a frame has a GPU time once the frame completes, and
+/// the caller reports its submission: after three frames of
+/// [`fill_upload_show`], each waited for, the timings are an earlier
+/// frame's, one per pass in the order they ran, without the fill's
+/// recorder's own nested scope. Each has a duration if the graphics queue
+/// writes timestamps, and none if it doesn't.
+#[test]
+fn pass_timings_are_reported() {
+    let (graph, recorders) = fill_upload_show();
+    let mut timings = None;
+    let mut timestamps = false;
+    render_frames(
+        graph,
+        &[("sample texture", test_shaders::sample_texture())],
+        &recorders,
+        3,
+        Pacing::WaitForEach,
+        |rhi| {
+            timestamps = rhi
+                .queue(QueueKind::Graphics)
+                .timestamp_period_ns()
+                .is_some();
+            Inputs::default()
+        },
+        |frame, frame_graph, _| {
+            if frame == 0 {
+                assert!(frame_graph.timings().is_none(), "no frame has completed");
+            }
+            if frame == 2 {
+                timings = frame_graph.timings().cloned();
+            }
+        },
+    )
+    .expect("the frames render");
+
+    let timings = timings.expect("an earlier frame's timings are collected");
+    let passes: Vec<_> = timings
+        .passes()
+        .iter()
+        .map(|timing| timing.pass.as_str())
+        .collect();
+    assert_eq!(passes, ["fill", "upload", "show"]);
+    for timing in timings.passes() {
+        assert_eq!(
+            timing.duration.is_some(),
+            timestamps,
+            "pass \"{}\" has a duration if and only if the graphics queue writes timestamps",
+            timing.pass
+        );
+    }
 }
