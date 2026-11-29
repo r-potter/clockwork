@@ -40,7 +40,7 @@ use crate::pass::{Binding, ComputeRecorder, PassDesc, PassKind};
 use crate::push_data::{self, PushValue};
 use crate::recorders::PassNames;
 use crate::render_passes::PlannedRenderPass;
-use crate::units::{UNIT_COMMANDS, partition};
+use crate::units::partition;
 use crate::validate::mip_extent;
 use crate::{
     ComputeCommands, DispatchSize, ExecuteError, GraphDesc, OutputDesc, PassContext, Plan,
@@ -363,8 +363,9 @@ impl Recording {
     }
 
     /// Translates the recorded lists of `plan`'s batches, a job per
-    /// translation unit on `workers`, and submits each batch but the last
-    /// to its queue in `queues`, returning the last. The first graphics
+    /// translation unit of at most `unit_commands` commands on `workers`,
+    /// and submits each batch but the last to its queue in `queues`,
+    /// returning the last. The first graphics
     /// batch, which acquires the frame's uploads, waits for `uploads`.
     ///
     /// Every list is translated before any batch is submitted, so a failure
@@ -387,6 +388,7 @@ impl Recording {
         queues: &[Arc<dyn Queue>; 3],
         workers: &dyn WorkerPool,
         uploads: &[GpuTimepoint],
+        unit_commands: usize,
     ) -> RhiResult<(FinalBatch, Vec<GpuTimepoint>)> {
         let passes: Vec<&CommandList> = self
             .lists
@@ -419,7 +421,7 @@ impl Recording {
             partitioned.clear();
             partition(
                 lists[start..].iter().map(|list| list.command_count()),
-                UNIT_COMMANDS,
+                unit_commands,
                 &mut partitioned,
             );
             units.extend(
@@ -864,6 +866,7 @@ impl FrameGraph {
             resources,
             recording,
             timings,
+            unit_commands,
             ..
         } = self;
         timings.starting();
@@ -895,7 +898,8 @@ impl FrameGraph {
             .iter()
             .map(|upload| upload.timepoint)
             .collect();
-        let (final_batch, submitted) = recording.submit(plan, queues, workers, &uploads)?;
+        let (final_batch, submitted) =
+            recording.submit(plan, queues, workers, &uploads, *unit_commands)?;
         prepared.live.frame_submitted(plan);
         timings.executed(submitted);
         Ok(final_batch)

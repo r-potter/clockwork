@@ -15,6 +15,7 @@ use crate::plans::Plans;
 #[cfg(test)]
 use crate::plans::Prepared;
 use crate::timings::{FrameTimings, PassTimings};
+use crate::units::UNIT_COMMANDS;
 use crate::{CompileInputs, OutputDesc, QueueLayout, Schedule, Technique};
 
 /// Compiles plans, owns what they create, and executes them.
@@ -45,6 +46,8 @@ pub struct FrameGraph {
     /// Frames whose timings are yet to be collected, and the latest
     /// collected.
     timings: FrameTimings,
+    /// How many commands a translation unit holds before it's closed.
+    unit_commands: usize,
 }
 
 impl FrameGraph {
@@ -65,6 +68,7 @@ impl FrameGraph {
             resources,
             recording: Recording::new(label),
             timings: FrameTimings::default(),
+            unit_commands: UNIT_COMMANDS,
         }
     }
 
@@ -112,6 +116,14 @@ impl FrameGraph {
             compute: compute.id(),
             transfer: transfer.id(),
         }
+    }
+
+    /// Sets how many commands a translation unit holds before it's closed:
+    /// 1 puts each list in a unit of its own, and `usize::MAX` each batch in
+    /// one, as the tests that render each way ask for.
+    #[cfg(test)]
+    pub(crate) fn set_unit_commands(&mut self, unit_commands: usize) {
+        self.unit_commands = unit_commands;
     }
 
     /// What a plan for a frame rendering to `output` is compiled for.

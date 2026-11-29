@@ -22,7 +22,7 @@ use crate::{
     Attachment, ComputeRecorder, Constant, DispatchSize, ExecuteError, Frame, FrameGraph,
     GraphDesc, ImportDesc, MipCount, MipDirection, OUTPUT, OutputDesc, Recorders, RelativeMip,
     Resource, ResourceUse, SamplerSettings, Serial, TargetMip, Technique, TextureId, TextureSize,
-    TransientTexture,
+    TransientTexture, WorkerPool,
 };
 
 /// The output's width and height, in texels.
@@ -50,6 +50,44 @@ struct Inputs {
     buffers: Vec<Buffer>,
     /// The uploader that made the uploads, kept until the frames finish.
     uploader: Option<Uploader>,
+    /// The worker pool the frames record and translate on, or `None` for
+    /// [`Serial`].
+    workers: Option<Box<dyn WorkerPool>>,
+    /// How many commands a translation unit holds, or `None` for the
+    /// default.
+    unit_commands: Option<usize>,
+}
+
+/// A worker pool over a `rayon` thread pool, as the application's will be
+/// (design 0003, "Threading"), so recording and translating run in
+/// parallel. Each job runs in the span that was current where `for_each`
+/// was called, so its messages stay in the test's session.
+struct Rayon(rayon::ThreadPool);
+
+impl Rayon {
+    /// A pool of four threads.
+    fn new() -> Self {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .expect("the thread pool is created");
+        Self(pool)
+    }
+}
+
+impl WorkerPool for Rayon {
+    fn for_each(&self, count: usize, job: &(dyn Fn(usize) + Sync)) {
+        let span = tracing::Span::current();
+        self.0.scope(|scope| {
+            for index in 0..count {
+                let span = &span;
+                scope.spawn(move |_| {
+                    let _entered = span.enter();
+                    job(index);
+                });
+            }
+        });
+    }
 }
 
 /// Renders `frames` frames of `graph` with `programs`, created for its
@@ -74,7 +112,7 @@ fn render_with(
     frames: usize,
     inputs: impl FnOnce(&dyn RenderHardwareInterface) -> Inputs,
 ) -> Result<Vec<u8>, ExecuteError> {
-    let mut texels = render_frames(
+    let mut rendered = render_frames(
         graph,
         programs,
         recorders,
@@ -83,7 +121,16 @@ fn render_with(
         inputs,
         |_, _, _| {},
     )?;
-    Ok(texels.pop().expect("a frame is rendered"))
+    Ok(rendered.frames.pop().expect("a frame is rendered"))
+}
+
+/// What [`render_frames`] rendered.
+#[derive(Debug)]
+struct Rendered {
+    /// The output's texels after each frame read back.
+    frames: Vec<Vec<u8>>,
+    /// How many command buffers each frame's final batch had.
+    command_buffers: Vec<usize>,
 }
 
 /// A technique for `graph`, with `programs` created through `resources`.
@@ -118,7 +165,8 @@ enum Pacing {
 /// frame graph and the device's resources before the frame, so a test can
 /// replace the technique, and returning the output's texels after every
 /// frame, or after the last one only if they're paced
-/// [`InFlight`](Pacing::InFlight).
+/// [`InFlight`](Pacing::InFlight), and how many command buffers each
+/// frame's final batch had.
 ///
 /// A decoy texture view and sampler take the first slots of the heaps,
 /// before the graph's, so a pass that reads slot 0, as one with missing
@@ -131,7 +179,7 @@ fn render_frames(
     pacing: Pacing,
     inputs: impl FnOnce(&dyn RenderHardwareInterface) -> Inputs,
     mut before_frame: impl FnMut(usize, &mut FrameGraph, &Arc<dyn GpuResources>),
-) -> Result<Vec<Vec<u8>>, ExecuteError> {
+) -> Result<Rendered, ExecuteError> {
     let session = TestSession::new();
     let rhi = create(GraphicsApi::Vulkan, None, &backend_options(&session))
         .expect("the backend is created");
@@ -206,9 +254,16 @@ fn render_frames(
     let inputs = inputs(&*rhi);
     let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
     let mut frame_graph = FrameGraph::new(Arc::clone(&resources), queues, "test");
+    if let Some(unit_commands) = inputs.unit_commands {
+        frame_graph.set_unit_commands(unit_commands);
+    }
+    let workers: &dyn WorkerPool = inputs.workers.as_deref().unwrap_or(&Serial);
     frame_graph.set_technique(technique(&resources, graph, programs));
     let mut failed = None;
-    let mut rendered = Vec::with_capacity(frames);
+    let mut rendered = Rendered {
+        frames: Vec::with_capacity(frames),
+        command_buffers: Vec::with_capacity(frames),
+    };
     for frame in 0..frames {
         before_frame(frame, &mut frame_graph, &resources);
         let transient = resources.begin_transient_frame();
@@ -222,7 +277,7 @@ fn render_frames(
             &output_desc,
             recorders,
             &(),
-            &Serial,
+            workers,
         );
         let batch = match executed {
             Ok(batch) => batch,
@@ -257,6 +312,7 @@ fn render_frames(
             Access::HostRead,
         )]);
         let mut command_buffers = batch.command_buffers;
+        rendered.command_buffers.push(command_buffers.len());
         command_buffers.push(graphics.translate_lists(&[&list]).expect("it translates"));
         let done = graphics
             .submit(SubmitDesc {
@@ -272,7 +328,7 @@ fn render_frames(
             resources
                 .read_buffer(readback, 0, &mut texels)
                 .expect("the texels are read");
-            rendered.push(texels);
+            rendered.frames.push(texels);
         }
     }
 
@@ -919,7 +975,7 @@ fn graph_renders_offscreen() {
     .expect("the frames render");
 
     let clear = [0, 0, 51, 255];
-    let first = &frames[0];
+    let first = &frames.frames[0];
     for (x, y) in [(0, 0), (3, 0), (0, 3), (3, 3)] {
         assert_eq!(texel(first, x, y), clear, "corner ({x}, {y}) is cleared");
     }
@@ -937,7 +993,10 @@ fn graph_renders_offscreen() {
             "texel ({x}, {y}) is {actual:?}, not {expected:?}, its corners' colours blended"
         );
     }
-    assert_eq!(frames[1], [0, 255, 0, 255].repeat((SIZE * SIZE) as usize));
+    assert_eq!(
+        frames.frames[1],
+        [0, 255, 0, 255].repeat((SIZE * SIZE) as usize)
+    );
 }
 
 /// A compute pass repeated down a mip chain builds the chain in one
@@ -1095,7 +1154,7 @@ fn persistent_texture_accumulates() {
     .expect("the frames render");
     // The first frame shows the texture before it's cleared, so only the
     // frames after are checked.
-    for (frame, texels) in frames.iter().enumerate().skip(1) {
+    for (frame, texels) in frames.frames.iter().enumerate().skip(1) {
         let red = 10 + u8::try_from(frame).expect("there are few frames");
         assert_eq!(
             *texels,
@@ -1169,7 +1228,7 @@ fn transients_survive_frames_in_flight() {
         |_, _, _| {},
     )
     .expect("the frames render");
-    assert_eq!(frames, [halves()]);
+    assert_eq!(frames.frames, [halves()]);
 }
 
 /// Every pass of a frame has a GPU time once the frame completes, and
@@ -1222,4 +1281,132 @@ fn pass_timings_are_reported() {
             timing.pass
         );
     }
+}
+
+/// A graph whose four transfer passes each fill a row of the transient
+/// buffer "texels" with a colour of their own, red, green, blue and white
+/// from the top, and that copies it to a transient texture and samples
+/// that to the output, with its recorders, and the output's texels.
+fn stripes() -> (GraphDesc, Recorders<()>, Vec<u8>) {
+    /// Each row's colour, as its texels' bytes.
+    const ROWS: [(&str, u32); 4] = [
+        ("red", 0xFF00_00FF),
+        ("green", 0xFF00_FF00),
+        ("blue", 0xFFFF_0000),
+        ("white", 0xFFFF_FFFF),
+    ];
+    let mut graph = GraphDesc::new("stripes");
+    let texels = graph.transient_buffer("texels", BYTES);
+    let image = graph.transient_texture(
+        "image",
+        TransientTexture::new(FORMAT, TextureSize::Output { scale: 1.0 }),
+    );
+    let mut recorders = Recorders::new();
+    let row_bytes = BYTES / u64::from(SIZE);
+    for (row, (name, colour)) in (0_u64..).zip(ROWS) {
+        graph
+            .transfer_pass(name, name)
+            .write(texels, Access::CopyWrite);
+        recorders.transfer(name, move |context, (), commands| {
+            let start = context.buffer_address("texels").0 + row * row_bytes;
+            commands.fill_buffer(GpuAddress(start), row_bytes, colour);
+            Ok(())
+        });
+    }
+    graph
+        .transfer_pass("upload", "upload")
+        .read(texels, Access::CopyRead)
+        .write(image, Access::CopyWrite);
+    recorders.transfer("upload", |context, (), commands| {
+        commands.copy_buffer_to_texture(
+            context.buffer_address("texels"),
+            TextureDataLayout::tightly_packed(FORMAT, EXTENT),
+            TextureCopy {
+                texture: context.texture("image"),
+                mip: 0,
+                layers: 0..1,
+                origin: [0; 3],
+                extent: EXTENT,
+            },
+        );
+        Ok(())
+    });
+    show(&mut graph, image);
+    let expected = ROWS
+        .iter()
+        .flat_map(|&(_, colour)| colour.to_le_bytes().repeat(SIZE as usize))
+        .collect();
+    (graph, recorders, expected)
+}
+
+/// The same frame renders the same whether its passes are recorded and
+/// translated in turn on [`Serial`] or in parallel on a `rayon` pool, with
+/// every list in a unit of its own there, so units are translated in
+/// parallel too.
+#[test]
+fn parallel_recording_matches_serial() {
+    let (graph, recorders, expected) = stripes();
+    let programs = [("sample texture", test_shaders::sample_texture())];
+    let serial = render(graph.clone(), &programs, &recorders, 2).expect("the frames render");
+    let parallel = render_with(graph, &programs, &recorders, 2, |_| Inputs {
+        workers: Some(Box::new(Rayon::new())),
+        unit_commands: Some(1),
+        ..Inputs::default()
+    })
+    .expect("the frames render");
+    assert_eq!(serial, expected);
+    assert_eq!(parallel, serial);
+}
+
+/// Coalescing passes' lists into translation units changes nothing they
+/// render, nor their timings: the same frames render the same with every
+/// list in a unit of its own, with the default threshold, and with each
+/// batch in one unit, and each reports every pass's time. A unit is a
+/// command buffer, so the frame's command buffers show the threshold took
+/// effect: many with a unit per list, and one with a unit per batch.
+#[test]
+fn coalescing_renders_the_same() {
+    let (graph, recorders, expected) = stripes();
+    let programs = [("sample texture", test_shaders::sample_texture())];
+    let mut command_buffers = Vec::new();
+    for unit_commands in [Some(1), None, Some(usize::MAX)] {
+        let mut timings = None;
+        let frames = render_frames(
+            graph.clone(),
+            &programs,
+            &recorders,
+            3,
+            Pacing::WaitForEach,
+            |_| Inputs {
+                unit_commands,
+                ..Inputs::default()
+            },
+            |frame, frame_graph, _| {
+                if frame == 2 {
+                    timings = frame_graph.timings().cloned();
+                }
+            },
+        )
+        .expect("the frames render");
+        assert_eq!(
+            frames.frames.last(),
+            Some(&expected),
+            "with units of {unit_commands:?} commands"
+        );
+        let timings = timings.expect("an earlier frame's timings are collected");
+        let passes: Vec<_> = timings
+            .passes()
+            .iter()
+            .map(|timing| timing.pass.as_str())
+            .collect();
+        assert_eq!(
+            passes,
+            ["red", "green", "blue", "white", "upload", "show"],
+            "with units of {unit_commands:?} commands"
+        );
+        command_buffers.push(frames.command_buffers[2]);
+    }
+    // Six passes' lists, and the end of the frame's, in a unit each, then
+    // all in one, which the default threshold also gives lists this small.
+    assert_eq!(command_buffers, [7, 1, 1]);
 }
