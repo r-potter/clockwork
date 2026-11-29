@@ -8,7 +8,8 @@ use std::ffi::CStr;
 
 use clockwork_rhi::{ProgramDesc, ShaderStage};
 
-/// The stages of a fullscreen pass's program, and their entry points.
+/// The stages of a vertex and fragment program, such as a fullscreen
+/// pass's, and their entry points.
 const FULLSCREEN: &[(ShaderStage, &CStr)] = &[
     (ShaderStage::Vertex, c"vertexMain"),
     (ShaderStage::Fragment, c"fragmentMain"),
@@ -89,6 +90,30 @@ pub(crate) fn fill_texels() -> TestProgram {
         "fill texels",
         include_bytes!(concat!(env!("OUT_DIR"), "/fill_texels.spv")),
         COMPUTE,
+    )
+}
+
+/// A compute program that writes each texel of the current mip, the
+/// storage view whose heap index is second in its push data, as the
+/// average of the 2 × 2 block under it in the previous mip, the sampled
+/// view whose index is first, in workgroups of 8 × 8
+/// (`shaders/tests/downsample.slang`).
+pub(crate) fn downsample() -> TestProgram {
+    TestProgram::new(
+        "downsample",
+        include_bytes!(concat!(env!("OUT_DIR"), "/downsample.spv")),
+        COMPUTE,
+    )
+}
+
+/// The application's triangle: three vertices read through the address in
+/// its push data, each a clip-space position and a colour as `float4`s,
+/// drawn with their colours blended (`assets/shaders/triangle.slang`).
+pub(crate) fn triangle() -> TestProgram {
+    TestProgram::new(
+        "triangle",
+        include_bytes!(concat!(env!("OUT_DIR"), "/triangle.spv")),
+        FULLSCREEN,
     )
 }
 

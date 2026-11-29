@@ -1,5 +1,6 @@
-//! Compiles the test shaders in `shaders/tests/` to SPIR-V with `slangc`,
-//! writing `<name>.spv` files to `OUT_DIR` for the T1 tests to embed.
+//! Compiles the test shaders in `shaders/tests/`, and the application's
+//! triangle in `assets/shaders/`, to SPIR-V with `slangc`, writing
+//! `<name>.spv` files to `OUT_DIR` for the T1 tests to embed.
 //!
 //! This is a stop gap: `graph-techniques` compiles a technique's programs
 //! at run time. Until then, the tests' programs are compiled as
@@ -24,14 +25,20 @@ const TEST_SHADERS: &[&str] = &[
     "sample_texture",
     "buffer_colour",
     "fill_texels",
+    "downsample",
 ];
+
+/// The application's shaders the tests render with, as file names in
+/// `assets/shaders/` without the `.slang` extension.
+const ASSET_SHADERS: &[&str] = &["triangle"];
 
 /// The modules shaders import, as paths without the `.slang` extension.
 /// They're compiled as part of each shader that imports them, so they only
 /// need to rebuild the shaders when they change.
 const MODULES: &[&str] = &["../../assets/shaders/graph", "../rhi/shaders/heap"];
 
-/// Finds `slangc`, then compiles each shader in [`TEST_SHADERS`].
+/// Finds `slangc`, then compiles each shader in [`TEST_SHADERS`] and
+/// [`ASSET_SHADERS`].
 ///
 /// # Panics
 ///
@@ -51,6 +58,12 @@ fn main() {
     let tests = Path::new("shaders/tests");
     for name in TEST_SHADERS {
         let source = tests.join(format!("{name}.slang"));
+        let output = out_dir.join(format!("{name}.spv"));
+        compile::compile(&slangc, &source, &includes, &output);
+    }
+    let assets = Path::new("../../assets/shaders");
+    for name in ASSET_SHADERS {
+        let source = assets.join(format!("{name}.slang"));
         let output = out_dir.join(format!("{name}.spv"));
         compile::compile(&slangc, &source, &includes, &output);
     }
