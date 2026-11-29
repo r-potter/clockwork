@@ -1,5 +1,8 @@
-//! A fake of [`GpuResources`] for the executor's T0 tests. Compiled only
-//! for tests.
+//! Fakes of [`GpuResources`] and [`Queue`] for the executor's T0 tests.
+//! Compiled only for tests.
+//!
+//! [`FakeQueue`] only has an ID and a kind, for the queue layout a plan is
+//! compiled for. Its other methods panic.
 //!
 //! It fakes what the executor creates and destroys so far: textures,
 //! buffers and samplers, which it issues as unissued handles and remembers
@@ -11,9 +14,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use clockwork_rhi::test_support::{unissued_buffer, unissued_sampler, unissued_texture};
 use clockwork_rhi::{
-    Buffer, BufferDesc, Capabilities, DescriptorIndex, GpuAddress, GpuResources, HeapKind, Limits,
-    Program, ProgramDesc, RhiError, RhiResult, Sampler, SamplerDesc, Texture, TextureDesc,
-    TextureInfo, TextureView, TransientFrame,
+    Buffer, BufferDesc, Capabilities, CommandBuffer, CommandList, DescriptorIndex, GpuAddress,
+    GpuResources, GpuTimepoint, HeapKind, Limits, Program, ProgramDesc, Queue, QueueId, QueueKind,
+    RhiError, RhiResult, Sampler, SamplerDesc, SubmissionTimings, SubmitDesc, Texture, TextureDesc,
+    TextureInfo, TextureView, TransferGranularity, TransientFrame,
 };
 
 use crate::SamplerSettings;
@@ -290,5 +294,62 @@ impl GpuResources for FakeResources {
 
     fn end_transient_frame(&self, _: TransientFrame) {
         unimplemented!("the fake has no transient memory")
+    }
+}
+
+/// A fake of [`Queue`] with only an ID and a kind.
+#[derive(Debug)]
+pub(crate) struct FakeQueue {
+    /// Its ID.
+    id: QueueId,
+    /// Its kind.
+    kind: QueueKind,
+}
+
+impl FakeQueue {
+    /// A queue of `kind`, with the ID `id`.
+    pub(crate) fn new(id: u32, kind: QueueKind) -> Self {
+        Self {
+            id: QueueId::new(id),
+            kind,
+        }
+    }
+}
+
+impl Queue for FakeQueue {
+    fn id(&self) -> QueueId {
+        self.id
+    }
+
+    fn kind(&self) -> QueueKind {
+        self.kind
+    }
+
+    fn timestamp_period_ns(&self) -> Option<f32> {
+        unimplemented!("the fake queue has no timestamps")
+    }
+
+    fn transfer_granularity(&self) -> TransferGranularity {
+        unimplemented!("the fake queue doesn't copy")
+    }
+
+    fn translate_lists(&self, _: &[&CommandList]) -> RhiResult<CommandBuffer> {
+        unimplemented!("the fake queue doesn't translate")
+    }
+
+    fn submit(&self, _: SubmitDesc<'_>) -> RhiResult<GpuTimepoint> {
+        unimplemented!("the fake queue doesn't submit")
+    }
+
+    fn wait(&self, _: GpuTimepoint) -> RhiResult<()> {
+        unimplemented!("the fake queue doesn't submit")
+    }
+
+    fn is_complete(&self, _: GpuTimepoint) -> RhiResult<bool> {
+        unimplemented!("the fake queue doesn't submit")
+    }
+
+    fn take_timings(&self, _: GpuTimepoint) -> RhiResult<Option<SubmissionTimings>> {
+        unimplemented!("the fake queue has no timestamps")
     }
 }

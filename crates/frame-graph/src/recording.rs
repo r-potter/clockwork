@@ -146,7 +146,10 @@ macro_rules! labels_and_timings {
             /// Panics, naming the pass, if one is still open.
             #[cfg_attr(
                 not(test),
-                expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+                expect(
+                    dead_code,
+                    reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+                )
             )]
             pub(crate) fn check_closed(&self) {
                 self.opened.check_closed(self.list.label());
@@ -210,7 +213,10 @@ impl<'a> RasterCommands<'a> {
     /// Records into `list`, a raster pass's.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+        expect(
+            dead_code,
+            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+        )
     )]
     pub(crate) fn new(list: &'a mut CommandList) -> Self {
         Self {
@@ -338,7 +344,10 @@ impl<'a> ComputeCommands<'a> {
     /// Records into `list`, a compute pass's.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+        expect(
+            dead_code,
+            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+        )
     )]
     pub(crate) fn new(list: &'a mut CommandList) -> Self {
         Self {
@@ -427,7 +436,10 @@ impl<'a> TransferCommands<'a> {
     /// Records into `list`, a transfer pass's.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+        expect(
+            dead_code,
+            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+        )
     )]
     pub(crate) fn new(list: &'a mut CommandList) -> Self {
         Self {

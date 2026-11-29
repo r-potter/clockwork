@@ -75,7 +75,10 @@ pub(crate) struct BoundBuffer {
 /// is a bug in the executor.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+    expect(
+        dead_code,
+        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+    )
 )]
 pub(crate) fn barriers(planned: &[PlannedBarrier], bound: &Bound, barriers: &mut Vec<Barrier>) {
     let from = |barrier: &PlannedBarrier, fresh: bool| {
@@ -122,7 +125,10 @@ pub(crate) fn barriers(planned: &[PlannedBarrier], bound: &Bound, barriers: &mut
 /// which is a bug in the executor.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+    expect(
+        dead_code,
+        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+    )
 )]
 pub(crate) fn fill_render_pass(
     planned: &PlannedRenderPass,

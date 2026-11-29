@@ -52,7 +52,7 @@ pub(crate) fn size(pass: &PassDesc) -> u32 {
     not(test),
     expect(
         dead_code,
-        reason = "`FrameGraph`, later in `graph-execute`, builds it"
+        reason = "`FrameGraph::execute`, later in `graph-execute`, builds it"
     )
 )]
 pub(crate) enum PushValue {
@@ -73,7 +73,10 @@ pub(crate) enum PushValue {
 /// a buffer, which is a bug in the executor.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "`FrameGraph`, later in `graph-execute`, calls it")
+    expect(
+        dead_code,
+        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
+    )
 )]
 pub(crate) fn fill(
     pass: &PassDesc,
@@ -115,7 +118,7 @@ pub(crate) fn fill(
     not(test),
     expect(
         dead_code,
-        reason = "`FrameGraph`, later in `graph-execute`, calls `fill`"
+        reason = "`FrameGraph::execute`, later in `graph-execute`, calls `fill`"
     )
 )]
 fn put(data: &mut [u8], at: usize, bytes: &[u8]) {

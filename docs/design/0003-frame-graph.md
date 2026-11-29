@@ -351,7 +351,7 @@ Translating several lists at once is also the first remedy for design 0002's mis
 |---|---|---|---|
 | `GraphDesc`, `Plan`, `CompileInputs`, `PassTimings` | Yes | Yes | Plain data |
 | `Technique` | Yes | Yes | Descriptions and handles |
-| `FrameGraph` | Yes | No | Used by the frame loop, through `&mut` |
+| `FrameGraph` | Yes | Yes | Used by the frame loop, through `&mut`. It holds only shared handles and plain data, so it's `Sync` too, which nothing relies on. |
 | `Recorders<D>` | Yes | Yes | Shared by every recording job. Each recorder is `Fn + Send + Sync`. |
 | `PassContext` | Yes | Yes | Read by one job, built from shared data |
 | `RasterCommands`, `ComputeCommands`, `TransferCommands` | Yes | No | Each wraps one pass's list, through `&mut` |
@@ -602,10 +602,19 @@ impl FrameGraph {
         recorders: &Recorders<D>,
         data: &D,
         workers: &dyn WorkerPool,
-    ) -> Result<FinalBatch>;
+    ) -> Result<FinalBatch, ExecuteError>;
     /// The GPU time of each pass in the most recent frame whose timings have
     /// been read back.
     pub fn timings(&self) -> Option<&PassTimings>;
+}
+
+/// Why a frame couldn't be executed.
+#[derive(Debug)]
+pub enum ExecuteError {
+    /// The technique's graph doesn't compile for the frame's output and queues.
+    Compile(CompileErrors),
+    /// The RHI failed: creating a resource, or translating or submitting.
+    Rhi(RhiError),
 }
 
 /// The last graphics batch of a frame: its command buffers, and the
@@ -703,7 +712,7 @@ recorders.raster("triangle", |pass, triangle: &Triangle, commands| {
 
 - **A technique that can't be loaded** is a `TechniqueError`: the file's parse and resolve errors, each with its span, or a shader that failed to compile, with `slangc`'s output, or a push data layout that doesn't match the shader's reflection. Its `Display` lists every error, one per line, starting with the file and position.
 - **A graph that can't be compiled** is a `CompileErrors`, a list of every error found, each naming the passes and resources involved: `pass "lighting" reads "gbuffer normals", which no earlier pass writes`. A graph built in Rust gets the same checks as one loaded from a file.
-- **Executing** returns `RhiError`s from the RHI, with the pass's name in the context for errors from translating.
+- **Executing** returns an `ExecuteError`: the `CompileErrors` of a technique that doesn't compile for the frame's output and queues, since `execute` compiles when they change, or an `RhiError` from the RHI, with the pass's name in the context for errors from translating. If compiling or creating the new plan's resources fails, no frame runs until a later attempt succeeds. The old plan's resources are kept meanwhile, so persistent ones keep their contents, but the old plan isn't run, since after `set_technique` the programs its passes use are gone.
 - **Panics** are bugs in the caller: a frame without an import the plan needs, a `PassContext` lookup of a resource the pass didn't declare, a recorder that panics, which the worker pool propagates, and a plan the checker rejects in a debug build, which is a bug in the compiler.
 - **Diagnostics:** culled passes and recompiles at `DEBUG`, with why the plan was recompiled; a technique loaded at `INFO`, with how long loading and compiling its shaders took.
 
@@ -889,3 +898,4 @@ Filled in at close-out.
 | 2026-11-27 | Revised during `graph-execute`: a persistent resource's description, which must be unchanged for it to keep its contents across a compile, includes the usage derived from its accesses, since a resource's usage is fixed when it's created. A new plan that uses a persistent resource in a new way, such as sampling a texture it only wrote, recreates it, and its contents are lost ("Executing") |
 | 2026-11-28 | Revised during `graph-execute`: recorders return `RhiResult<()>`, and `PassContext::texture_index` returns `RhiResult<DescriptorIndex>`, since indexing a view writes its descriptor the first time, which fails when the resource heap is full. The error reaches the caller of `execute`, which returns `RhiError`s ("Error handling"), rather than panicking in a recorder that has nowhere to return it. `PassContext::extent` is the output's size for a pass with no attachments ("Recorders", "API") |
 | 2026-11-29 | Revised during `graph-execute`: `Technique::new` builds a technique from a description and programs the caller created, which it owns, and creates the description's samplers. `graph-execute` tests the executor with graphs built in Rust, before `graph-techniques` brings technique files, and `Technique::load` will build on it. It panics if two programs share a name, or a fullscreen or compute pass the graph records names a program it isn't given, since those are mistakes in the code that built it, and destroys the programs as the panic unwinds, since it owns them from the start ("Ownership and lifetimes", "API") |
+| 2026-11-29 | Revised during `graph-execute`: `execute` returns an `ExecuteError`, which is either the `CompileErrors` of a technique that doesn't compile for the frame's output and queues, or an `RhiError`, since `execute` compiles a plan whenever what it's compiled from changes. The design left the error type unnamed. A failed compile or resource creation runs no frame, and keeps the old plan's resources, so persistent contents survive, and the next frame tries again. `FrameGraph` is `Sync`, since it holds only shared handles and plain data, rather than not, as the threading table said ("Threading", "Error handling", "API") |
