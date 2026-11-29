@@ -46,8 +46,20 @@ impl TextureShape {
     /// The width and height of mip `mip`: each halved per mip, rounded
     /// down, and at least 1.
     pub(crate) fn mip_size(&self, mip: u32) -> (u32, u32) {
-        let halve = |length: u32| length.checked_shr(mip).unwrap_or(0).max(1);
-        (halve(self.extent.width), halve(self.extent.height))
+        let extent = mip_extent(self.extent, mip);
+        (extent.width, extent.height)
+    }
+}
+
+/// The size of mip `mip` of a texture whose mip 0 is `extent`: its width,
+/// height and depth each halved per mip, rounded down, and at least 1, as
+/// Vulkan sizes mips. A 2D texture's depth is 1, so it stays 1.
+pub(crate) fn mip_extent(extent: Extent3d, mip: u32) -> Extent3d {
+    let halve = |length: u32| length.checked_shr(mip).unwrap_or(0).max(1);
+    Extent3d {
+        width: halve(extent.width),
+        height: halve(extent.height),
+        depth: halve(extent.depth),
     }
 }
 

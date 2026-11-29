@@ -19,7 +19,12 @@ use std::path::{Path, PathBuf};
 /// The shaders only tests use, as file names in `shaders/tests/` without
 /// the `.slang` extension. The tests describe them in
 /// `src/test_shaders.rs`.
-const TEST_SHADERS: &[&str] = &["fill_colour", "sample_texture", "buffer_colour"];
+const TEST_SHADERS: &[&str] = &[
+    "fill_colour",
+    "sample_texture",
+    "buffer_colour",
+    "fill_texels",
+];
 
 /// The modules shaders import, as paths without the `.slang` extension.
 /// They're compiled as part of each shader that imports them, so they only

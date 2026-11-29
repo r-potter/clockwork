@@ -10,10 +10,12 @@
 //! first, then a debug region and a timing scope named for the pass, and
 //! for a pass with attachments, its render pass, with a viewport and
 //! scissor covering them. The pass is recorded inside them: by its
-//! recorder, or for a fullscreen pass, by the graph, which binds its
-//! program, fills its push data from its bindings, and draws three
+//! recorder, or by the graph, which binds its program and fills its push
+//! data from its bindings. For a fullscreen pass, it then draws three
 //! vertices, a triangle covering the attachments, culling nothing, with no
-//! depth test, and writing each colour attachment in full. The frame's
+//! depth test, and writing each colour attachment in full. For a compute
+//! pass it dispatches, it dispatches as many workgroups as the pass's
+//! dispatch size gives. The frame's
 //! first list, at the start of its first graphics batch, holds the handover
 //! of kept persistent resources, and its last the barriers at the end of
 //! the frame.
@@ -25,9 +27,9 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clockwork_rhi::{
-    Barrier, CommandBuffer, CommandList, CullMode, Extent2d, GpuResources, GpuTimepoint, Layout,
-    Program, Queue, QueueKind, Rect2d, RenderPassDesc, RenderState, RhiResult, Sampler, SubmitDesc,
-    Texture, TextureView, TransientFrame, Viewport,
+    Barrier, CommandBuffer, CommandList, CullMode, Extent2d, Extent3d, GpuResources, GpuTimepoint,
+    Layout, Program, Queue, QueueKind, Rect2d, RenderPassDesc, RenderState, RhiResult, Sampler,
+    SubmitDesc, Texture, TextureView, TransientFrame, Viewport,
 };
 
 use super::{FrameGraph, running};
@@ -38,9 +40,10 @@ use crate::push_data::{self, PushValue};
 use crate::recorders::PassNames;
 use crate::render_passes::PlannedRenderPass;
 use crate::units::{UNIT_COMMANDS, partition};
+use crate::validate::mip_extent;
 use crate::{
-    ComputeCommands, ExecuteError, GraphDesc, OutputDesc, PassContext, Plan, RasterCommands,
-    Recorders, ResourceUse, Technique, TransferCommands, WorkerPool,
+    ComputeCommands, DispatchSize, ExecuteError, GraphDesc, OutputDesc, PassContext, Plan,
+    RasterCommands, Recorders, ResourceUse, TargetMip, Technique, TransferCommands, WorkerPool,
 };
 
 /// One frame's inputs.
@@ -155,7 +158,8 @@ impl Recording {
     /// # Panics
     ///
     /// Panics, naming it, if a pass `plan` runs uses a resource with no
-    /// handle, or in debug builds, if `output` isn't of the format and size
+    /// handle, or sizes its dispatch by an import with none, or in debug
+    /// builds, if `output` isn't of the format and size
     /// the plan's output is described as.
     fn bind(
         &mut self,
@@ -213,6 +217,20 @@ impl Recording {
                     has_handle,
                     "pass \"{}\" of frame graph \"{}\" uses \"{name}\", which the frame doesn't give",
                     pass.name, plan.label
+                );
+            }
+            // A dispatch sized by a mip of an import needs its texture for
+            // the mip's size, whether or not the pass uses it. Any other
+            // texture's size is its shape's.
+            if let Some(DispatchSize::MipOf { texture, .. }) = pass.dispatch {
+                let index = texture.index();
+                assert!(
+                    plan.textures[index].is_some() || bound.textures[index].is_some(),
+                    "pass \"{}\" of frame graph \"{}\" sizes its dispatch by \"{}\", which the \
+                     frame doesn't give",
+                    pass.name,
+                    plan.label,
+                    plan.texture_names[index]
                 );
             }
         }
@@ -473,6 +491,15 @@ fn record_pass<D>(
                 list.draw(3, 1);
             })
         }
+        PassKind::Compute(ComputeRecorder::Dispatch(program)) => {
+            fill_push_data(pass, shared, bound, push_values, push_data).map(|()| {
+                list.bind_program(context.program(program));
+                if !push_data.is_empty() {
+                    list.push_data(0, push_data);
+                }
+                list.dispatch(dispatch_groups(pass, shared, bound));
+            })
+        }
         _ => record_with_recorder(list, pass, &context, shared),
     };
     if planned.render_pass.is_some() {
@@ -543,12 +570,8 @@ fn record_with_recorder<D>(
             }
             result
         }
-        PassKind::Fullscreen { .. } => unreachable!("the graph records fullscreen passes"),
-        PassKind::Compute(ComputeRecorder::Dispatch(_)) => {
-            unimplemented!(
-                "pass \"{}\" is dispatched by the graph, which arrives later in `graph-execute`",
-                pass.name
-            )
+        PassKind::Fullscreen { .. } | PassKind::Compute(ComputeRecorder::Dispatch(_)) => {
+            unreachable!("the graph records its own passes")
         }
     }
 }
@@ -616,6 +639,57 @@ fn fill_push_data<D>(
     Ok(())
 }
 
+/// How many workgroups `pass`, a compute pass the graph dispatches, runs
+/// along each axis: its fixed count, or enough workgroups of its group's
+/// invocations to cover a mip, whose size is its shape's, or for an
+/// import, its texture's, which `bound` gives.
+///
+/// # Panics
+///
+/// Panics, naming the pass, if it's sized by a mip of an import that the
+/// import's texture doesn't have.
+fn dispatch_groups<D>(pass: &PassDesc, shared: &Shared<'_, D>, bound: &Bound) -> [u32; 3] {
+    let size = pass
+        .dispatch
+        .expect("validation gives every pass the graph dispatches a size");
+    let (texture, mip, group) = match size {
+        DispatchSize::Groups(groups) => return groups,
+        DispatchSize::MipOf {
+            texture,
+            mip: TargetMip::Index(mip),
+            group,
+        } => (texture, mip, group),
+        DispatchSize::MipOf {
+            mip: TargetMip::Relative(_),
+            ..
+        } => unreachable!("expansion resolves the mip of each repetition's size"),
+    };
+    let extent = match shared.plan.textures[texture.index()] {
+        Some(shape) => shape.extent,
+        None => {
+            let handle = bound.textures[texture.index()]
+                .expect("binding checks that an import a dispatch is sized by is bound")
+                .texture;
+            let info = shared.resources.texture_info(handle);
+            assert!(
+                mip < info.mip_levels,
+                "pass \"{}\" sizes its dispatch by mip {mip} of \"{}\", which has {} mips",
+                pass.name,
+                shared.plan.texture_names[texture.index()],
+                info.mip_levels
+            );
+            info.extent
+        }
+    };
+    let Extent3d {
+        width,
+        height,
+        depth,
+    } = mip_extent(extent, mip);
+    let texels = [width, height, depth];
+    [0, 1, 2].map(|axis| texels[axis].div_ceil(group[axis]))
+}
+
 /// The size of `planned`'s attachments: its first's mip, from its shape,
 /// or for an import, from its texture, which `bound` gives.
 fn render_pass_extent<D>(
@@ -640,9 +714,8 @@ fn render_pass_extent<D>(
             let handle = bound.textures[texture]
                 .expect("every texture a render pass names is bound")
                 .texture;
-            let extent = shared.resources.texture_info(handle).extent;
-            let halve = |length: u32| length.checked_shr(mip).unwrap_or(0).max(1);
-            (halve(extent.width), halve(extent.height))
+            let extent = mip_extent(shared.resources.texture_info(handle).extent, mip);
+            (extent.width, extent.height)
         }
     };
     Extent2d { width, height }

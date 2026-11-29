@@ -18,8 +18,9 @@ use clockwork_rhi::{
 
 use crate::test_shaders::{self, TestProgram};
 use crate::{
-    Attachment, Constant, ExecuteError, Frame, FrameGraph, GraphDesc, OUTPUT, OutputDesc,
-    Recorders, SamplerSettings, Serial, Technique, TextureSize, TransientTexture,
+    Attachment, ComputeRecorder, Constant, DispatchSize, ExecuteError, Frame, FrameGraph,
+    GraphDesc, OUTPUT, OutputDesc, Recorders, SamplerSettings, Serial, TargetMip, Technique,
+    TextureId, TextureSize, TransientTexture,
 };
 
 /// The output's width and height, in texels.
@@ -416,4 +417,71 @@ fn fullscreen_passes_read_the_buffers_they_bind() {
     )
     .expect("the frame renders");
     assert_eq!(texels, [255; 4].repeat((SIZE * SIZE) as usize));
+}
+
+/// Renders a compute pass the graph dispatches, with `size`, given the
+/// texture "image", which writes every texel of the 4 × 4 "image" with its
+/// coordinates through the storage view it binds, in workgroups of 3 × 3,
+/// then a fullscreen pass that copies it to the output, after the barrier
+/// the graph derives between them. Returns the output's texels.
+fn dispatch_and_copy(size: impl FnOnce(TextureId) -> DispatchSize) -> Vec<u8> {
+    let mut graph = GraphDesc::new("dispatch");
+    let nearest = graph.sampler(
+        "nearest",
+        SamplerSettings::new(Filter::Nearest, AddressMode::ClampToEdge),
+    );
+    let image = graph.transient_texture(
+        "image",
+        TransientTexture::new(FORMAT, TextureSize::Fixed(EXTENT)),
+    );
+    graph
+        .compute_pass("fill", ComputeRecorder::dispatch("fill texels"))
+        .dispatch(size(image))
+        .bind(image.mip(0), Access::ComputeShaderWrite);
+    let output = graph.output();
+    graph
+        .fullscreen_pass("copy", "sample texture")
+        .colour(output, Attachment::Discard)
+        .bind(image, Access::FragmentShaderSampledRead)
+        .bind_sampler(nearest);
+
+    render(
+        graph,
+        &[
+            ("fill texels", test_shaders::fill_texels()),
+            ("sample texture", test_shaders::sample_texture()),
+        ],
+        &Recorders::new(),
+        1,
+    )
+    .expect("the frame renders")
+}
+
+/// The texels [`dispatch_and_copy`] gives when every texel is written:
+/// texel (x, y) is (x / 3, y / 3, 0, 1).
+fn coordinate_texels() -> Vec<u8> {
+    (0..SIZE)
+        .flat_map(|y| (0..SIZE).flat_map(move |x| [x as u8 * 85, y as u8 * 85, 0, 255]))
+        .collect()
+}
+
+/// A compute pass the graph dispatches, sized by a mip, runs enough
+/// workgroups to cover it, rounding up: two workgroups of 3 × 3 along each
+/// axis of a 4 × 4 texture, so every texel is written.
+#[test]
+fn dispatched_passes_cover_their_mip() {
+    let texels = dispatch_and_copy(|image| DispatchSize::MipOf {
+        texture: image,
+        mip: TargetMip::Index(0),
+        group: [3, 3, 1],
+    });
+    assert_eq!(texels, coordinate_texels());
+}
+
+/// A compute pass the graph dispatches with a fixed size runs that many
+/// workgroups.
+#[test]
+fn dispatched_passes_run_a_fixed_size() {
+    let texels = dispatch_and_copy(|_| DispatchSize::Groups([2, 2, 1]));
+    assert_eq!(texels, coordinate_texels());
 }
