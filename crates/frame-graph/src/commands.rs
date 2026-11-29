@@ -73,13 +73,6 @@ pub(crate) struct BoundBuffer {
 ///
 /// Panics if a barrier names a resource `bound` has no handle for, which
 /// is a bug in the executor.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-    )
-)]
 pub(crate) fn barriers(planned: &[PlannedBarrier], bound: &Bound, barriers: &mut Vec<Barrier>) {
     let from = |barrier: &PlannedBarrier, fresh: bool| {
         if barrier.from_last_frame && fresh {
@@ -123,13 +116,6 @@ pub(crate) fn barriers(planned: &[PlannedBarrier], bound: &Bound, barriers: &mut
 ///
 /// Panics if an attachment names a texture `bound` has no handle for,
 /// which is a bug in the executor.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-    )
-)]
 pub(crate) fn fill_render_pass(
     planned: &PlannedRenderPass,
     bound: &Bound,

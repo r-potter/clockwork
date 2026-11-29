@@ -34,6 +34,20 @@ pub(crate) struct Plans {
     current: Option<Compiled>,
     /// The resources created for the current plan.
     live: LiveResources,
+    /// How many plans have been compiled, which numbers the current one.
+    compiled: u64,
+}
+
+/// The plan for a frame, and the resources created for it.
+#[derive(Debug)]
+pub(crate) struct Prepared<'a> {
+    /// The plan.
+    pub(crate) plan: &'a Plan,
+    /// The resources created for it.
+    pub(crate) live: &'a mut LiveResources,
+    /// How many plans had been compiled when it was, which changes only
+    /// when it's replaced.
+    pub(crate) number: u64,
 }
 
 /// A plan, and what it was compiled from.
@@ -84,12 +98,13 @@ impl Plans {
         Self {
             current: None,
             live: LiveResources::new(resources),
+            compiled: 0,
         }
     }
 
-    /// The plan for `technique`, numbered `generation`, and `inputs`,
-    /// compiling it and creating its resources if either changed since the
-    /// current plan was compiled.
+    /// The plan for `technique`, numbered `generation`, and `inputs`, with
+    /// its resources, compiling it and creating them if either changed
+    /// since the current plan was compiled.
     ///
     /// # Errors
     ///
@@ -101,7 +116,7 @@ impl Plans {
         technique: &Technique,
         generation: u64,
         inputs: &CompileInputs,
-    ) -> Result<&Plan, ExecuteError> {
+    ) -> Result<Prepared<'_>, ExecuteError> {
         let current = self
             .current
             .as_ref()
@@ -120,14 +135,13 @@ impl Plans {
                 inputs: inputs.clone(),
                 plan,
             });
+            self.compiled += 1;
         }
-        Ok(&self.current.as_ref().expect("a plan was compiled").plan)
-    }
-
-    /// The resources created for the current plan.
-    #[expect(dead_code, reason = "`execute`, later in `graph-execute`, binds them")]
-    pub(crate) fn live(&mut self) -> &mut LiveResources {
-        &mut self.live
+        Ok(Prepared {
+            plan: &self.current.as_ref().expect("a plan was compiled").plan,
+            live: &mut self.live,
+            number: self.compiled,
+        })
     }
 }
 
@@ -264,17 +278,23 @@ mod tests {
     #[test]
     fn plans_are_compiled_when_their_inputs_change() {
         let (fake, technique, mut plans) = plans();
-        let first = plans.prepare(&technique, 0, &inputs()).unwrap().clone();
+        let first = plans
+            .prepare(&technique, 0, &inputs())
+            .unwrap()
+            .plan
+            .clone();
         assert_eq!(fake.textures().len(), 1);
 
         let same = plans.prepare(&technique, 0, &inputs()).unwrap();
-        assert_eq!(*same, first);
+        assert_eq!(*same.plan, first);
+        assert_eq!(same.number, 1);
         assert_eq!(fake.textures().len(), 1);
 
         let resized = plans
             .prepare(&technique, 0, &inputs_of_width(1280))
             .unwrap();
-        assert_ne!(*resized, first);
+        assert_ne!(*resized.plan, first);
+        assert_eq!(resized.number, 2);
         assert_eq!(fake.textures().len(), 2);
         assert_eq!(fake.destroyed_textures(), [unissued_texture(0)]);
     }
@@ -284,7 +304,11 @@ mod tests {
     #[test]
     fn a_failed_compile_keeps_the_current_plan() {
         let (fake, technique, mut plans) = plans();
-        let first = plans.prepare(&technique, 0, &inputs()).unwrap().clone();
+        let first = plans
+            .prepare(&technique, 0, &inputs())
+            .unwrap()
+            .plan
+            .clone();
 
         let mut broken = GraphDesc::new("broken");
         let missing = broken.transient_texture(
@@ -305,7 +329,10 @@ mod tests {
         let error = plans.prepare(&broken, 1, &inputs()).unwrap_err();
         assert!(matches!(error, ExecuteError::Compile(_)), "{error:?}");
         assert!(fake.destroyed_textures().is_empty());
-        assert_eq!(*plans.prepare(&technique, 0, &inputs()).unwrap(), first);
+        assert_eq!(
+            *plans.prepare(&technique, 0, &inputs()).unwrap().plan,
+            first
+        );
     }
 
     /// When a resource can't be created, the error is returned, and the
@@ -313,13 +340,20 @@ mod tests {
     #[test]
     fn a_failed_create_keeps_the_current_plan() {
         let (fake, technique, mut plans) = plans();
-        let first = plans.prepare(&technique, 0, &inputs()).unwrap().clone();
+        let first = plans
+            .prepare(&technique, 0, &inputs())
+            .unwrap()
+            .plan
+            .clone();
         fake.fail_resources_after(0);
 
         let error = plans
             .prepare(&technique, 0, &inputs_of_width(1280))
             .unwrap_err();
         assert!(matches!(error, ExecuteError::Rhi(_)), "{error:?}");
-        assert_eq!(*plans.prepare(&technique, 0, &inputs()).unwrap(), first);
+        assert_eq!(
+            *plans.prepare(&technique, 0, &inputs()).unwrap().plan,
+            first
+        );
     }
 }

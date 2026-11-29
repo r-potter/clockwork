@@ -112,37 +112,16 @@ impl<D> Recorders<D> {
     }
 
     /// The raster recorder registered as `name`, if there's one.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-        )
-    )]
     pub(crate) fn raster_recorder(&self, name: &str) -> Option<&RasterRecorderFn<D>> {
         self.raster.get(name)
     }
 
     /// The compute recorder registered as `name`, if there's one.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-        )
-    )]
     pub(crate) fn compute_recorder(&self, name: &str) -> Option<&ComputeRecorderFn<D>> {
         self.compute.get(name)
     }
 
     /// The transfer recorder registered as `name`, if there's one.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-        )
-    )]
     pub(crate) fn transfer_recorder(&self, name: &str) -> Option<&TransferRecorderFn<D>> {
         self.transfer.get(name)
     }
@@ -200,10 +179,6 @@ impl<'a> PassContext<'a> {
     /// The context of the pass `names` describes, looking up heap indices
     /// and addresses in `resources`, with the frame's transient memory
     /// `transient`.
-    #[expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-    )]
     pub(crate) fn new(
         names: PassNames<'a>,
         resources: &'a dyn GpuResources,

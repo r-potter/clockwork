@@ -35,15 +35,10 @@ mod expand;
 #[cfg(test)]
 mod fake_resources;
 mod frame_graph;
+#[cfg(test)]
+mod gpu_tests;
 mod grid;
 mod inputs;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, binds them"
-    )
-)]
 mod live;
 mod pass;
 mod plans;
@@ -67,7 +62,7 @@ pub use desc::{
     TextureSize, TransientTexture,
 };
 pub use error::{CompileError, CompileErrors, ExecuteError};
-pub use frame_graph::FrameGraph;
+pub use frame_graph::{FinalBatch, Frame, FrameGraph};
 pub use inputs::{CompileInputs, OutputDesc, QueueLayout, Schedule};
 pub use pass::{
     Attachment, AttachmentTarget, ComputePassBuilder, ComputeRecorder, Constant,

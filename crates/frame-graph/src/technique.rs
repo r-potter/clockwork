@@ -81,25 +81,11 @@ impl Technique {
     }
 
     /// Its programs, by name.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "`FrameGraph::execute`, later in `graph-execute`, gives them to passes"
-        )
-    )]
     pub(crate) fn programs(&self) -> &[(String, Program)] {
         &self.programs
     }
 
     /// Its samplers, indexed by [`SamplerId`](crate::SamplerId).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "`FrameGraph::execute`, later in `graph-execute`, gives them to passes"
-        )
-    )]
     pub(crate) fn samplers(&self) -> &[Sampler] {
         &self.samplers
     }

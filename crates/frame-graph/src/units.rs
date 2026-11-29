@@ -27,10 +27,6 @@ use std::ops::Range;
 
 /// The commands a translation unit holds before it closes: a starting
 /// point, which the executing benchmarks tune.
-#[expect(
-    dead_code,
-    reason = "`FrameGraph::execute`, later in `graph-execute`, uses it"
-)]
 pub(crate) const UNIT_COMMANDS: usize = 1_000;
 
 /// Appends to `units` the translation units of a batch whose lists hold
@@ -42,13 +38,6 @@ pub(crate) const UNIT_COMMANDS: usize = 1_000;
 /// A threshold of 1 puts every list in a unit of its own, and
 /// `usize::MAX` the whole batch in one, as the tests that render each way
 /// ask for.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`FrameGraph::execute`, later in `graph-execute`, calls it"
-    )
-)]
 pub(crate) fn partition(
     counts: impl IntoIterator<Item = usize>,
     threshold: usize,
