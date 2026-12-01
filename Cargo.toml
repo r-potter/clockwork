@@ -53,6 +53,10 @@ criterion = { version = "0.8.2", default-features = false, features = [
     "cargo_bench_support",
 ] }
 glam = { version = "0.34.1", features = ["bytemuck"] }
+# A map that keeps the order its entries were inserted in, so a technique
+# file's declarations keep the order they're written in. Already in the
+# build, through `toml`.
+indexmap = { version = "2.14.2", features = ["serde"] }
 # Snapshot tests: a frame graph's plans, described as text and checked
 # against files beside the tests, so a change to a plan shows as a diff in
 # review (design 0003, "Data structures and layout").
@@ -70,9 +74,15 @@ raw-window-handle = { version = "0.6", features = ["std"] }
 # A thread pool, which the frame graph's tests run its worker pool over, as
 # the application will (design 0003, "Threading").
 rayon = "1.12.0"
+# Deriving `Deserialize` for the types technique files are parsed into
+# (design 0003, "Techniques"). Already in the build, through `criterion`.
+serde = { version = "1.0.229", features = ["derive"] }
 # For reading `cargo metadata` in `xtask`. Already in the build, through
 # `criterion`.
 serde_json = "1.0.154"
+# Technique files are TOML (design 0003, "Techniques"), with each value's
+# span kept for errors, and tables parsed in the order they're written.
+toml = { version = "1.2.3", features = ["preserve_order"] }
 tracing = "0.1.44"
 # The same version `tracing-subscriber` uses to turn `log` records into
 # events, for their targets (see `clockwork_diagnostics::target_of`).
