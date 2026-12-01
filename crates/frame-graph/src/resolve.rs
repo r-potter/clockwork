@@ -2,22 +2,28 @@
 //! types that mirror it into a [`GraphDesc`] and the programs it names.
 //!
 //! Resolving reads what parsing left for it: names, which it looks up in
-//! the name table, and values with several forms, such as a sampler's
-//! address modes. It reports every mistake it finds, each at the value it's
-//! about, rather than stopping at the first, and leaves to compiling what a
-//! description built in Rust could get wrong too.
+//! the name table, and values with several forms, such as a texture's size.
+//! It reports every mistake it finds, each at the value it's about, rather
+//! than stopping at the first, and leaves to compiling what a description
+//! built in Rust could get wrong too, such as a cube map whose layers
+//! aren't a multiple of six.
 //!
-//! So far it resolves the file's programs and samplers. Its textures,
-//! buffers and passes follow, in `graph-techniques`.
+//! So far it resolves the file's declarations: its programs, samplers,
+//! textures and buffers. Its passes follow, in `graph-techniques`.
 
 use std::ops::Range;
 
-use clockwork_rhi::{AddressMode, Filter};
+use clockwork_rhi::{Access, AccessSet, AddressMode, Extent3d, Filter, Format, TextureDimension};
 use toml::Spanned;
 
-use crate::desc::{GraphDesc, SamplerSettings};
+use crate::desc::{
+    GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerSettings, TextureSize, TransientTexture,
+};
 use crate::names::Named;
-use crate::technique_file::{FileError, FileValue, ProgramEntry, SamplerEntry, TechniqueFile};
+use crate::technique_file::{
+    BufferEntry, FileError, FileValue, ImportEntry, ProgramEntry, SamplerEntry, TechniqueFile,
+    TextureEntry,
+};
 
 /// A program a technique file names, for loading to compile.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +81,12 @@ pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec
     }
     for (name, sampler) in &file.samplers {
         resolver.sampler(name, sampler);
+    }
+    for (name, texture) in &file.textures {
+        resolver.texture(name, texture);
+    }
+    for (name, buffer) in &file.buffers {
+        resolver.buffer(name, buffer);
     }
 
     let Resolver {
@@ -232,6 +244,261 @@ impl Resolver {
                 None
             }
         }
+    }
+
+    /// Resolves the texture `name`.
+    fn texture(&mut self, name: &Spanned<String>, texture: &Spanned<TextureEntry>) {
+        if name.as_ref() == OUTPUT {
+            self.error(
+                name.span(),
+                "\"output\" is the texture the frame renders to, which a file doesn't declare"
+                    .to_owned(),
+            );
+            return;
+        }
+        let entry = texture.as_ref();
+        if let Some(import) = &entry.import {
+            let created = [
+                ("format", entry.format.as_ref().map(Spanned::span)),
+                ("size", entry.size.as_ref().map(Spanned::span)),
+                ("dimension", entry.dimension.as_ref().map(Spanned::span)),
+                ("mips", entry.mips.as_ref().map(Spanned::span)),
+                ("layers", entry.layers.as_ref().map(Spanned::span)),
+                ("persistent", entry.persistent.as_ref().map(Spanned::span)),
+            ];
+            self.imported_has("texture", name, &created);
+            if let Some(import) = self.import(import) {
+                self.resolved.desc.import_texture(name.as_ref(), import);
+            }
+            return;
+        }
+
+        let format = match &entry.format {
+            Some(format) => self.named::<Format>(format),
+            None => self.missing(texture.span(), "texture", name, "format"),
+        };
+        let size = match &entry.size {
+            Some(size) => self.size(name, size),
+            None => self.missing(texture.span(), "texture", name, "size"),
+        };
+        let dimension = match &entry.dimension {
+            Some(dimension) => self.named::<TextureDimension>(dimension),
+            None => Some(TextureDimension::D2),
+        };
+        let mips = match &entry.mips {
+            Some(mips) => self.mips(name, mips),
+            None => Some(MipCount::Count(1)),
+        };
+        let layers = entry.layers.as_ref().map_or(1, |layers| *layers.as_ref());
+
+        if let (Some(format), Some(size), Some(dimension), Some(mips)) =
+            (format, size, dimension, mips)
+        {
+            let desc = TransientTexture {
+                dimension,
+                format,
+                size,
+                mips,
+                layers,
+            };
+            if is_persistent(entry.persistent.as_ref()) {
+                self.resolved.desc.persistent_texture(name.as_ref(), desc);
+            } else {
+                self.resolved.desc.transient_texture(name.as_ref(), desc);
+            }
+        }
+    }
+
+    /// A texture's size: `"output"`, `{ relative = "output", scale }`, or a
+    /// fixed `[width, height]` or `[width, height, depth]`.
+    fn size(&mut self, name: &Spanned<String>, size: &Spanned<FileValue>) -> Option<TextureSize> {
+        let resolved = match size.as_ref() {
+            FileValue::String(output) if output == OUTPUT => {
+                Some(TextureSize::Output { scale: 1.0 })
+            }
+            FileValue::Table(table) if table.len() == 2 => {
+                let relative = table.get("relative").map(Spanned::as_ref);
+                match (relative, table.get("scale")) {
+                    (Some(FileValue::String(output)), Some(scale)) if output == OUTPUT => {
+                        number(scale.as_ref()).map(|scale| TextureSize::Output { scale })
+                    }
+                    _ => None,
+                }
+            }
+            FileValue::Array(texels) if matches!(texels.len(), 2 | 3) => {
+                let texels: Option<Vec<u32>> =
+                    texels.iter().map(|texel| count(texel.as_ref())).collect();
+                texels.map(|texels| {
+                    TextureSize::Fixed(Extent3d {
+                        width: texels[0],
+                        height: texels[1],
+                        depth: texels.get(2).copied().unwrap_or(1),
+                    })
+                })
+            }
+            _ => None,
+        };
+        if resolved.is_none() {
+            self.error(
+                size.span(),
+                format!(
+                    "the size of texture {:?} is \"output\", {{ relative = \"output\", scale = \
+                     0.5 }}, [width, height] or [width, height, depth]",
+                    name.as_ref()
+                ),
+            );
+        }
+        resolved
+    }
+
+    /// How many mips a texture has: a count, or `"full"`.
+    fn mips(&mut self, name: &Spanned<String>, mips: &Spanned<FileValue>) -> Option<MipCount> {
+        let resolved = match mips.as_ref() {
+            FileValue::String(full) if full == "full" => Some(MipCount::Full),
+            value => count(value).map(MipCount::Count),
+        };
+        if resolved.is_none() {
+            self.error(
+                mips.span(),
+                format!(
+                    "the mips of texture {:?} are a count or \"full\"",
+                    name.as_ref()
+                ),
+            );
+        }
+        resolved
+    }
+
+    /// Resolves the buffer `name`.
+    fn buffer(&mut self, name: &Spanned<String>, buffer: &Spanned<BufferEntry>) {
+        let entry = buffer.as_ref();
+        if let Some(import) = &entry.import {
+            let created = [
+                ("size", entry.size.as_ref().map(Spanned::span)),
+                ("persistent", entry.persistent.as_ref().map(Spanned::span)),
+            ];
+            self.imported_has("buffer", name, &created);
+            if let Some(import) = self.import(import) {
+                self.resolved.desc.import_buffer(name.as_ref(), import);
+            }
+            return;
+        }
+
+        let Some(size) = entry.size.as_ref() else {
+            self.missing::<()>(buffer.span(), "buffer", name, "size");
+            return;
+        };
+        if is_persistent(entry.persistent.as_ref()) {
+            self.resolved
+                .desc
+                .persistent_buffer(name.as_ref(), *size.as_ref());
+        } else {
+            self.resolved
+                .desc
+                .transient_buffer(name.as_ref(), *size.as_ref());
+        }
+    }
+
+    /// Records each of `keys` written, at its span, for an imported
+    /// resource, a `kind` called `name`, which has only the accesses it's
+    /// imported in.
+    fn imported_has(
+        &mut self,
+        kind: &str,
+        name: &Spanned<String>,
+        keys: &[(&str, Option<Range<usize>>)],
+    ) {
+        for (key, span) in keys {
+            if let Some(span) = span {
+                self.error(
+                    span.clone(),
+                    format!(
+                        "{kind} {:?} is imported, so it has no `{key}`: the caller's {kind} has \
+                         its own",
+                        name.as_ref()
+                    ),
+                );
+            }
+        }
+    }
+
+    /// Records that a `kind` called `name`, at `span`, has no `key`, which
+    /// it needs, and returns `None`.
+    fn missing<T>(
+        &mut self,
+        span: Range<usize>,
+        kind: &str,
+        name: &Spanned<String>,
+        key: &str,
+    ) -> Option<T> {
+        self.error(span, format!("{kind} {:?} has no `{key}`", name.as_ref()));
+        None
+    }
+
+    /// The accesses an imported resource is in before and after the frame.
+    fn import(&mut self, import: &Spanned<ImportEntry>) -> Option<ImportDesc> {
+        let entry = import.as_ref();
+        let before = self.accesses(&entry.before);
+        let after = self.accesses(&entry.after);
+        Some(ImportDesc {
+            before: before?,
+            after: after?,
+        })
+    }
+
+    /// Accesses: a name, or a list of them.
+    fn accesses(&mut self, accesses: &Spanned<FileValue>) -> Option<AccessSet> {
+        // Each name with its span, so a mistake in one is reported at it.
+        let names: Option<Vec<(Range<usize>, &str)>> = match accesses.as_ref() {
+            FileValue::String(name) => Some(vec![(accesses.span(), name)]),
+            FileValue::Array(names) if !names.is_empty() => names
+                .iter()
+                .map(|name| Some((name.span(), name.as_ref().as_str()?)))
+                .collect(),
+            _ => None,
+        };
+        let Some(names) = names else {
+            self.error(
+                accesses.span(),
+                "accesses are a name, or a list of one or more names".to_owned(),
+            );
+            return None;
+        };
+        // Each name is looked up, so each that isn't one is reported, at the
+        // name.
+        let looked_up: Vec<Option<Access>> = names
+            .into_iter()
+            .map(|(span, name)| self.lookup(span, name))
+            .collect();
+        let looked_up: Vec<Access> = looked_up.into_iter().collect::<Option<_>>()?;
+        let (&first, rest) = looked_up.split_first()?;
+        Some(
+            rest.iter()
+                .fold(AccessSet::from(first), |set, &access| set | access),
+        )
+    }
+}
+
+/// Whether `persistent`, which is false if it's left out, is true.
+fn is_persistent(persistent: Option<&Spanned<bool>>) -> bool {
+    persistent.is_some_and(|persistent| *persistent.as_ref())
+}
+
+/// `value` as a count, if it's an integer a `u32` holds.
+fn count(value: &FileValue) -> Option<u32> {
+    match value {
+        FileValue::Integer(integer) => u32::try_from(*integer).ok(),
+        _ => None,
+    }
+}
+
+/// `value` as a number, if it's a float or an integer. A scale is a small
+/// factor, which an `f32` holds closely enough.
+fn number(value: &FileValue) -> Option<f32> {
+    match value {
+        FileValue::Float(float) => Some(*float as f32),
+        FileValue::Integer(integer) => Some(*integer as f32),
+        _ => None,
     }
 }
 
@@ -392,6 +659,177 @@ address = ["repeat", "wrap", "warp"]
                  mirrored-repeat, clamp-to-edge",
                 "test.toml:23:30: \"warp\" isn't an address mode: one of repeat, \
                  mirrored-repeat, clamp-to-edge",
+            ]
+        );
+    }
+
+    /// The design's triangle's texture, and every form of a texture and a
+    /// buffer, resolve to what the API would build, in the order they're
+    /// written.
+    #[test]
+    fn textures_and_buffers_resolve() {
+        let resolved = resolve_text(
+            r#"
+[textures.scene]
+format = "rgba16-float"
+size = "output"
+
+[textures.bloom]
+format = "rgba16-float"
+size = { relative = "output", scale = 0.5 }
+mips = "full"
+
+[textures.history]
+format = "rgba8-unorm"
+size = { relative = "output", scale = 1 }
+persistent = true
+
+[textures.volume]
+format = "r32-uint"
+size = [32, 16, 8]
+dimension = "3d"
+mips = 3
+
+[textures.sky]
+format = "rgba16-float"
+size = [64, 64]
+dimension = "cube"
+layers = 6
+
+[textures.shadow]
+import = { before = "fragment-shader-sampled-read", after = ["fragment-shader-sampled-read", "compute-shader-sampled-read"] }
+
+[buffers.particles]
+size = 4096
+
+[buffers.counts]
+size = 16
+persistent = true
+
+[buffers.readback]
+import = { before = "none", after = "copy-write" }
+"#,
+        )
+        .expect("the textures and buffers resolve");
+        assert!(resolved.programs.is_empty());
+
+        let mut desc = GraphDesc::new("test");
+        desc.transient_texture(
+            "scene",
+            TransientTexture::new(Format::Rgba16Float, TextureSize::Output { scale: 1.0 }),
+        );
+        desc.transient_texture(
+            "bloom",
+            TransientTexture {
+                mips: MipCount::Full,
+                ..TransientTexture::new(Format::Rgba16Float, TextureSize::Output { scale: 0.5 })
+            },
+        );
+        desc.persistent_texture(
+            "history",
+            TransientTexture::new(Format::Rgba8Unorm, TextureSize::Output { scale: 1.0 }),
+        );
+        desc.transient_texture(
+            "volume",
+            TransientTexture {
+                dimension: TextureDimension::D3,
+                mips: MipCount::Count(3),
+                ..TransientTexture::new(
+                    Format::R32Uint,
+                    TextureSize::Fixed(Extent3d {
+                        width: 32,
+                        height: 16,
+                        depth: 8,
+                    }),
+                )
+            },
+        );
+        desc.transient_texture(
+            "sky",
+            TransientTexture {
+                dimension: TextureDimension::Cube,
+                layers: 6,
+                ..TransientTexture::new(
+                    Format::Rgba16Float,
+                    TextureSize::Fixed(Extent3d::new_2d(64, 64)),
+                )
+            },
+        );
+        desc.import_texture(
+            "shadow",
+            ImportDesc {
+                before: Access::FragmentShaderSampledRead.into(),
+                after: Access::FragmentShaderSampledRead | Access::ComputeShaderSampledRead,
+            },
+        );
+        desc.transient_buffer("particles", 4096);
+        desc.persistent_buffer("counts", 16);
+        desc.import_buffer(
+            "readback",
+            ImportDesc {
+                before: Access::None.into(),
+                after: Access::CopyWrite.into(),
+            },
+        );
+        assert_eq!(resolved.desc, desc);
+    }
+
+    /// Every mistake in a texture or buffer is reported, at the value it's
+    /// about, in the order they're written: declaring the output, missing
+    /// keys, values with none of their forms, a name that isn't a
+    /// dimension, an access that isn't one, reported at its name in a list,
+    /// and an import with more than its accesses.
+    #[test]
+    fn texture_and_buffer_mistakes_are_reported() {
+        let text = r#"[textures.output]
+format = "rgba8-unorm"
+
+[textures.unsized]
+dimension = "2D"
+
+[textures.odd]
+format = "rgba8-unorm"
+size = [1, 2, 3, 4]
+mips = "all"
+
+[textures.imported]
+format = "rgba8-unorm"
+import = { before = [], after = "present" }
+
+[textures.misnamed]
+import = { before = ["none", "vertex-read"], after = "present" }
+
+[buffers.unsized]
+persistent = true
+
+[buffers.imported]
+size = 16
+import = { before = "none", after = 3 }
+"#;
+        assert_eq!(
+            errors(text),
+            [
+                "test.toml:1:11: \"output\" is the texture the frame renders to, which a file \
+                 doesn't declare",
+                "test.toml:4:1: texture \"unsized\" has no `format`",
+                "test.toml:4:1: texture \"unsized\" has no `size`",
+                "test.toml:5:13: \"2D\" isn't a dimension: one of 2d, 3d, cube",
+                "test.toml:9:8: the size of texture \"odd\" is \"output\", { relative = \
+                 \"output\", scale = 0.5 }, [width, height] or [width, height, depth]",
+                "test.toml:10:8: the mips of texture \"odd\" are a count or \"full\"",
+                "test.toml:13:10: texture \"imported\" is imported, so it has no `format`: the \
+                 caller's texture has its own",
+                "test.toml:14:21: accesses are a name, or a list of one or more names",
+                "test.toml:17:30: \"vertex-read\" isn't an access: one of none, indirect-read, \
+                 index-read, vertex-shader-read, fragment-shader-read, \
+                 fragment-shader-sampled-read, compute-shader-read, \
+                 compute-shader-sampled-read, compute-shader-write, color-attachment-read, \
+                 color-attachment-write, depth-attachment-read, depth-attachment-write, \
+                 copy-read, copy-write, host-write, host-read, present, acquired",
+                "test.toml:19:1: buffer \"unsized\" has no `size`",
+                "test.toml:23:8: buffer \"imported\" is imported, so it has no `size`: the \
+                 caller's buffer has its own",
+                "test.toml:24:37: accesses are a name, or a list of one or more names",
             ]
         );
     }
