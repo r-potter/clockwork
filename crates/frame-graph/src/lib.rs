@@ -63,6 +63,14 @@ mod render_passes;
 mod resources;
 mod schedule;
 mod technique;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "resolving technique files, later in `graph-techniques`, reads them"
+    )
+)]
+mod technique_file;
 #[cfg(test)]
 mod test_shaders;
 mod timings;
