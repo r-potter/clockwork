@@ -128,9 +128,10 @@ Outstanding tasks and future work.
       same machine, but the benchmarks have only run on the Windows
       desktop's i9-13900K and RTX 4090. Run `cargo bench -p clockwork-rhi`
       and `cargo bench -p clockwork-frame-graph` there, and update the two
-      items above and design 0002's "As built" with the results. Compiling
-      a 64-pass graph took 119 µs on the desktop, against a budget of
-      1 ms.
+      items above and design 0002's "As built" with the results. On the
+      desktop, compiling a 64-pass graph took 119 µs, against a budget of
+      1 ms, and executing a 32-pass frame with empty recorders 38 µs on one
+      thread and 99 µs on eight workers, against 1 ms and 0.5 ms.
 - [ ] **Consider building the uploader's staging on the transient
       allocator.** `Staging` (`crates/rhi/src/upload/staging.rs`) has its
       own bump allocator over 4 MiB upload buffers, with the same
