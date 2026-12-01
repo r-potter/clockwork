@@ -8,9 +8,14 @@
 //! built in Rust could get wrong too, such as a cube map whose layers
 //! aren't a multiple of six.
 //!
-//! So far it resolves the file's declarations: its programs, samplers,
-//! textures and buffers. Its passes follow, in `graph-techniques`.
+//! So far it resolves the file's declarations, its programs, samplers,
+//! textures and buffers, and each pass's kind, what records it, its queue
+//! and side effects, in [`passes`]. Each pass's uses of resources follow,
+//! in `graph-techniques`.
 
+mod passes;
+
+use std::collections::HashMap;
 use std::ops::Range;
 
 use clockwork_rhi::{Access, AccessSet, AddressMode, Extent3d, Filter, Format, TextureDimension};
@@ -74,6 +79,7 @@ pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec
             desc: GraphDesc::new(label),
             programs: Vec::new(),
         },
+        program_kinds: HashMap::new(),
         errors: Vec::new(),
     };
     for (name, program) in &file.programs {
@@ -88,10 +94,14 @@ pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec
     for (name, buffer) in &file.buffers {
         resolver.buffer(name, buffer);
     }
+    for pass in &file.passes {
+        resolver.pass(pass);
+    }
 
     let Resolver {
         resolved,
         mut errors,
+        ..
     } = resolver;
     if errors.is_empty() {
         Ok(resolved)
@@ -105,6 +115,10 @@ pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec
 struct Resolver {
     /// The description and programs resolved so far.
     resolved: Resolved,
+    /// Every program the file declares, by name, with whether it's a
+    /// compute program, or `None` if it has a mistake of its own, so a pass
+    /// that uses it isn't reported for it too.
+    program_kinds: HashMap<String, Option<bool>>,
     /// The mistakes found so far.
     errors: Vec<FileError>,
 }
@@ -152,9 +166,13 @@ impl Resolver {
                         name.as_ref()
                     ),
                 );
+                self.program_kinds.insert(name.as_ref().clone(), None);
                 return;
             }
         };
+        let is_compute = matches!(entry_points, EntryPoints::Compute { .. });
+        self.program_kinds
+            .insert(name.as_ref().clone(), Some(is_compute));
         self.resolved.programs.push(ProgramSource {
             name: name.as_ref().clone(),
             source: entry.source.as_ref().clone(),
@@ -508,13 +526,13 @@ mod tests {
     use crate::technique_file::parse;
 
     /// Resolves `text`, which must parse.
-    fn resolve_text(text: &str) -> Result<Resolved, Vec<FileError>> {
+    pub(super) fn resolve_text(text: &str) -> Result<Resolved, Vec<FileError>> {
         resolve(&parse(text).expect("the file parses"), "test")
     }
 
     /// The errors resolving `text` reports, each as `path:line:column:
     /// message`.
-    fn errors(text: &str) -> Vec<String> {
+    pub(super) fn errors(text: &str) -> Vec<String> {
         resolve_text(text)
             .expect_err("the file has mistakes")
             .iter()
