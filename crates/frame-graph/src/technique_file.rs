@@ -6,18 +6,22 @@
 //! kebab case and checked against the types, so a misspelled key is an
 //! error, and the types of values that have one form. A value that takes
 //! several forms, such as a texture's size, which is `"output"`, a table
-//! scaling the output, or a fixed `[width, height]`, is kept as a TOML
-//! [`Value`], for resolving to read and report on with a message that says
-//! what it can be. So are names, such as formats and accesses, which
+//! scaling the output, or a fixed `[width, height]`, is kept as a
+//! [`FileValue`], for resolving to read and report on with a message that
+//! says what it can be. So are names, such as formats and accesses, which
 //! resolving looks up. Every value keeps its span, the bytes of the file
-//! it was parsed from, so an error points at it.
+//! it was parsed from, and so does each item of a list or a table, so an
+//! error points at it.
 
 use std::fmt;
 use std::ops::Range;
 
 use indexmap::IndexMap;
 use serde::Deserialize;
-use toml::{Spanned, Value};
+use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+use toml::Spanned;
+use toml::value::Datetime;
+use toml_datetime::de::VisitMap;
 
 /// A technique file, as written.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -71,7 +75,7 @@ pub(crate) struct SamplerEntry {
     /// The filter between mips.
     pub(crate) mip_filter: Option<Spanned<String>>,
     /// The address mode: a name, or a list of three, for u, v and w.
-    pub(crate) address: Option<Spanned<Value>>,
+    pub(crate) address: Option<Spanned<FileValue>>,
 }
 
 /// A texture the graph creates, transient or persistent, or one it imports.
@@ -82,11 +86,11 @@ pub(crate) struct TextureEntry {
     pub(crate) format: Option<Spanned<String>>,
     /// Its size: `"output"`, `{ relative = "output", scale = 0.5 }`, or
     /// `[width, height]` or `[width, height, depth]`.
-    pub(crate) size: Option<Spanned<Value>>,
+    pub(crate) size: Option<Spanned<FileValue>>,
     /// Its dimension: `"2d"`, the default, `"cube"` or `"3d"`.
     pub(crate) dimension: Option<Spanned<String>>,
     /// How many mips it has: a count, or `"full"`.
-    pub(crate) mips: Option<Spanned<Value>>,
+    pub(crate) mips: Option<Spanned<FileValue>>,
     /// How many layers it has.
     pub(crate) layers: Option<Spanned<u32>>,
     /// Whether its contents are kept from one frame to the next.
@@ -115,9 +119,9 @@ pub(crate) struct BufferEntry {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub(crate) struct ImportEntry {
     /// The accesses before the frame.
-    pub(crate) before: Spanned<Value>,
+    pub(crate) before: Spanned<FileValue>,
     /// The accesses after it.
-    pub(crate) after: Spanned<Value>,
+    pub(crate) after: Spanned<FileValue>,
 }
 
 /// A pass.
@@ -167,11 +171,11 @@ pub(crate) struct AttachmentEntry {
     /// The texture's name.
     pub(crate) texture: Spanned<String>,
     /// The mip: a number, or `"current"` or `"previous"` in a repeated pass.
-    pub(crate) mip: Option<Spanned<Value>>,
+    pub(crate) mip: Option<Spanned<FileValue>>,
     /// The layer.
     pub(crate) layer: Option<Spanned<u32>>,
     /// How it starts: `{ clear = value }`, `"keep"` or `"discard"`.
-    pub(crate) load: Spanned<Value>,
+    pub(crate) load: Spanned<FileValue>,
 }
 
 /// A use of a resource, read or written: a part of a texture, or a buffer,
@@ -184,13 +188,13 @@ pub(crate) struct UseEntry {
     /// The buffer's name, for a use of a buffer.
     pub(crate) buffer: Option<Spanned<String>>,
     /// One mip: a number, or `"current"` or `"previous"` in a repeated pass.
-    pub(crate) mip: Option<Spanned<Value>>,
+    pub(crate) mip: Option<Spanned<FileValue>>,
     /// A range of mips, `[first, last]`, both included.
     pub(crate) mips: Option<Spanned<[u32; 2]>>,
     /// A range of layers, `[first, last]`, both included.
     pub(crate) layers: Option<Spanned<[u32; 2]>>,
     /// The accesses: a name, or a list of them.
-    pub(crate) access: Spanned<Value>,
+    pub(crate) access: Spanned<FileValue>,
 }
 
 /// One entry of the push data of a pass the graph records: a use of a
@@ -204,20 +208,20 @@ pub(crate) struct BindingEntry {
     pub(crate) buffer: Option<Spanned<String>>,
     /// One mip of a bound texture: a number, or `"current"` or
     /// `"previous"` in a repeated pass.
-    pub(crate) mip: Option<Spanned<Value>>,
+    pub(crate) mip: Option<Spanned<FileValue>>,
     /// A range of a bound texture's mips, `[first, last]`, both included.
     pub(crate) mips: Option<Spanned<[u32; 2]>>,
     /// A range of a bound texture's layers, `[first, last]`, both included.
     pub(crate) layers: Option<Spanned<[u32; 2]>>,
     /// A bound texture's or buffer's accesses: a name, or a list of them.
-    pub(crate) access: Option<Spanned<Value>>,
+    pub(crate) access: Option<Spanned<FileValue>>,
     /// The sampler's name, for a bound sampler.
     pub(crate) sampler: Option<Spanned<String>>,
     /// The constant's type, for a constant: `"float"`, `"int"`, `"uint"`
     /// or `"float4"`.
     pub(crate) constant: Option<Spanned<String>>,
     /// The constant's value.
-    pub(crate) value: Option<Spanned<Value>>,
+    pub(crate) value: Option<Spanned<FileValue>>,
 }
 
 /// How a pass is repeated for each mip of a texture: its direction, and the
@@ -247,9 +251,115 @@ pub(crate) struct DispatchEntry {
     pub(crate) mip_of: Option<Spanned<String>>,
     /// The mip: a number, or `"current"` in a repeated pass. Left out, it's
     /// the current mip in a repeated pass, and mip 0 in any other.
-    pub(crate) mip: Option<Spanned<Value>>,
+    pub(crate) mip: Option<Spanned<FileValue>>,
     /// The invocations in a workgroup along each axis.
     pub(crate) group: Option<Spanned<[u32; 3]>>,
+}
+
+/// A TOML value, as [`toml::Value`] is, but keeping the span of each item of
+/// a list and each value in a table, so an error about one points at it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum FileValue {
+    /// A string.
+    String(String),
+    /// An integer.
+    Integer(i64),
+    /// A floating-point number.
+    Float(f64),
+    /// A boolean.
+    Boolean(bool),
+    /// A date, a time, or both.
+    Datetime(Datetime),
+    /// A list.
+    Array(Vec<Spanned<FileValue>>),
+    /// A table, in the order it's written.
+    Table(IndexMap<String, Spanned<FileValue>>),
+}
+
+impl FileValue {
+    /// The string, if the value is one.
+    pub(crate) fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(string) => Some(string),
+            _ => None,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FileValue {
+    /// Deserializes a value of any type, with the spans of its items.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(FileValueVisitor)
+    }
+}
+
+/// Builds a [`FileValue`] from whatever value the file has.
+struct FileValueVisitor;
+
+impl<'de> Visitor<'de> for FileValueVisitor {
+    type Value = FileValue;
+
+    /// Says it expects any TOML value.
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a TOML value")
+    }
+
+    /// A boolean.
+    fn visit_bool<E: de::Error>(self, value: bool) -> Result<FileValue, E> {
+        Ok(FileValue::Boolean(value))
+    }
+
+    /// An integer.
+    fn visit_i64<E: de::Error>(self, value: i64) -> Result<FileValue, E> {
+        Ok(FileValue::Integer(value))
+    }
+
+    /// An integer, which TOML's integers, being 64-bit signed, can hold only
+    /// up to `i64::MAX`.
+    fn visit_u64<E: de::Error>(self, value: u64) -> Result<FileValue, E> {
+        i64::try_from(value)
+            .map(FileValue::Integer)
+            .map_err(|_| E::custom("integer number overflowed"))
+    }
+
+    /// A floating-point number.
+    fn visit_f64<E: de::Error>(self, value: f64) -> Result<FileValue, E> {
+        Ok(FileValue::Float(value))
+    }
+
+    /// A string.
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<FileValue, E> {
+        Ok(FileValue::String(value.to_owned()))
+    }
+
+    /// A string, which is moved rather than copied.
+    fn visit_string<E: de::Error>(self, value: String) -> Result<FileValue, E> {
+        Ok(FileValue::String(value))
+    }
+
+    /// A list, with each item's span.
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<FileValue, A::Error> {
+        let mut items = Vec::new();
+        while let Some(item) = seq.next_element()? {
+            items.push(item);
+        }
+        Ok(FileValue::Array(items))
+    }
+
+    /// A table, with each value's span, or a date or time, which `toml`
+    /// gives as a table with a key of its own.
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<FileValue, A::Error> {
+        let mut table = IndexMap::new();
+        while let Some(key) = VisitMap::next_key_seed(&mut map)? {
+            match key {
+                VisitMap::Datetime(datetime) => return Ok(FileValue::Datetime(datetime)),
+                VisitMap::Key(key) => {
+                    table.insert(key.into_owned(), map.next_value()?);
+                }
+            }
+        }
+        Ok(FileValue::Table(table))
+    }
 }
 
 /// A mistake in a technique file, at the bytes `span` covers, if parsing
@@ -260,6 +370,21 @@ pub(crate) struct FileError {
     pub(crate) span: Option<Range<usize>>,
     /// What's wrong, as a sentence without a full stop.
     pub(crate) message: String,
+}
+
+impl FileError {
+    /// The mistake as `path:line:column: message`, where it is in `text`,
+    /// the file at `path`, or as `path: message` if parsing couldn't tell.
+    pub(crate) fn located(&self, path: &str, text: &str) -> String {
+        match &self.span {
+            Some(span) => format!(
+                "{path}:{}: {}",
+                Position::of(text, span.start),
+                self.message
+            ),
+            None => format!("{path}: {}", self.message),
+        }
+    }
 }
 
 /// Parses `text`, a technique file, into the types that mirror it.
@@ -401,7 +526,7 @@ dispatch = { mip-of = "bloom", group = [8, 8, 1] }
         );
         assert_eq!(
             sampler.as_ref().address.as_ref().unwrap().as_ref(),
-            &Value::String("clamp-to-edge".to_owned())
+            &FileValue::String("clamp-to-edge".to_owned())
         );
 
         let scene = &file.textures["scene"];
@@ -411,7 +536,7 @@ dispatch = { mip-of = "bloom", group = [8, 8, 1] }
         );
         assert_eq!(
             scene.as_ref().size.as_ref().unwrap().as_ref(),
-            &Value::String("output".to_owned())
+            &FileValue::String("output".to_owned())
         );
 
         let passes: Vec<_> = file
@@ -457,13 +582,13 @@ dispatch = { mip-of = "bloom", group = [8, 8, 1] }
         assert_eq!((repeat.last.as_ref().map(|last| *last.as_ref())), Some(5));
         assert_eq!(
             pass.bindings[0].as_ref().mip.as_ref().unwrap().as_ref(),
-            &Value::String("previous".to_owned())
+            &FileValue::String("previous".to_owned())
         );
         let constant = pass.bindings[3].as_ref();
         assert_eq!(constant.constant.as_ref().unwrap().as_ref(), "float");
         assert_eq!(
             constant.value.as_ref().unwrap().as_ref(),
-            &Value::Float(0.5)
+            &FileValue::Float(0.5)
         );
         let dispatch = pass.dispatch.as_ref().unwrap().as_ref();
         assert_eq!(dispatch.mip_of.as_ref().unwrap().as_ref(), "bloom");
@@ -472,6 +597,43 @@ dispatch = { mip-of = "bloom", group = [8, 8, 1] }
             Some([8, 8, 1])
         );
         assert_eq!(dispatch.groups, None);
+    }
+
+    /// A value with several forms keeps the span of each item of a list and
+    /// each value in a table, in the order they're written, and a date is a
+    /// date rather than a table.
+    #[test]
+    fn values_keep_the_spans_of_their_items() {
+        let source = r#"[samplers.mixed]
+address = ["repeat", "clamp-to-edge", "repeat"]
+
+[textures.half]
+size = { scale = 0.5, relative = "output" }
+mips = 1979-05-27
+"#;
+        let file = parse(source).expect("the file parses");
+
+        let address = file.samplers["mixed"].as_ref().address.as_ref().unwrap();
+        let FileValue::Array(modes) = address.as_ref() else {
+            panic!("the address is a list: {address:?}");
+        };
+        let modes: Vec<_> = modes.iter().map(|mode| text(source, mode)).collect();
+        assert_eq!(modes, ["\"repeat\"", "\"clamp-to-edge\"", "\"repeat\""]);
+
+        let half = file.textures["half"].as_ref();
+        let size = half.size.as_ref().unwrap();
+        let FileValue::Table(size) = size.as_ref() else {
+            panic!("the size is a table: {size:?}");
+        };
+        let size: Vec<_> = size
+            .iter()
+            .map(|(key, value)| (key.as_str(), text(source, value)))
+            .collect();
+        assert_eq!(size, [("scale", "0.5"), ("relative", "\"output\"")]);
+        assert!(matches!(
+            half.mips.as_ref().unwrap().as_ref(),
+            FileValue::Datetime(_)
+        ));
     }
 
     /// An empty file is a technique with nothing, for resolving to report.
@@ -511,6 +673,19 @@ dispatch = { mip-of = "bloom", group = [8, 8, 1] }
                 error.message
             );
         }
+    }
+
+    /// A located mistake gives the path and position, or only the path
+    /// without a span.
+    #[test]
+    fn mistakes_are_located() {
+        let text = "a = 1\nb = 2\n";
+        let at = |span| FileError {
+            span,
+            message: "wrong".to_owned(),
+        };
+        assert_eq!(at(Some(6..7)).located("x.toml", text), "x.toml:2:1: wrong");
+        assert_eq!(at(None).located("x.toml", text), "x.toml: wrong");
     }
 
     /// A position counts lines and columns from 1, with columns in
