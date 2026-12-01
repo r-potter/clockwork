@@ -43,9 +43,11 @@ pub(crate) trait Named: Copy + 'static {
 
 /// Implements [`Named`] for `$type`, a kind of value called `$kind`, with
 /// its article, in messages, from a list of its variants and their names.
+/// Types the files name that aren't the RHI's, such as a pass's kind, use it
+/// too, beside the code that resolves them.
 macro_rules! named {
     ($type:ident, $kind:literal, { $($variant:ident => $name:literal,)+ }) => {
-        impl Named for $type {
+        impl $crate::names::Named for $type {
             const KIND: &'static str = $kind;
             const TABLE: &'static [(Self, &'static str)] = &[$(($type::$variant, $name),)+];
 
@@ -57,6 +59,7 @@ macro_rules! named {
         }
     };
 }
+pub(crate) use named;
 
 named!(Access, "an access", {
     None => "none",
