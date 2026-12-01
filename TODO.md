@@ -282,6 +282,21 @@ Outstanding tasks and future work.
       positions of values. Both formats would parse into the same
       `GraphDesc`, so a switch changes only the loader, and the
       techniques in `assets/techniques/`.
+- [ ] **Revisit whether techniques should be editable files at all.**
+      Design 0003 describes techniques in TOML files on disk ("Techniques"),
+      which `graph-techniques` parses, resolves into a `GraphDesc` with a
+      name table and errors of their own, and loads with `slangc` at run
+      time. Reading the example files raised the question of whether
+      they're worth it over describing techniques in Rust with
+      `GraphDesc`'s builder, which the executor's tests already do. Weigh
+      what files give, such as changing a technique without rebuilding,
+      hot reload, and a format an editor or other tools could write,
+      against what they cost: a second vocabulary for the API, a loader
+      and its errors to maintain, and checks at load rather than compile
+      time. Revisit the whole design, including the item above on RON,
+      and `0006-importers`' plans for reloading techniques, rather than
+      the format alone. `graph-techniques` continues as designed until
+      then.
 - [ ] **Design asset access and hot reload with `0006-importers`.**
       Design 0003 deferred hot reload of techniques to the asset system
       ("Non-goals"), so that techniques, their shaders, textures and
