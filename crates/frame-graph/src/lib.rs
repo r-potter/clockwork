@@ -52,6 +52,14 @@ mod gpu_tests;
 mod grid;
 mod inputs;
 mod live;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "resolving technique files, later in `graph-techniques`, looks names up"
+    )
+)]
+mod names;
 mod pass;
 mod plans;
 mod push_data;
