@@ -68,6 +68,14 @@ mod random_graphs;
 mod recorders;
 mod recording;
 mod render_passes;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "loading techniques, later in `graph-techniques`, resolves files"
+    )
+)]
+mod resolve;
 mod resources;
 mod schedule;
 mod technique;

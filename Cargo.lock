@@ -458,6 +458,7 @@ dependencies = [
  "rayon",
  "serde",
  "toml",
+ "toml_datetime",
  "tracing",
 ]
 
