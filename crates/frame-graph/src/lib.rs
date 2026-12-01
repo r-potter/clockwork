@@ -10,17 +10,29 @@
 //! - the executor, which creates the plan's resources, and each frame records,
 //!   translates and submits its passes
 //!
-//! So far the crate has the description and the compiler, [`compile()`],
-//! for one queue, with [`check()`], which checks a plan against the rules
-//! independently of the compiler, after every compile in debug builds. Of
-//! the executor, it has what the renderer gives it: a [`Technique`], which
-//! owns a description's programs and samplers; [`Recorders`], which record
-//! the passes a technique leaves to code, told about their pass by a
+//! The compiler, [`compile()`], works for one queue, with [`check()`], which
+//! checks a plan against the rules independently of the compiler, after
+//! every compile in debug builds.
+//!
+//! The executor is a [`FrameGraph`]. It holds the running [`Technique`], a
+//! description with the programs and samplers it owns, and each frame,
+//! [`FrameGraph::execute`] compiles a plan for it if what the plan is
+//! compiled from changed, keeping persistent resources with their contents,
+//! then records every pass, translates the lists, coalesced into units, and
+//! submits them, returning the last graphics batch as a [`FinalBatch`] for
+//! the caller to present or submit. The passes a technique leaves to code
+//! are recorded by [`Recorders`], each told about its pass by a
 //! [`PassContext`] and recording through [`RasterCommands`],
-//! [`ComputeCommands`] and [`TransferCommands`]; and a [`WorkerPool`] to
-//! record on. A [`FrameGraph`] holds the running technique, and compiles a
-//! plan for it, and creates the plan's resources, when what the plan is
-//! compiled from changes. Executing it follows.
+//! [`ComputeCommands`] or [`TransferCommands`], and the graph records its
+//! own fullscreen and compute passes. Recording and translating run on a
+//! [`WorkerPool`]. Each [`Frame`] gives the output, the caller's imports and
+//! uploads, and the frame's transient memory, and once the caller reports
+//! its submission with [`FrameGraph::submitted`], [`FrameGraph::timings`]
+//! gives each pass's GPU time.
+//!
+//! Technique files, several queues and aliased transient memory follow, in
+//! design 0003's `graph-techniques`, `graph-queues` and `graph-aliasing`
+//! slices.
 
 mod barriers;
 mod check;

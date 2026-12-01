@@ -404,6 +404,16 @@ The uploader's staging and recording are T0-tested with `FakeResources`, in `cra
 
 Neither validation nor the result shows some mistakes on NVIDIA: a missing acquire passes, and its driver keeps a buffer's contents however their ownership moves, so a release of the whole buffer passes too. Read the barriers a change records, rather than trusting a pass there. On NVIDIA, transfers share the compute family, which Vulkan requires to copy any region, so the copies the graphics queue makes for regions a transfer queue with a coarser `minImageTransferGranularity` can't copy only run in T0 tests, such as `coarse_granularity_moves_partial_regions_to_graphics` in `crates/rhi/src/upload/recording/tests.rs`. Say in the PR when a change to that path isn't run on a device.
 
+### Frame graph
+
+The frame graph's executor is T0-tested where it's pure, with fakes in `crates/frame-graph/src/fake_resources.rs`: `FakeResources`, a `GpuResources` that issues unissued handles and records what's created and destroyed, for the plan cache, the live resources and the handover, and `FakeQueue`, which has only an ID and a kind, for `FrameGraph`'s queue layout. Executing frames is T1-tested, in `crates/frame-graph/src/gpu_tests.rs`, since only a device makes command buffers:
+- **`render`, `render_with` and `render_frames`** create a headless backend in a `TestSession`, a 4 × 4 RGBA8 output, a technique from a `GraphDesc` and test programs, and run frames, reading the output back after each. `render_with`'s closure makes a test's imports and uploads on the device, as `Inputs`, which can also choose the worker pool and the translation-unit threshold. `render_frames` calls a closure before each frame, to replace the technique or read `timings`, paces frames with `Pacing`, waiting for each or keeping them in flight together, and returns each frame's final command-buffer count with its texels.
+- **The output starts each frame where the last left it,** after its copy to the readback buffer, so frames in flight are ordered on it, as a surface image's acquire orders it in the application. Validation doesn't track copies by address, so a test's own copies racing would pass unseen.
+- **Check what each frame rendered,** whole, with texels that depend on what's tested: halves of different colours show which way texture coordinates run, a persistent texture starts at a value new memory isn't, and a dispatch over a texture its workgroups don't divide shows a row and column left unwritten if it doesn't round up.
+- **Make the work the test is about reachable:** a parallel run puts each list in a unit of its own, so translation is parallel too, and a test of coalescing checks the command-buffer counts, which only change if the threshold took effect.
+
+The executing benchmark, `crates/frame-graph/benches/execute.rs`, counts allocations, which no test can, since tests share the process's allocator. Run it after changing `execute`, and give its counts in the PR.
+
 ### Validation is required
 
 Every T1 test runs with the Khronos validation layer, and can't run without it: `VulkanTestBackend::headless` and `backend_options` always ask for `Validation::Required`, so creating the backend fails if the layer, or a requested feature, isn't available. There's no way to turn validation off for tests, because a pass without it would prove less than it claims.
