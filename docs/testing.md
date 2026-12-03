@@ -6,7 +6,7 @@ How to set up a machine, run the checks, and write tests. This guide describes o
 
 Every machine needs:
 - **Rust**, stable, with `clippy` and `rustfmt` (`rustup component add clippy rustfmt`)
-- **The Vulkan SDK** from [LunarG](https://vulkan.lunarg.com/sdk/home), which provides the Slang shader compiler (`slangc`) that `clockwork-rhi`'s `build.rs` and the application's run, and the frame graph runs to compile techniques, and the Khronos validation layer that GPU tests need. CI uses 1.4.363.0 (see `VULKAN_SDK_VERSION` in `.github/workflows/ci.yml`).
+- **The Vulkan SDK** from [LunarG](https://vulkan.lunarg.com/sdk/home), which provides the Slang shader compiler (`slangc`) that `clockwork-rhi`'s `build.rs` runs, and the frame graph runs to compile techniques, and the Khronos validation layer that GPU tests need. CI uses 1.4.363.0 (see `VULKAN_SDK_VERSION` in `.github/workflows/ci.yml`).
 
 GPU tests also need a Vulkan 1.4 driver. The checks below don't.
 

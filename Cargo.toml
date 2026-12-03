@@ -12,8 +12,10 @@ anyhow.workspace = true
 bytemuck.workspace = true
 clap.workspace = true
 clockwork-diagnostics.workspace = true
+clockwork-frame-graph.workspace = true
 clockwork-rhi.workspace = true
 glam.workspace = true
+rayon.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 winit.workspace = true
@@ -45,6 +47,7 @@ ash-window = "0.13.0"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 clap = { version = "4.6.7", features = ["derive"] }
 clockwork-diagnostics = { path = "crates/diagnostics" }
+clockwork-frame-graph = { path = "crates/frame-graph" }
 clockwork-gpu-memory = { path = "crates/gpu-memory" }
 clockwork-rhi = { path = "crates/rhi" }
 # Benchmarks (design 0002, "Performance"), without the plots and the
@@ -71,8 +74,8 @@ proptest = "1.12.0"
 # to it. `winit` also enables it, but `clockwork-rhi` doesn't depend on `winit`
 # and has to build on its own.
 raw-window-handle = { version = "0.6", features = ["std"] }
-# A thread pool, which the frame graph's tests run its worker pool over, as
-# the application will (design 0003, "Threading").
+# A thread pool, which the application and the frame graph's tests run the
+# frame graph's worker pool over (design 0003, "Threading").
 rayon = "1.12.0"
 # Deriving `Deserialize` for the types technique files are parsed into
 # (design 0003, "Techniques"). Already in the build, through `criterion`.

@@ -1,9 +1,7 @@
-//! Compiles Slang shaders to SPIR-V with `slangc`, as every build script
-//! that compiles shaders does.
+//! Compiles Slang shaders to SPIR-V with `slangc`, as `clockwork-rhi`'s
+//! `build.rs` does for its test shaders, including this file as a module
+//! with `#[path]`, beside [`slangc`](super::slangc).
 //!
-//! Shared by `clockwork-rhi`'s `build.rs` and the application's, each of
-//! which includes this file as a module with `#[path]`, beside
-//! [`slangc`](super::slangc), so both compile with the same options.
 //! `clockwork-frame-graph` compiles techniques' programs at run time with
 //! these options too, in `src/programs.rs`, whose test includes this file
 //! to compile a program both ways and compare them, so a change to one is

@@ -125,18 +125,21 @@ Any unexpected `WARN` or `ERROR` fails the test that caused it, and fails the ap
 The engine is a Cargo workspace with a crate per subsystem, under `crates/`, each named `clockwork-<subsystem>`: see [ADR 0006](decisions/0006-crates-by-subsystem.md). The root package is the `clockwork` binary, the platform layer and the application code above the subsystems. `xtask`, the developer tooling, is in the workspace too, but isn't a default member.
 
 ```
-build.rs                        clockwork: compiles assets/shaders/ to SPIR-V with slangc, until assets are loaded at run time
 src/main.rs                     clockwork: platform layer, options, winit event loop, window, frame loop
-src/triangle.rs                 the triangle, drawn through the RHI until the renderer replaces it
-assets/shaders/                 the application's Slang shaders
+src/triangle.rs                 the triangle, drawn through the frame graph until the renderer replaces it
+src/workers.rs                  the frame graph's worker pool, over rayon
+assets/techniques/              the application's techniques, which the frame graph loads
+assets/shaders/                 the application's Slang shaders, which loading a technique compiles
 crates/diagnostics/             clockwork-diagnostics: sessions, log attribution, classification and counting
   src/capture.rs                  TestSession and the test subscriber, behind the test-support feature
-crates/frame-graph/             clockwork-frame-graph: graph descriptions, so far, then the compiler and the executor
+crates/frame-graph/             clockwork-frame-graph: techniques, the compiler and the executor
+  shaders/                        Slang modules techniques' shaders import, such as graph.slang
+  tests/techniques/               techniques and shaders the tests load
 crates/gpu-memory/              clockwork-gpu-memory: the allocator's pure parts, the TLSF suballocator and the pool
 crates/rhi/                     clockwork-rhi: the RHI
   build.rs                        compiles shaders/tests/ to SPIR-V with slangc, for the tests
-  build/compile.rs                compiles a shader with slangc, shared by both build scripts
-  build/slangc.rs                 finds slangc, shared by both build scripts and xtask
+  build/compile.rs                compiles a shader with slangc, for the build script and a frame graph test
+  build/slangc.rs                 finds slangc, for the build script, the frame graph and xtask
   shaders/                        Slang modules shaders import, and the test shaders in tests/
   src/lib.rs                      the RHI trait, backend options and backend selection
   src/test_support.rs             the test environment, for the RHI's tests, and other crates' with the test-support feature
