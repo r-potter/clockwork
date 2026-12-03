@@ -1,6 +1,6 @@
-//! The programs T1 tests create, compiled at run time as a technique's
-//! are, from the fixtures' shaders in `tests/techniques/shaders/`, and the
-//! application's triangle in `assets/shaders/`. Compiled only for tests.
+//! The programs T1 tests create for techniques they build in Rust,
+//! compiled at run time as a loaded technique's are, from the fixtures'
+//! shaders in `tests/techniques/shaders/`. Compiled only for tests.
 //!
 //! Each program is compiled once per test binary, the first time a test
 //! asks for it, since each run of `slangc` loads Slang's core module, and
@@ -48,8 +48,8 @@ fn compile(
         .clone()
 }
 
-/// A vertex and fragment program's entry points, as the fixtures and the
-/// triangle name them.
+/// A vertex and fragment program's entry points, as the fixtures name
+/// them.
 fn vertex_fragment() -> EntryPoints {
     EntryPoints::Raster {
         vertex: "vertexMain".to_owned(),
@@ -105,38 +105,6 @@ pub(crate) fn fill_texels() -> CompiledProgram {
         &fixtures(),
         "fill_texels.slang",
         compute,
-    )
-}
-
-/// A compute program that writes each texel of the current mip, the
-/// storage view whose heap index is second in its push data, as the
-/// average of the 2 × 2 block under it in the previous mip, the sampled
-/// view whose index is first, in workgroups of 8 × 8 (`downsample.slang`).
-pub(crate) fn downsample() -> CompiledProgram {
-    /// The program, once a test has asked for it.
-    static COMPILED: OnceLock<CompiledProgram> = OnceLock::new();
-    compile(
-        &COMPILED,
-        "downsample",
-        &fixtures(),
-        "downsample.slang",
-        compute,
-    )
-}
-
-/// The application's triangle: three vertices read through the address in
-/// its push data, each a clip-space position and a colour as `float4`s,
-/// drawn with their colours blended (`assets/shaders/triangle.slang`).
-pub(crate) fn triangle() -> CompiledProgram {
-    /// The program, once a test has asked for it.
-    static COMPILED: OnceLock<CompiledProgram> = OnceLock::new();
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/shaders");
-    compile(
-        &COMPILED,
-        "triangle",
-        &assets,
-        "triangle.slang",
-        vertex_fragment,
     )
 }
 

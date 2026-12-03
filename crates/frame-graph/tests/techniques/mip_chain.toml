@@ -1,0 +1,53 @@
+# A chain of three mips of a 4 × 4 texture: one pass writes mip 0 with
+# its texels' coordinates, a repeated pass averages each mip from the one
+# above it, and a fullscreen pass copies the smallest to the output.
+
+[programs.fill_texels]
+source = "fill_texels.slang"
+compute = "main"
+
+[programs.downsample]
+source = "downsample.slang"
+compute = "main"
+
+[programs.sample_texture]
+source = "sample_texture.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[samplers.nearest]
+filter = "nearest"
+address = "clamp-to-edge"
+
+[textures.chain]
+format = "rgba8-unorm"
+size = [4, 4]
+mips = 3
+
+[[passes]]
+name = "fill"
+kind = "compute"
+program = "fill_texels"
+bindings = [{ texture = "chain", mip = 0, access = "compute-shader-write" }]
+dispatch = { mip-of = "chain", mip = 0, group = [3, 3, 1] }
+
+[[passes]]
+name = "downsample"
+kind = "compute"
+program = "downsample"
+for-each-mip = { texture = "chain", direction = "down" }
+bindings = [
+  { texture = "chain", mip = "previous", access = "compute-shader-sampled-read" },
+  { texture = "chain", mip = "current", access = "compute-shader-write" },
+]
+dispatch = { mip-of = "chain", group = [8, 8, 1] }
+
+[[passes]]
+name = "show"
+kind = "fullscreen"
+program = "sample_texture"
+bindings = [
+  { texture = "chain", mip = 2, access = "fragment-shader-sampled-read" },
+  { sampler = "nearest" },
+]
+colour = [{ texture = "output", load = "discard" }]

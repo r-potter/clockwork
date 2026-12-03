@@ -5,7 +5,9 @@
 //! Each runs in a [`TestSession`], with validation required, so a missing
 //! or wrong barrier, or anything else a backend logs, fails the test.
 
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use clockwork_diagnostics::capture::TestSession;
 use clockwork_rhi::test_support::backend_options;
@@ -20,10 +22,9 @@ use clockwork_rhi::{
 use crate::programs::CompiledProgram;
 use crate::test_shaders;
 use crate::{
-    Attachment, ComputeRecorder, Constant, DispatchSize, ExecuteError, Frame, FrameGraph,
-    GraphDesc, ImportDesc, MipCount, MipDirection, OUTPUT, OutputDesc, Recorders, RelativeMip,
-    Resource, ResourceUse, SamplerSettings, Serial, TargetMip, Technique, TextureId, TextureSize,
-    TransientTexture, WorkerPool,
+    Assets, Attachment, ComputeRecorder, Constant, DispatchSize, ExecuteError, Frame, FrameGraph,
+    GraphDesc, ImportDesc, OUTPUT, OutputDesc, Recorders, Resource, ResourceUse, SamplerSettings,
+    Serial, TargetMip, Technique, TextureId, TextureSize, TransientTexture, WorkerPool,
 };
 
 /// The output's width and height, in texels.
@@ -114,8 +115,7 @@ fn render_with(
     inputs: impl FnOnce(&dyn RenderHardwareInterface) -> Inputs,
 ) -> Result<Vec<u8>, ExecuteError> {
     let mut rendered = render_frames(
-        graph,
-        programs,
+        built(graph, programs),
         recorders,
         frames,
         Pacing::WaitForEach,
@@ -152,6 +152,32 @@ fn technique(
     Technique::new(graph, programs, resources).expect("the technique is created")
 }
 
+/// Builds a technique for `graph`, with `programs`, for [`render_frames`].
+fn built<'a>(
+    graph: GraphDesc,
+    programs: &'a [(&str, CompiledProgram)],
+) -> impl FnOnce(&Arc<dyn GpuResources>) -> Technique + 'a {
+    move |resources| technique(resources, graph, programs)
+}
+
+/// Loads the technique `file` from `assets`, for [`render_frames`].
+fn loaded(assets: Assets, file: &str) -> impl FnOnce(&Arc<dyn GpuResources>) -> Technique + '_ {
+    move |resources| {
+        Technique::load(Path::new(file), &assets, resources, &Serial)
+            .unwrap_or_else(|error| panic!("{file} doesn't load:\n{error}"))
+    }
+}
+
+/// The source tree's `assets/`, with the application's techniques.
+fn application_assets() -> Assets {
+    Assets::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"))
+}
+
+/// The tests' techniques, in `tests/techniques/`.
+fn fixtures() -> Assets {
+    Assets::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/techniques"))
+}
+
 /// How [`render_frames`] paces its frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pacing {
@@ -162,19 +188,18 @@ enum Pacing {
     InFlight,
 }
 
-/// [`render_with`], calling `before_frame` with each frame's number, the
-/// frame graph and the device's resources before the frame, so a test can
-/// replace the technique, and returning the output's texels after every
-/// frame, or after the last one only if they're paced
-/// [`InFlight`](Pacing::InFlight), and how many command buffers each
-/// frame's final batch had.
+/// [`render_with`], with the technique `technique` builds, calling
+/// `before_frame` with each frame's number, the frame graph and the
+/// device's resources before the frame, so a test can replace the
+/// technique, and returning the output's texels after every frame, or
+/// after the last one only if they're paced [`InFlight`](Pacing::InFlight),
+/// and how many command buffers each frame's final batch had.
 ///
 /// A decoy texture view and sampler take the first slots of the heaps,
 /// before the graph's, so a pass that reads slot 0, as one with missing
 /// push data would, doesn't read what it should by chance.
 fn render_frames(
-    graph: GraphDesc,
-    programs: &[(&str, CompiledProgram)],
+    technique: impl FnOnce(&Arc<dyn GpuResources>) -> Technique,
     recorders: &Recorders<()>,
     frames: usize,
     pacing: Pacing,
@@ -259,7 +284,7 @@ fn render_frames(
         frame_graph.set_unit_commands(unit_commands);
     }
     let workers: &dyn WorkerPool = inputs.workers.as_deref().unwrap_or(&Serial);
-    frame_graph.set_technique(technique(&resources, graph, programs));
+    frame_graph.set_technique(technique(&resources));
     let mut failed = None;
     let mut rendered = Rendered {
         frames: Vec::with_capacity(frames),
@@ -855,17 +880,17 @@ fn an_import_given_twice_panics() {
     );
 }
 
-/// The triangle's clear colour, which a texel it doesn't cover shows.
-const CLEAR: [f32; 4] = [0.0, 0.0, 0.2, 1.0];
+/// The colour `assets/techniques/triangle.toml` clears its scene to, 0.02,
+/// 0.05 and 0.1, as the 8-bit output stores it.
+const CLEAR: [u8; 4] = [5, 13, 26, 255];
 
 /// The triangle's corners, as the application uploads them: a clip-space
 /// position, then a colour, each four `f32`s. Red at the top, then green
 /// and blue at the bottom right and bottom left.
 ///
 /// It mirrors `VERTICES` in `src/triangle.rs`, and both lay out the
-/// `Vertex` of `assets/shaders/triangle.slang`, which this crate's
-/// `build.rs` compiles for the test, so a change to the shader's `Vertex`
-/// changes both.
+/// `Vertex` of `assets/shaders/triangle.slang`, which loading the
+/// technique compiles, so a change to the shader's `Vertex` changes both.
 const TRIANGLE: [[f32; 8]; 3] = [
     [0.0, -0.5, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0],
     [0.5, 0.5, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0],
@@ -878,46 +903,42 @@ fn texel(texels: &[u8], x: u32, y: u32) -> [u8; 4] {
     texels[at..at + 4].try_into().expect("a texel is 4 bytes")
 }
 
-/// The triangle's technique, built in Rust as the application's will be
-/// loaded: a raster pass draws the triangle into a transient texture the
-/// output's size, reading its vertices from an imported buffer the uploader
-/// filled, and a fullscreen pass copies the texture to the output. It's
-/// rendered offscreen and read back. Then `set_technique` replaces it with
-/// one that clears the output to green, which the next frame shows, so a
-/// replaced technique's plan is compiled again.
+/// Whether `actual` is `expected`, give or take one in each channel, as
+/// rounding a colour to 8 bits allows.
+fn is_near(actual: [u8; 4], expected: [u8; 4]) -> bool {
+    actual
+        .iter()
+        .zip(expected)
+        .all(|(&actual, expected)| actual.abs_diff(expected) <= 1)
+}
+
+/// The application's technique, `assets/techniques/triangle.toml`, loaded
+/// as the application loads it: a raster pass draws the triangle into a
+/// transient texture the output's size, reading its vertices through the
+/// address its recorder pushes, from a buffer the uploader filled, which
+/// the first frame acquires, and a fullscreen pass copies the texture to
+/// the output. It's rendered offscreen and read back. Then `set_technique`
+/// replaces it with one that clears the output to green, which the next
+/// frame shows, so a replaced technique's plan is compiled again.
 #[test]
 fn graph_renders_offscreen() {
-    let mut triangle = GraphDesc::new("triangle");
-    let vertices = triangle.import_buffer(
-        "vertices",
-        ImportDesc {
-            before: Access::VertexShaderRead.into(),
-            after: Access::VertexShaderRead.into(),
-        },
-    );
-    let scene = triangle.transient_texture(
-        "scene",
-        TransientTexture::new(FORMAT, TextureSize::Output { scale: 1.0 }),
-    );
-    triangle
-        .raster_pass("triangle", "triangle")
-        .colour(scene, Attachment::Clear(CLEAR))
-        .read(vertices, Access::VertexShaderRead);
-    show(&mut triangle, scene);
-
     let mut cleared = GraphDesc::new("cleared");
     let output = cleared.output();
     cleared
         .raster_pass("clear", "nothing")
         .colour(output, Attachment::Clear([0.0, 1.0, 0.0, 1.0]));
 
+    // The vertices are created with the frames' device, after the
+    // recorders, so the recorder reads their address from here.
+    let vertices = Arc::new(AtomicU64::new(0));
     let mut recorders = Recorders::new();
-    recorders.raster("triangle", |context, (), commands| {
+    let address = Arc::clone(&vertices);
+    recorders.raster("triangle", move |context, (), commands| {
         // The corners are clockwise on screen, which the default state
         // culls, and there's no depth attachment.
         commands.bind_program(context.program("triangle"));
         commands.set_render_state(&RenderState::default().cull(CullMode::None).depth(None));
-        commands.push_data(0, &context.buffer_address("vertices").0.to_ne_bytes());
+        commands.push_data(0, &address.load(Ordering::Relaxed).to_ne_bytes());
         commands.draw(3, 1);
         Ok(())
     });
@@ -925,11 +946,7 @@ fn graph_renders_offscreen() {
 
     let mut cleared = Some(cleared);
     let frames = render_frames(
-        triangle,
-        &[
-            ("triangle", test_shaders::triangle()),
-            ("sample texture", test_shaders::sample_texture()),
-        ],
+        loaded(application_assets(), "techniques/triangle.toml"),
         &recorders,
         2,
         Pacing::WaitForEach,
@@ -940,7 +957,7 @@ fn graph_renders_offscreen() {
                 .flatten()
                 .flat_map(|value| value.to_ne_bytes())
                 .collect();
-            let vertices = resources
+            let buffer = resources
                 .create_buffer(&BufferDesc {
                     label: "vertices",
                     size: bytes.len() as u64,
@@ -948,6 +965,7 @@ fn graph_renders_offscreen() {
                     location: MemoryLocation::Device,
                 })
                 .expect("the vertex buffer is created");
+            vertices.store(resources.buffer_address(buffer).0, Ordering::Relaxed);
             let mut uploader = Uploader::new(
                 Arc::clone(&resources),
                 Arc::clone(rhi.queue(QueueKind::Transfer)),
@@ -955,13 +973,12 @@ fn graph_renders_offscreen() {
                 "vertices",
             );
             uploader
-                .upload_buffer(vertices, 0, &bytes, Access::VertexShaderRead)
+                .upload_buffer(buffer, 0, &bytes, Access::VertexShaderRead)
                 .expect("the upload is recorded");
             let upload = uploader.flush().expect("the upload is flushed");
             Inputs {
-                imports: vec![("vertices", Resource::Buffer(vertices))],
                 uploads: vec![upload],
-                buffers: vec![vertices],
+                buffers: vec![buffer],
                 uploader: Some(uploader),
                 ..Inputs::default()
             }
@@ -975,10 +992,13 @@ fn graph_renders_offscreen() {
     )
     .expect("the frames render");
 
-    let clear = [0, 0, 51, 255];
     let first = &frames.frames[0];
     for (x, y) in [(0, 0), (3, 0), (0, 3), (3, 3)] {
-        assert_eq!(texel(first, x, y), clear, "corner ({x}, {y}) is cleared");
+        let actual = texel(first, x, y);
+        assert!(
+            is_near(actual, CLEAR),
+            "corner ({x}, {y}) is {actual:?}, not cleared"
+        );
     }
     // The texels whose centres are at (±0.25, 0.25) in clip space are
     // inside the triangle, so they're its corners' colours blended. At
@@ -987,10 +1007,7 @@ fn graph_renders_offscreen() {
     for (x, y, expected) in [(2, 2, [64, 159, 32, 255]), (1, 2, [64, 32, 159, 255])] {
         let actual = texel(first, x, y);
         assert!(
-            actual
-                .iter()
-                .zip(expected)
-                .all(|(&actual, expected): (&u8, u8)| actual.abs_diff(expected) <= 1),
+            is_near(actual, expected),
             "texel ({x}, {y}) is {actual:?}, not {expected:?}, its corners' colours blended"
         );
     }
@@ -1001,51 +1018,25 @@ fn graph_renders_offscreen() {
 }
 
 /// A compute pass repeated down a mip chain builds the chain in one
-/// description: one pass writes mip 0 of a 4 × 4 texture with its texels'
-/// coordinates, a repeated pass averages each mip from the one above it,
-/// each repetition dispatched for its own mip, and the smallest mip, read
-/// back through a fullscreen pass, is the average of mip 0.
+/// technique, loaded from `tests/techniques/mip_chain.toml`: one pass
+/// writes mip 0 of a 4 × 4 texture with its texels' coordinates, a
+/// repeated pass averages each mip from the one above it, each repetition
+/// dispatched for its own mip, and the smallest mip, read back through a
+/// fullscreen pass, is the average of mip 0.
 #[test]
 fn mip_chain_in_graph() {
-    let mut graph = GraphDesc::new("mip chain");
-    let chain = graph.transient_texture(
-        "chain",
-        TransientTexture {
-            mips: MipCount::Count(3),
-            ..TransientTexture::new(FORMAT, TextureSize::Fixed(EXTENT))
-        },
-    );
-    graph
-        .compute_pass("fill", ComputeRecorder::dispatch("fill texels"))
-        .dispatch(DispatchSize::MipOf {
-            texture: chain,
-            mip: TargetMip::Index(0),
-            group: [3, 3, 1],
-        })
-        .bind(chain.mip(0), Access::ComputeShaderWrite);
-    graph
-        .compute_pass("downsample", ComputeRecorder::dispatch("downsample"))
-        .dispatch(DispatchSize::MipOf {
-            texture: chain,
-            mip: TargetMip::Relative(RelativeMip::Current),
-            group: [8, 8, 1],
-        })
-        .for_each_mip(chain, MipDirection::Down, ..)
-        .bind(chain.previous_mip(), Access::ComputeShaderSampledRead)
-        .bind(chain.current_mip(), Access::ComputeShaderWrite);
-    show(&mut graph, chain.mip(2));
-
-    let texels = render(
-        graph,
-        &[
-            ("fill texels", test_shaders::fill_texels()),
-            ("downsample", test_shaders::downsample()),
-            ("sample texture", test_shaders::sample_texture()),
-        ],
+    let texels = render_frames(
+        loaded(fixtures(), "mip_chain.toml"),
         &Recorders::new(),
         1,
+        Pacing::WaitForEach,
+        |_| Inputs::default(),
+        |_, _, _| {},
     )
-    .expect("the frame renders");
+    .expect("the frame renders")
+    .frames
+    .pop()
+    .expect("a frame is rendered");
     // Mip 0's red runs 0, 85, 170 and 255 across, and its green down, so
     // their average is half, about 128 after rounding at each mip.
     for y in 0..SIZE {
@@ -1135,12 +1126,14 @@ fn persistent_texture_accumulates() {
         ("sample texture", test_shaders::sample_texture()),
     ];
     let frames = render_frames(
-        accumulating(
-            Attachment::Clear([10.0 / 255.0, 0.0, 0.0, 1.0]),
-            "nothing",
-            false,
+        built(
+            accumulating(
+                Attachment::Clear([10.0 / 255.0, 0.0, 0.0, 1.0]),
+                "nothing",
+                false,
+            ),
+            &programs,
         ),
-        &programs,
         &recorders,
         4,
         Pacing::WaitForEach,
@@ -1220,8 +1213,7 @@ fn fill_upload_show() -> (GraphDesc, Recorders<()>) {
 fn transients_survive_frames_in_flight() {
     let (graph, recorders) = fill_upload_show();
     let frames = render_frames(
-        graph,
-        &[("sample texture", test_shaders::sample_texture())],
+        built(graph, &[("sample texture", test_shaders::sample_texture())]),
         &recorders,
         3,
         Pacing::InFlight,
@@ -1244,8 +1236,7 @@ fn pass_timings_are_reported() {
     let mut timings = None;
     let mut timestamps = false;
     render_frames(
-        graph,
-        &[("sample texture", test_shaders::sample_texture())],
+        built(graph, &[("sample texture", test_shaders::sample_texture())]),
         &recorders,
         3,
         Pacing::WaitForEach,
@@ -1373,8 +1364,7 @@ fn coalescing_renders_the_same() {
     for unit_commands in [Some(1), None, Some(usize::MAX)] {
         let mut timings = None;
         let frames = render_frames(
-            graph.clone(),
-            &programs,
+            built(graph.clone(), &programs),
             &recorders,
             3,
             Pacing::WaitForEach,
