@@ -8,14 +8,15 @@
 //! built in Rust could get wrong too, such as a cube map whose layers
 //! aren't a multiple of six.
 //!
-//! So far it resolves the file's declarations, its programs, samplers,
-//! textures and buffers, and each pass's kind, what records it, its queue
-//! and side effects, in [`passes`], with its attachments, reads and writes,
-//! in [`uses`], and its bindings, in [`bindings`]. Each pass's repeats and
-//! dispatches follow, in `graph-techniques`.
+//! It resolves the file's declarations, its programs, samplers, textures
+//! and buffers, here, and its passes in [`passes`]: each pass's kind, what
+//! records it, its queue and side effects, with its attachments, reads and
+//! writes in [`uses`], its bindings in [`bindings`], and its repeat and
+//! dispatch in [`repeats`].
 
 mod bindings;
 mod passes;
+mod repeats;
 mod uses;
 
 use std::collections::HashMap;

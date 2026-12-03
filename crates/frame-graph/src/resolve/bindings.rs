@@ -234,7 +234,7 @@ mod tests {
     use clockwork_rhi::{Access, AddressMode, Extent3d, Filter, Format, Subresource};
 
     use crate::desc::{GraphDesc, MipCount, SamplerSettings, TextureSize, TransientTexture};
-    use crate::pass::{Attachment, ComputeRecorder, Constant};
+    use crate::pass::{Attachment, ComputeRecorder, Constant, MipDirection};
     use crate::resolve::tests::{errors, resolve_text};
 
     /// Every form of binding resolves to what the API would build, in the
@@ -349,7 +349,8 @@ colour = [{ texture = "bloom", mip = "current", load = "discard" }]
             );
         desc.fullscreen_pass("blur", "blit")
             .colour(bloom.current_mip().attachment(0), Attachment::Discard)
-            .bind(bloom.previous_mip(), Access::FragmentShaderSampledRead);
+            .bind(bloom.previous_mip(), Access::FragmentShaderSampledRead)
+            .for_each_mip(bloom, MipDirection::Down, ..);
         assert_eq!(resolved.desc, desc);
     }
 

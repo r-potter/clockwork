@@ -51,11 +51,21 @@ impl<'a> From<&'a UseEntry> for UsedResource<'a> {
 }
 
 /// A mip, as a pass names it.
-enum Mip {
+pub(super) enum Mip {
     /// This mip.
     Index(u32),
     /// A mip relative to each repetition of a repeated pass.
     Relative(RelativeMip),
+}
+
+impl From<Mip> for TargetMip {
+    /// The mip, as an attachment or dispatch names it.
+    fn from(mip: Mip) -> Self {
+        match mip {
+            Mip::Index(mip) => Self::Index(mip),
+            Mip::Relative(mip) => Self::Relative(mip),
+        }
+    }
 }
 
 impl Resolver {
@@ -100,13 +110,9 @@ impl Resolver {
             None => Some(Mip::Index(0)),
         };
         let layer = entry.layer.as_ref().map_or(0, |layer| *layer.as_ref());
-        let mip = match mip? {
-            Mip::Index(mip) => TargetMip::Index(mip),
-            Mip::Relative(mip) => TargetMip::Relative(mip),
-        };
         Some(AttachmentTarget {
             texture: texture?,
-            mip,
+            mip: mip?.into(),
             layer,
         })
     }
@@ -262,7 +268,12 @@ impl Resolver {
 
     /// A mip: a number, or `"current"` or `"previous"` in a pass repeated
     /// for each mip, if `repeated`.
-    fn mip(&mut self, pass: &str, repeated: bool, mip: &Spanned<FileValue>) -> Option<Mip> {
+    pub(super) fn mip(
+        &mut self,
+        pass: &str,
+        repeated: bool,
+        mip: &Spanned<FileValue>,
+    ) -> Option<Mip> {
         let resolved = match mip.as_ref() {
             FileValue::String(current) if current == "current" => {
                 Some(Mip::Relative(RelativeMip::Current))
@@ -325,7 +336,7 @@ impl Resolver {
     }
 
     /// The ID of the texture `name`, which the pass `pass` uses.
-    fn texture_id(&mut self, pass: &str, name: &Spanned<String>) -> Option<TextureId> {
+    pub(super) fn texture_id(&mut self, pass: &str, name: &Spanned<String>) -> Option<TextureId> {
         self.id(|resolver| &resolver.texture_ids, "texture", pass, name)
     }
 
@@ -364,7 +375,7 @@ mod tests {
     use clockwork_rhi::{Access, Extent3d, Format, Subresource};
 
     use crate::desc::{GraphDesc, MipCount, TextureSize, TransientTexture};
-    use crate::pass::{Attachment, ComputeRecorder};
+    use crate::pass::{Attachment, ComputeRecorder, MipDirection};
     use crate::resolve::tests::{errors, resolve_text};
 
     /// Every form of attachment resolves to what the API would build:
@@ -442,7 +453,8 @@ colour = [{ texture = "output", load = "discard" }]
             .colour(bloom.attachment(1, 0), Attachment::Keep)
             .depth(depth, Attachment::Clear(0.0));
         desc.fullscreen_pass("downsample", "blit")
-            .colour(bloom.current_mip().attachment(0), Attachment::Discard);
+            .colour(bloom.current_mip().attachment(0), Attachment::Discard)
+            .for_each_mip(bloom, MipDirection::Down, ..);
         let output = desc.output();
         desc.fullscreen_pass("present", "blit")
             .colour(output, Attachment::Discard);
@@ -576,7 +588,8 @@ writes = [{ texture = "output", access = "copy-write" }]
             );
         desc.compute_pass("downsample", ComputeRecorder::recorder("downsample"))
             .read(bloom.previous_mip(), Access::ComputeShaderRead)
-            .write(bloom.current_mip(), Access::ComputeShaderWrite);
+            .write(bloom.current_mip(), Access::ComputeShaderWrite)
+            .for_each_mip(bloom, MipDirection::Down, ..);
         let output = desc.output();
         desc.transfer_pass("copy", "copy")
             .read(scene.mip(0), Access::CopyRead)

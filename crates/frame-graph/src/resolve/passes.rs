@@ -7,9 +7,9 @@
 //! program the file doesn't declare, or one of the wrong kind, since a
 //! technique can't be built with it.
 //!
-//! Its attachments, reads and writes are resolved in [`super::uses`], and
-//! its bindings in [`super::bindings`], and given to its builder with the
-//! rest. Repeats and dispatches follow, in `graph-techniques`.
+//! Its attachments, reads and writes are resolved in [`super::uses`], its
+//! bindings in [`super::bindings`], and its repeat and dispatch in
+//! [`super::repeats`], and given to its builder with the rest.
 
 use clockwork_rhi::QueueKind;
 use toml::Spanned;
@@ -163,6 +163,18 @@ impl Resolver {
         } else {
             Vec::new()
         };
+        let repeat = match &entry.for_each_mip {
+            Some(repeat) if kind.allows("for-each-mip", dispatched) => {
+                self.repeat(pass_name, repeat)
+            }
+            _ => None,
+        };
+        let dispatch = match &entry.dispatch {
+            Some(dispatch) if kind.allows("dispatch", dispatched) => {
+                self.dispatch(pass_name, repeated, dispatch)
+            }
+            _ => None,
+        };
 
         let Some(records) = records else {
             return;
@@ -215,6 +227,9 @@ impl Resolver {
                         Binding::Constant(constant) => builder.bind_constant(constant),
                     };
                 }
+                if let Some(repeat) = repeat {
+                    builder.for_each_mip(repeat.texture, repeat.direction, repeat.mips);
+                }
                 if side_effects {
                     builder.side_effects();
                 }
@@ -237,6 +252,12 @@ impl Resolver {
                         Binding::Sampler(sampler) => builder.bind_sampler(sampler),
                         Binding::Constant(constant) => builder.bind_constant(constant),
                     };
+                }
+                if let Some(repeat) = repeat {
+                    builder.for_each_mip(repeat.texture, repeat.direction, repeat.mips);
+                }
+                if let Some(size) = dispatch {
+                    builder.dispatch(size);
                 }
                 if let Some(queue) = queue {
                     builder.queue(queue);
