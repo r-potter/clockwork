@@ -638,6 +638,23 @@ pub enum ExecuteError {
     Rhi(RhiError),
 }
 
+/// A directory of assets: technique files, and the Slang shaders their
+/// programs compile from, in `shaders/`.
+pub struct Assets { /* its directory */ }
+
+/// Why a technique couldn't be loaded.
+#[derive(Debug)]
+pub enum TechniqueError {
+    /// Its file can't be read or has mistakes, or its programs don't compile
+    /// or don't match their passes' push data: each error, at its file,
+    /// line and column.
+    Invalid(Vec<String>),
+    /// `slangc` can't be found: where it was looked for.
+    Compiler(String),
+    /// The RHI failed to create a program or a sampler.
+    Rhi(RhiError),
+}
+
 /// The last graphics batch of a frame: its command buffers, and the
 /// timepoints it waits for.
 pub struct FinalBatch {
@@ -927,3 +944,4 @@ Filled in at close-out.
 | 2026-12-01 | Revised during `graph-techniques`: the file format covers what the examples didn't show, following the API: samplers' separate filters and address modes per axis, textures' dimensions, layers, persistence, fixed sizes and imports, buffers, side effects, depth attachments, reads and writes outside bindings, attachments' mips and layers, fixed dispatches, and a dispatch's mip outside a repeated pass, which is 0. Declarations keep their written order. The output is the reserved texture `output`. Every table rejects keys it doesn't have, so a misspelled key is an error rather than ignored. A value with several forms, such as a size, is parsed as a TOML value and read when resolving, so its error can say what forms it takes ("Techniques") |
 | 2026-12-03 | Revised during `graph-techniques`: the reflection check's T0 tests have no JSON fixture file. `slangc` is already a prerequisite of T0 tests, which compile programs, so one test reads the push data of a shader it compiles with the installed SDK, which a fixture would only lag behind, and the check is tested against fields written in the test ("Testing", "Risks") |
 | 2026-12-03 | Revised during `graph-techniques`: compiling checks a program's entry points against its reflection, so one the technique names that the shader lacks, or has in another stage, fails the load naming it, rather than reaching Vulkan when the program is created. Push data is read whether a shader declares it with `[[vk::push_constant]]` or as an entry point's `uniform` parameters, and a program that declares it both ways, or with stages that lay it out differently, fails the load, since its stages share it ("Techniques", "Error handling") |
+| 2026-12-03 | Revised during `graph-techniques`: `Assets` is a directory of technique files with their shaders in `shaders/`, read through `Assets::read_text`, the one function the asset system will replace. `TechniqueError` is `Invalid`, every error in the technique at its file, line and column, `Compiler`, if `slangc` can't be found, which isn't the technique's mistake, or `Rhi` ("API") |
