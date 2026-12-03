@@ -1,0 +1,13 @@
+# A fullscreen pass that fills the output with a colour.
+
+[programs.tint]
+source = "tint.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tint"
+colour = [{ texture = "output", load = "discard" }]
+bindings = [{ constant = "float4", value = [1, 0.5, 0.25, 1] }]

@@ -5,22 +5,30 @@
 //! compiled for. Its other methods panic.
 //!
 //! It fakes what the executor creates and destroys so far: textures,
-//! buffers and samplers, which it issues as unissued handles and remembers
-//! the labels of, and programs, which tests create themselves and the fake
-//! only sees destroyed. It panics on destroying an object twice, or one it
-//! doesn't know. The other methods panic.
+//! buffers, samplers and programs, which it issues as unissued handles and
+//! remembers the labels of. Tests can also make programs themselves, with
+//! `unissued_program`, for the fake to see destroyed. It panics on
+//! destroying an object twice, or a texture, buffer or sampler it doesn't
+//! know. Programs are only checked for being destroyed twice, since tests
+//! make their own. The other methods panic.
 
+use std::ffi::CString;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use clockwork_rhi::test_support::{unissued_buffer, unissued_sampler, unissued_texture};
+use clockwork_rhi::test_support::{
+    unissued_buffer, unissued_program, unissued_sampler, unissued_texture,
+};
 use clockwork_rhi::{
     Buffer, BufferDesc, Capabilities, CommandBuffer, CommandList, DescriptorIndex, GpuAddress,
     GpuResources, GpuTimepoint, HeapKind, Limits, Program, ProgramDesc, Queue, QueueId, QueueKind,
-    RhiError, RhiResult, Sampler, SamplerDesc, SubmissionTimings, SubmitDesc, Texture, TextureDesc,
-    TextureInfo, TextureView, TransferGranularity, TransientFrame,
+    RhiError, RhiResult, Sampler, SamplerDesc, ShaderStage, SubmissionTimings, SubmitDesc, Texture,
+    TextureDesc, TextureInfo, TextureView, TransferGranularity, TransientFrame,
 };
 
 use crate::SamplerSettings;
+
+/// A program the fake created, with its label and entry points.
+pub(crate) type CreatedProgram = (Program, String, Vec<(ShaderStage, CString)>);
 
 /// What the fake holds.
 #[derive(Debug, Default)]
@@ -43,6 +51,9 @@ struct State {
     samplers: Vec<(Sampler, String, SamplerSettings)>,
     /// The samplers destroyed, in the order they were destroyed.
     destroyed_samplers: Vec<Sampler>,
+    /// Each program it created, in the order it created them, with its
+    /// label and entry points.
+    programs: Vec<CreatedProgram>,
     /// The programs destroyed, in the order they were destroyed.
     destroyed_programs: Vec<Program>,
     /// How many more samplers it creates before failing, or `None` for no
@@ -116,6 +127,11 @@ impl FakeResources {
     /// The samplers destroyed, in order.
     pub(crate) fn destroyed_samplers(&self) -> Vec<Sampler> {
         self.state().destroyed_samplers.clone()
+    }
+
+    /// Each program created, in order, with its label and entry points.
+    pub(crate) fn programs(&self) -> Vec<CreatedProgram> {
+        self.state().programs.clone()
     }
 
     /// The programs destroyed, in order.
@@ -271,8 +287,18 @@ impl GpuResources for FakeResources {
         unimplemented!("the fake doesn't index samplers")
     }
 
-    fn create_program(&self, _: &ProgramDesc<'_>) -> RhiResult<Program> {
-        unimplemented!("tests make their programs with `unissued_program`")
+    fn create_program(&self, desc: &ProgramDesc<'_>) -> RhiResult<Program> {
+        let mut state = self.state();
+        let program = unissued_program(next_index(&state.programs));
+        let stages = desc
+            .stages
+            .iter()
+            .map(|&(stage, entry_point)| (stage, entry_point.to_owned()))
+            .collect();
+        state
+            .programs
+            .push((program, desc.label.to_owned(), stages));
+        Ok(program)
     }
 
     fn destroy_program(&self, program: Program) {

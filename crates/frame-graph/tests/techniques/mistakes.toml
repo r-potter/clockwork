@@ -1,0 +1,14 @@
+[programs.tint]
+source = "tint.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[samplers.linear]
+filter = "lineer"
+address = "clamp-to-edge"
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tnit"
+colour = [{ texture = "output", load = "discard" }]
