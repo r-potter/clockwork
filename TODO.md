@@ -564,13 +564,22 @@ Outstanding tasks and future work.
       `actions/cache@v4` targets Node.js 20, which is deprecated, and runs
       it on Node.js 24 instead. Move to a version that targets Node.js 24
       when there is one.
-- [ ] **Reconsider where test fakes live.** Fakes such as
+- [ ] **Reconsider where test-only modules live.** Modules compiled only
+      for tests sit among the modules they test, so a crate's source mixes
+      its API with test code: fakes such as
       `crates/frame-graph/src/fake_resources.rs`, a `GpuResources` for the
-      executor's T0 tests, and `crates/rhi/src/upload/fake.rs` sit among the
-      modules they test, compiled only for tests, so a crate's source mixes
-      its API with test doubles. Consider a layout that keeps them apart,
-      such as a `test_support` module per crate, or a shared test-support
-      crate, and record it in `docs/testing.md`.
+      executor's T0 tests, and `crates/rhi/src/upload/fake.rs`, and whole
+      files of tests and their helpers, such as the `gpu_tests.rs` modules,
+      `random_graphs.rs` and `test_shaders.rs`. Benchmarks have `benches/`,
+      but these are unit tests, which reach private items, so Cargo's
+      `tests/`, built as separate crates on the public API, isn't an
+      option. Consider a `#[cfg(test)]` subdirectory beside the module the
+      tests reach, as rust-analyzer's `src/tests/` and tokio's
+      `src/runtime/tests/` do, a `test_support` module per crate, or a
+      shared test-support crate, and record the choice in
+      `docs/testing.md`. Leave `crates/rhi/src/vulkan/test_support.rs`,
+      which other crates' tests use through the `test-support` feature,
+      out of it, or decide it separately.
 
 ## Code
 
