@@ -9,7 +9,8 @@
 //! [`SHADER_INCLUDE_DIR`]. Each program compiles in a job of its own on the
 //! [`WorkerPool`], since each run of `slangc` loads Slang's core module,
 //! which takes most of its time. `slangc` writes each program's reflection
-//! too, from which its push data's fields are read, in [`reflection`].
+//! too, from which its entry points and its push data's fields are read,
+//! in [`reflection`].
 
 mod reflection;
 #[path = "../../rhi/build/slangc.rs"]
@@ -121,8 +122,9 @@ impl Slangc {
     ///
     /// Returns an error with `slangc`'s output if the program fails to
     /// compile, or saying why if `slangc` can't be run, writes something
-    /// that isn't SPIR-V or reflection that can't be read, or an entry
-    /// point's name can't be passed on.
+    /// that isn't SPIR-V or reflection that can't be read, an entry
+    /// point's name can't be passed on or isn't one of the shader's, of
+    /// its stage, or its stages declare push data more than once.
     pub(crate) fn compile(
         &self,
         shaders: &Path,
@@ -140,8 +142,8 @@ impl Slangc {
             EntryPoints::Compute { compute } => vec![(ShaderStage::Compute, compute)],
         };
         let stages = entry_points
-            .into_iter()
-            .map(|(stage, name)| {
+            .iter()
+            .map(|&(stage, name)| {
                 let entry_point = CString::new(name.as_str())
                     .map_err(|_| error(format!("entry point {name:?} has a nul character")))?;
                 Ok((stage, entry_point))
@@ -155,7 +157,44 @@ impl Slangc {
             &[shaders, Path::new(SHADER_INCLUDE_DIR)],
         )
         .map_err(error)?;
-        let push_data = reflection::push_data(&reflection).map_err(error)?;
+        let reflection = reflection::read(&reflection).map_err(error)?;
+        // `slangc` compiles every entry point the source has, so one the
+        // technique names that it doesn't have is found here, rather than
+        // when the program is created.
+        let found = |stage, name: &str| {
+            reflection.entry_points.iter().find(|entry_point| {
+                entry_point.name == name && entry_point.stage == stage_name(stage)
+            })
+        };
+        let missing: Vec<_> = entry_points
+            .iter()
+            .filter(|&&(stage, name)| found(stage, name).is_none())
+            .map(|&(stage, name)| format!("no {} entry point {name:?}", stage_name(stage)))
+            .collect();
+        if !missing.is_empty() {
+            let found: Vec<_> = reflection
+                .entry_points
+                .iter()
+                .map(|entry_point| format!("{:?} ({})", entry_point.name, entry_point.stage))
+                .collect();
+            let found = if found.is_empty() {
+                "none".to_owned()
+            } else {
+                found.join(", ")
+            };
+            return Err(error(format!(
+                "{} has {}: its entry points are {found}",
+                source.display(),
+                missing.join(" and ")
+            )));
+        }
+        let used: Vec<_> = entry_points
+            .iter()
+            .filter_map(|&(stage, name)| found(stage, name))
+            .collect();
+        let push_data = reflection
+            .push_data(&used)
+            .map_err(|message| error(format!("{} {message}", source.display())))?;
         let spirv = spirv_words(&output).ok_or_else(|| {
             error(format!(
                 "slangc wrote {} bytes, which isn't SPIR-V",
@@ -168,6 +207,15 @@ impl Slangc {
             stages,
             push_data,
         })
+    }
+}
+
+/// `stage` as Slang's reflection names it.
+fn stage_name(stage: ShaderStage) -> &'static str {
+    match stage {
+        ShaderStage::Vertex => "vertex",
+        ShaderStage::Fragment => "fragment",
+        ShaderStage::Compute => "compute",
     }
 }
 
@@ -303,6 +351,30 @@ mod tests {
         );
     }
 
+    /// An entry point the shader doesn't have, or has in another stage, is
+    /// an error naming each, and the ones it has.
+    #[test]
+    fn missing_entry_points_are_reported() {
+        let slangc = Slangc::find().expect("slangc is a prerequisite");
+        let mut program = raster("triangle", "triangle.slang");
+        program.entry_points = EntryPoints::Raster {
+            vertex: "fragmentMain".to_owned(),
+            fragment: "fragmentMian".to_owned(),
+        };
+        let error = slangc
+            .compile(&assets(), &program)
+            .expect_err("the entry points are wrong");
+        assert_eq!(error.program, "triangle");
+        assert!(
+            error.message.ends_with(
+                "triangle.slang has no vertex entry point \"fragmentMain\" and no fragment entry \
+                 point \"fragmentMian\": its entry points are \"vertexMain\" (vertex), \
+                 \"fragmentMain\" (fragment)"
+            ),
+            "{error}"
+        );
+    }
+
     /// Output is SPIR-V only if it's whole words starting with the magic
     /// number, so text `slangc` writes isn't taken for it.
     #[test]
@@ -318,8 +390,9 @@ mod tests {
         assert_eq!(spirv_words(&[]), None);
     }
 
-    /// A program's push data is read from its reflection: the name, offset
-    /// and size of each field, in order, past padding.
+    /// A program's push data is read from its reflection, declared either
+    /// way: the name, offset and size of each field, in order, past
+    /// padding.
     #[test]
     fn push_data_is_read_from_reflection() {
         let shaders =
@@ -337,15 +410,27 @@ mod tests {
              * light * push.strength + push.tint; }\n",
         )
         .unwrap();
-        let program = ProgramSource {
+        fs::write(
+            shaders.join("entry_point.slang"),
+            "import heap;\n\
+             struct PushData { ResourceIndex<Texture2D<float4>> source; float4* lights; \
+             SamplerIndex sampler; float strength; float4 tint; };\n\
+             [shader(\"compute\")] [numthreads(1, 1, 1)] void main(uniform PushData push) {\n\
+             float4 light = *push.lights;\n\
+             *push.lights = push.source.get().SampleLevel(push.sampler.get(), float2(0), 0) \
+             * light * push.strength + push.tint; }\n",
+        )
+        .unwrap();
+        let program = |source: &str| ProgramSource {
             name: "push data".to_owned(),
-            source: "push_data.slang".to_owned(),
+            source: source.to_owned(),
             entry_points: EntryPoints::Compute {
                 compute: "main".to_owned(),
             },
         };
         let slangc = Slangc::find().expect("slangc is a prerequisite");
-        let compiled = slangc.compile(&shaders, &program);
+        let global = slangc.compile(&shaders, &program("push_data.slang"));
+        let entry_point = slangc.compile(&shaders, &program("entry_point.slang"));
         fs::remove_dir_all(&shaders).unwrap();
 
         let field = |name: &str, offset, size| PushField {
@@ -353,15 +438,17 @@ mod tests {
             offset,
             size,
         };
+        let expected = [
+            field("source", 0, 4),
+            field("lights", 8, 8),
+            field("sampler", 16, 4),
+            field("strength", 20, 4),
+            field("tint", 32, 16),
+        ];
+        assert_eq!(global.expect("the program compiles").push_data, expected);
         assert_eq!(
-            compiled.expect("the program compiles").push_data,
-            [
-                field("source", 0, 4),
-                field("lights", 8, 8),
-                field("sampler", 16, 4),
-                field("strength", 20, 4),
-                field("tint", 32, 16),
-            ]
+            entry_point.expect("the program compiles").push_data,
+            expected
         );
     }
 
