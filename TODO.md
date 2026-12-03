@@ -571,3 +571,32 @@ Outstanding tasks and future work.
       its API with test doubles. Consider a layout that keeps them apart,
       such as a `test_support` module per crate, or a shared test-support
       crate, and record it in `docs/testing.md`.
+
+## Code
+
+- [ ] **Name types with nouns, and queries as questions.** Record two
+      rules in CLAUDE.md's "Code" conventions, then rename what breaks
+      them, as one PR off `main` once the `graph-techniques` stack has
+      merged, so it doesn't conflict.
+      - Name a type with a noun, `CreatedResources` rather than `Created`,
+        unless it's private to one module or function. Several
+        `pub(crate)` types are named with a bare adjective, which says
+        something was done but not what the type holds:
+        `resolve::Resolved`, `resources::Created`, `commands::Bound`,
+        `plans::Prepared`, `schedule::Scheduled`, `validate::Validated`,
+        `upload::recording::Recorded`, `vulkan::destruction::Retired`, and
+        the `Found` in `slangc.rs`, the RHI's build script. Others beside
+        them already have the full form, such as `CreatedTexture` and
+        `CreatedBuffer` next to `Created`. Avoid the names `Schedule` and
+        `Validation`, which other types already have.
+      - A function that returns a `bool` reads as a question: `is_`,
+        `has_`, or a verb such as `contains` or `allows`, never a bare
+        adjective or noun, which could as well return a value. Rename
+        `random_graphs::readable`, `check::ordered` and
+        `check::conflict`, `overlap` in `schedule.rs` and
+        `validate/uses.rs`, and `barriers::within`: say, `is_readable`,
+        `is_ordered`, `conflicts`, `overlaps` and `is_within`. The
+        methods in `validate/uses.rs` that record mistakes and return
+        whether there were none, `dispatch`, `accesses`, `role` and
+        `layout`, read as getters: name them `check_dispatch` and so on,
+        as `validate/resources.rs` names `check_dimension`.
