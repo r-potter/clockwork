@@ -7,8 +7,9 @@
 //! constant 4 bytes (`float`, `int` or `uint`), or 16 aligned to 16 for a
 //! `float4`, as Slang lays out a struct of them. Validation checks that a
 //! pass's fit the RHI's [`MAX_PUSH_DATA_SIZE`](clockwork_rhi::MAX_PUSH_DATA_SIZE)
-//! bytes by the same layout, and each frame the executor fills them from
-//! the handles it bound, so the layout is in one place.
+//! bytes by the same layout, each frame the executor fills them from the
+//! handles it bound, and loading a technique checks each pass's against
+//! its program's reflection, so the layout is in one place.
 
 use clockwork_rhi::{DescriptorIndex, GpuAddress};
 
@@ -44,6 +45,101 @@ pub(crate) fn size(pass: &PassDesc) -> u32 {
     laid_out(pass)
         .last()
         .map_or(0, |(_, offset, size)| offset.saturating_add(size))
+}
+
+/// A field of a program's push data, as its reflection gives it.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "loading techniques, later in `graph-techniques`, checks their passes"
+    )
+)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PushField {
+    /// The field's name.
+    pub(crate) name: String,
+    /// Where it starts, in bytes.
+    pub(crate) offset: u32,
+    /// How many bytes it takes.
+    pub(crate) size: u32,
+}
+
+/// Checks that `pass`'s bindings lay out the push data of its program,
+/// `program`, whose fields are `fields`: each binding is a field of the
+/// same offset and size, in order, and there are no more fields.
+///
+/// # Errors
+///
+/// Returns a message naming the first binding or field that differs.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "loading techniques, later in `graph-techniques`, checks their passes"
+    )
+)]
+pub(crate) fn check(pass: &PassDesc, program: &str, fields: &[PushField]) -> Result<(), String> {
+    let mut bindings = laid_out(pass).enumerate();
+    let mut fields = fields.iter();
+    loop {
+        match (bindings.next(), fields.next()) {
+            (None, None) => return Ok(()),
+            (Some((index, (binding, offset, size))), field) => {
+                let binding = format!(
+                    "pass {:?}'s binding {}, {}, is {size} bytes at offset {offset} of its push \
+                     data",
+                    pass.name,
+                    index + 1,
+                    what(pass, binding)
+                );
+                match field {
+                    Some(field) if (field.offset, field.size) == (offset, size) => {}
+                    Some(field) => {
+                        return Err(format!(
+                            "{binding}, but field {:?} of program {program:?}'s is {} bytes at \
+                             offset {}",
+                            field.name, field.size, field.offset
+                        ));
+                    }
+                    None => {
+                        return Err(format!(
+                            "{binding}, but program {program:?}'s has no field there"
+                        ));
+                    }
+                }
+            }
+            (None, Some(field)) => {
+                return Err(format!(
+                    "program {program:?}'s push data has field {:?}, {} bytes at offset {}, \
+                     which none of pass {:?}'s bindings fills",
+                    field.name, field.size, field.offset, pass.name
+                ));
+            }
+        }
+    }
+}
+
+/// What `binding`, one of `pass`'s, puts in the push data, for messages.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "loading techniques, later in `graph-techniques`, checks their passes"
+    )
+)]
+fn what(pass: &PassDesc, binding: Binding) -> &'static str {
+    match binding {
+        Binding::Use(index) => match pass.uses[index].resource {
+            ResourceUse::Buffer(_) => "a buffer's address",
+            ResourceUse::Texture(_) | ResourceUse::Repeated(_) => "a texture's heap index",
+        },
+        Binding::Sampler(_) => "a sampler's heap index",
+        Binding::Constant(Constant::Float(_)) => "a `float`",
+        Binding::Constant(Constant::Int(_)) => "an `int`",
+        Binding::Constant(Constant::Uint(_)) => "a `uint`",
+        Binding::Constant(Constant::Float4(_)) => "a `float4`",
+    }
 }
 
 /// What a bound use of a resource puts in the push data.
@@ -187,6 +283,82 @@ mod tests {
         let mut data = vec![1, 2, 3, 4];
         fill(pass, bound, |_| DescriptorIndex(0), &mut data);
         assert_eq!(data, Vec::<u8>::new());
+    }
+
+    /// The fields of the composite pass's push data, as its program's
+    /// reflection would give them, named for its bindings.
+    fn fields() -> Vec<PushField> {
+        [
+            ("scene", 0, 4),
+            ("lights", 8, 8),
+            ("linear", 16, 4),
+            ("strength", 20, 4),
+            ("tint", 32, 16),
+        ]
+        .into_iter()
+        .map(|(name, offset, size)| PushField {
+            name: name.to_owned(),
+            offset,
+            size,
+        })
+        .collect()
+    }
+
+    /// A program whose push data has a field of the same offset and size
+    /// for each binding, in order, matches, as does one with none for a
+    /// pass with no bindings.
+    #[test]
+    fn matching_push_data_passes() {
+        let graph = graph();
+        assert_eq!(check(&graph.passes[0], "composite", &fields()), Ok(()));
+        assert_eq!(check(&graph.passes[1], "measure", &[]), Ok(()));
+    }
+
+    /// The first binding whose field differs, has none, or a field no
+    /// binding fills, is reported, naming both.
+    #[test]
+    fn mismatched_push_data_names_the_first_difference() {
+        let graph = graph();
+        let pass = &graph.passes[0];
+
+        // The shader's buffer field is a 4-byte index.
+        let mut fields = fields();
+        fields[1].size = 4;
+        assert_eq!(
+            check(pass, "composite", &fields),
+            Err(
+                "pass \"composite\"'s binding 2, a buffer's address, is 8 bytes at offset 8 of \
+                 its push data, but field \"lights\" of program \"composite\"'s is 4 bytes at \
+                 offset 8"
+                    .to_owned()
+            )
+        );
+
+        let mut fields = self::fields();
+        fields.pop();
+        assert_eq!(
+            check(pass, "composite", &fields),
+            Err(
+                "pass \"composite\"'s binding 5, a `float4`, is 16 bytes at offset 32 of its \
+                 push data, but program \"composite\"'s has no field there"
+                    .to_owned()
+            )
+        );
+
+        let mut fields = self::fields();
+        fields.push(PushField {
+            name: "exposure".to_owned(),
+            offset: 48,
+            size: 4,
+        });
+        assert_eq!(
+            check(pass, "composite", &fields),
+            Err(
+                "program \"composite\"'s push data has field \"exposure\", 4 bytes at offset \
+                 48, which none of pass \"composite\"'s bindings fills"
+                    .to_owned()
+            )
+        );
     }
 
     /// A texture given an address, rather than a heap index, is a bug in
