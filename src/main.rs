@@ -2,19 +2,23 @@
 //! crates (ADR 0006).
 
 mod triangle;
+mod workers;
 
 use std::collections::VecDeque;
 use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use clockwork_diagnostics::{DiagnosticCounter, Session, SessionLayer, is_session_span};
+use clockwork_frame_graph::{
+    Assets, ExecuteError, Frame, FrameGraph, OutputDesc, Recorders, Technique, WorkerPool,
+};
 use clockwork_rhi::{
-    Access, BackendOptions, CommandList, GpuTimepoint, GraphicsApi, PresentDesc, QueueKind,
-    RenderHardwareInterface, RhiError, RhiResult, Validation, ValidationFeatures, WindowSize,
-    WindowTarget,
+    BackendOptions, GpuTimepoint, GraphicsApi, PresentDesc, QueueKind, RenderHardwareInterface,
+    RhiError, Upload, Validation, ValidationFeatures, WindowSize, WindowTarget,
 };
 use tracing::level_filters::LevelFilter;
 use tracing::{info, trace};
@@ -28,7 +32,8 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-use crate::triangle::Triangle;
+use crate::triangle::{TECHNIQUE, Triangle};
+use crate::workers::Rayon;
 
 /// Title of the application window.
 const WINDOW_TITLE: &str = "Clockwork";
@@ -64,6 +69,10 @@ struct Options {
     /// if any warning or error was logged.
     #[arg(long)]
     fail_on_warnings: bool,
+    /// The directory of assets: techniques, in techniques/, and their
+    /// shaders, in shaders/. [default: the source tree's assets/]
+    #[arg(long, value_name = "DIR")]
+    assets: Option<PathBuf>,
 }
 
 impl Options {
@@ -77,6 +86,14 @@ impl Options {
             self.fail_on_warnings,
             cfg!(debug_assertions),
         )
+    }
+
+    /// The directory of assets: `--assets`, or the source tree's, since
+    /// nothing is packaged yet (design 0003, "Techniques").
+    fn assets(&self) -> PathBuf {
+        self.assets
+            .clone()
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"))
     }
 }
 
@@ -181,7 +198,12 @@ fn run(options: &Options, session: &Session) -> Result<()> {
         device_filter: options.device.clone(),
         validation: options.validation(),
     };
-    let mut app = App::new(backend_options, options.exit_after_frames);
+    let mut app = App::new(
+        backend_options,
+        options.exit_after_frames,
+        Assets::new(options.assets()),
+        Rayon::new()?,
+    );
     event_loop
         .run_app(&mut app)
         .context("failed to run event loop")?;
@@ -231,11 +253,22 @@ struct App {
     /// Exit after this many frames, or `None` to run until the window is
     /// closed.
     exit_after_frames: Option<u64>,
+    /// Where the techniques and their shaders are.
+    assets: Assets,
+    /// What the frame graph loads techniques, records passes and
+    /// translates their lists on.
+    workers: Rayon,
+    /// The recorders of the passes the graph doesn't record itself.
+    recorders: Recorders<Triangle>,
     /// Created when the application is first resumed.
     window: Option<Arc<Window>>,
-    /// What's drawn each frame. Created with `rhi`, and declared before it
-    /// so that it's dropped first, even if `exiting` doesn't run, and none
-    /// of its resources is reported as leaked.
+    /// Renders each frame with the triangle's technique. Created with
+    /// `rhi`, and declared before it so that it's dropped first, even if
+    /// `exiting` doesn't run, and none of its resources is reported as
+    /// leaked.
+    frame_graph: Option<FrameGraph>,
+    /// What's drawn each frame, which the triangle's recorder reads.
+    /// Created with `rhi`, and declared before it, as `frame_graph` is.
     triangle: Option<Triangle>,
     /// Renders to `window`. Created along with it.
     rhi: Option<Box<dyn RenderHardwareInterface>>,
@@ -253,13 +286,22 @@ struct App {
 
 impl App {
     /// An application that will create its backend with `options`, once the
-    /// event loop first resumes it, and exit after `exit_after_frames`
-    /// frames, if that's set.
-    fn new(options: BackendOptions, exit_after_frames: Option<u64>) -> Self {
+    /// event loop first resumes it, load its technique from `assets` on
+    /// `workers`, and exit after `exit_after_frames` frames, if that's set.
+    fn new(
+        options: BackendOptions,
+        exit_after_frames: Option<u64>,
+        assets: Assets,
+        workers: Rayon,
+    ) -> Self {
         Self {
             options,
             exit_after_frames,
+            assets,
+            workers,
+            recorders: triangle::recorders(),
             window: None,
+            frame_graph: None,
             triangle: None,
             rhi: None,
             in_flight: VecDeque::new(),
@@ -269,7 +311,8 @@ impl App {
         }
     }
 
-    /// Creates the window and the renderer backend that renders to it.
+    /// Creates the window, the renderer backend that renders to it, and
+    /// the frame graph, running the triangle's technique.
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let attributes = Window::default_attributes().with_title(WINDOW_TITLE);
         let window = Arc::new(
@@ -286,9 +329,20 @@ impl App {
         )?;
         info!("using {:?} backend", rhi.api());
         let triangle = Triangle::new(&*rhi)?;
+        let technique = Technique::load(
+            Path::new(TECHNIQUE),
+            &self.assets,
+            rhi.resources(),
+            &self.workers,
+        )
+        .context("failed to load the triangle's technique")?;
+        let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
+        let mut frame_graph = FrameGraph::new(Arc::clone(rhi.resources()), queues, "frame");
+        frame_graph.set_technique(technique);
 
         self.window = Some(window);
         self.rhi = Some(rhi);
+        self.frame_graph = Some(frame_graph);
         self.triangle = Some(triangle);
         Ok(())
     }
@@ -311,7 +365,7 @@ impl App {
         self.render()
     }
 
-    /// Draws the triangle to a surface image and presents it, once the frame
+    /// Renders the triangle to a surface image and presents it, once the frame
     /// [`FRAMES_IN_FLIGHT`] before it is complete. Nothing is drawn if
     /// there's no image to draw to, such as while the window is minimised.
     /// If the window's surface was lost, it's recreated, and the frame is
@@ -322,7 +376,9 @@ impl App {
     /// Returns an error if rendering fails, or a lost surface can't be
     /// recreated.
     fn render(&mut self) -> Result<()> {
-        let (Some(rhi), Some(triangle)) = (&mut self.rhi, &mut self.triangle) else {
+        let (Some(rhi), Some(frame_graph), Some(triangle)) =
+            (&mut self.rhi, &mut self.frame_graph, &mut self.triangle)
+        else {
             return Ok(());
         };
         let graphics = rhi.queue(QueueKind::Graphics).clone();
@@ -330,11 +386,17 @@ impl App {
             let oldest = self.in_flight.pop_front().expect("a frame is in flight");
             graphics.wait(oldest)?;
         }
-        let rendered = draw_frame(&mut **rhi, triangle);
+        let rendered = draw_frame(
+            &mut **rhi,
+            frame_graph,
+            &self.recorders,
+            triangle,
+            &self.workers,
+        );
         match rendered {
             Ok(Some(timepoint)) => self.in_flight.push_back(timepoint),
             Ok(None) => {}
-            Err(RhiError::SurfaceLost) => self.recreate_surface()?,
+            Err(ExecuteError::Rhi(RhiError::SurfaceLost)) => self.recreate_surface()?,
             Err(err) => return Err(err.into()),
         }
         Ok(())
@@ -373,37 +435,49 @@ impl App {
     }
 }
 
-/// Draws `triangle` to a surface image from `rhi` and presents it, and
-/// returns the frame's timepoint, or `None` if there was no image to draw
-/// to.
+/// Renders a frame with `frame_graph`, recording its passes with
+/// `recorders`, which read `triangle`, on `workers`, to a surface image from
+/// `rhi`, and presents it. Returns the frame's timepoint, or `None` if there
+/// was no image to render to. The first frame acquires the triangle's
+/// upload, and waits for it.
 ///
 /// # Errors
 ///
-/// Returns an error if acquiring, translating or presenting fails.
+/// Returns an error if acquiring, compiling, executing or presenting fails.
 fn draw_frame(
     rhi: &mut dyn RenderHardwareInterface,
+    frame_graph: &mut FrameGraph,
+    recorders: &Recorders<Triangle>,
     triangle: &mut Triangle,
-) -> RhiResult<Option<GpuTimepoint>> {
+    workers: &dyn WorkerPool,
+) -> Result<Option<GpuTimepoint>, ExecuteError> {
     let Some(image) = rhi.acquire_surface_image()? else {
         return Ok(None);
     };
-    let mut commands = CommandList::new("triangle");
-    let upload = triangle.draw(
-        &mut commands,
-        image.texture,
-        image.extent,
-        Access::Acquired,
-        Access::Present,
+    let resources = Arc::clone(rhi.resources());
+    let uploads: Vec<Upload> = triangle.take_upload().into_iter().collect();
+    let transient = resources.begin_transient_frame();
+    let executed = frame_graph.execute(
+        &Frame {
+            output: image.texture,
+            imports: &[],
+            uploads: &uploads,
+            transient: &transient,
+        },
+        &OutputDesc::surface(image.format, image.extent),
+        recorders,
+        triangle,
+        workers,
     );
-    let command_buffer = rhi
-        .queue(QueueKind::Graphics)
-        .translate_lists(&[&commands])?;
-    let wait_for: Vec<_> = upload.into_iter().collect();
+    // Every list is translated, so the frame's transient memory can end.
+    resources.end_transient_frame(transient);
+    let batch = executed?;
     let timepoint = rhi.present(PresentDesc {
         image,
-        command_buffers: vec![command_buffer],
-        wait_for: &wait_for,
+        command_buffers: batch.command_buffers,
+        wait_for: &batch.wait_for,
     })?;
+    frame_graph.submitted(timepoint);
     Ok(Some(timepoint))
 }
 
@@ -475,8 +549,9 @@ impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         // Destroy the backend, and with it the window surface and swapchain,
         // while the event loop's connection to the window system is still
-        // open. The triangle's resources are destroyed first, so none is
-        // reported as leaked.
+        // open. The frame graph's and the triangle's resources are destroyed
+        // first, so none is reported as leaked.
+        self.frame_graph = None;
         self.triangle = None;
         self.rhi = None;
     }
@@ -531,6 +606,7 @@ mod tests {
                 validation: None,
                 exit_after_frames: None,
                 fail_on_warnings: false,
+                assets: None,
             }
         );
     }
@@ -553,6 +629,7 @@ mod tests {
             "--validation",
             "--exit-after-frames",
             "--fail-on-warnings",
+            "--assets",
         ] {
             assert!(help.contains(option), "{option} missing from:\n{help}");
         }
@@ -620,6 +697,18 @@ mod tests {
                 "{value} was accepted"
             );
         }
+    }
+
+    /// `--assets` names the directory of assets, which is the source
+    /// tree's without it.
+    #[test]
+    fn assets_names_the_directory() {
+        let options = parse(&["--assets", "packaged/assets"]).unwrap();
+        assert_eq!(options.assets(), Path::new("packaged/assets"));
+        assert_eq!(
+            parse(&[]).unwrap().assets(),
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")
+        );
     }
 
     /// Options that don't exist are errors.
