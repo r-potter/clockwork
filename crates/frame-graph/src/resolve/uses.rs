@@ -15,10 +15,40 @@ use std::ops::Range;
 use clockwork_rhi::{AccessSet, Subresource};
 use toml::Spanned;
 
+use super::bindings::float4;
 use super::{Resolver, count, number};
 use crate::desc::{BufferId, TextureId};
 use crate::pass::{Attachment, AttachmentTarget, RelativeMip, RepeatedUse, ResourceUse, TargetMip};
 use crate::technique_file::{AttachmentEntry, FileValue, UseEntry};
+
+/// What a use names: a texture or buffer, and which of a texture's mips
+/// and layers. A read or write has these, as does a binding of a texture
+/// or buffer, which may be missing its accesses.
+#[derive(Clone, Copy)]
+pub(super) struct UsedResource<'a> {
+    /// The texture's name, for a use of a texture.
+    pub(super) texture: Option<&'a Spanned<String>>,
+    /// The buffer's name, for a use of a buffer.
+    pub(super) buffer: Option<&'a Spanned<String>>,
+    /// One mip: a number, or `"current"` or `"previous"` in a repeated pass.
+    pub(super) mip: Option<&'a Spanned<FileValue>>,
+    /// A range of mips, `[first, last]`, both included.
+    pub(super) mips: Option<&'a Spanned<[u32; 2]>>,
+    /// A range of layers, `[first, last]`, both included.
+    pub(super) layers: Option<&'a Spanned<[u32; 2]>>,
+}
+
+impl<'a> From<&'a UseEntry> for UsedResource<'a> {
+    fn from(entry: &'a UseEntry) -> Self {
+        Self {
+            texture: entry.texture.as_ref(),
+            buffer: entry.buffer.as_ref(),
+            mip: entry.mip.as_ref(),
+            mips: entry.mips.as_ref(),
+            layers: entry.layers.as_ref(),
+        }
+    }
+}
 
 /// A mip, as a pass names it.
 enum Mip {
@@ -38,16 +68,7 @@ impl Resolver {
         attachment: &Spanned<AttachmentEntry>,
     ) -> Option<(AttachmentTarget, Attachment<[f32; 4]>)> {
         let target = self.target(pass, repeated, attachment);
-        let load = self.load(&attachment.as_ref().load, "[r, g, b, a]", |value| {
-            let FileValue::Array(channels) = value else {
-                return None;
-            };
-            let channels: Option<Vec<f32>> = channels
-                .iter()
-                .map(|channel| number(channel.as_ref()))
-                .collect();
-            channels?.try_into().ok()
-        });
+        let load = self.load(&attachment.as_ref().load, "[r, g, b, a]", float4);
         Some((target?, load?))
     }
 
@@ -126,9 +147,29 @@ impl Resolver {
         resource_use: &Spanned<UseEntry>,
     ) -> Option<(ResourceUse, AccessSet)> {
         let entry = resource_use.as_ref();
-        let resource = match (&entry.texture, &entry.buffer) {
-            (Some(texture), None) => self.texture_use(pass, repeated, texture, entry),
-            (None, Some(buffer)) => self.buffer_use(pass, buffer, entry),
+        let resource = self.used_resource(
+            pass,
+            repeated,
+            resource_use.span(),
+            UsedResource::from(entry),
+        );
+        let accesses = self.accesses(&entry.access);
+        Some((resource?, accesses?))
+    }
+
+    /// The texture or buffer a use by the pass `pass` names, and which of
+    /// it, where the use is at `span`, if the pass is repeated for each mip
+    /// if `repeated`.
+    pub(super) fn used_resource(
+        &mut self,
+        pass: &str,
+        repeated: bool,
+        span: Range<usize>,
+        used: UsedResource,
+    ) -> Option<ResourceUse> {
+        match (used.texture, used.buffer) {
+            (Some(texture), None) => self.texture_use(pass, repeated, texture, used),
+            (None, Some(buffer)) => self.buffer_use(pass, buffer, used),
             (Some(_), Some(buffer)) => {
                 self.error(
                     buffer.span(),
@@ -138,14 +179,12 @@ impl Resolver {
             }
             (None, None) => {
                 self.error(
-                    resource_use.span(),
+                    span,
                     format!("a use in pass {pass:?} names no `texture` or `buffer`"),
                 );
                 None
             }
-        };
-        let accesses = self.accesses(&entry.access);
-        Some((resource?, accesses?))
+        }
     }
 
     /// A use of `texture`: one mip, a range of mips or all of them, and a
@@ -155,10 +194,10 @@ impl Resolver {
         pass: &str,
         repeated: bool,
         texture: &Spanned<String>,
-        entry: &UseEntry,
+        used: UsedResource,
     ) -> Option<ResourceUse> {
         let id = self.texture_id(pass, texture);
-        let mips = match (&entry.mip, &entry.mips) {
+        let mips = match (used.mip, used.mips) {
             (Some(_), Some(mips)) => {
                 self.error(
                     mips.span(),
@@ -176,7 +215,7 @@ impl Resolver {
             (None, Some(mips)) => self.range(pass, texture, "mips", mips).map(Ok),
             (None, None) => Some(Ok(0..Subresource::REMAINING)),
         };
-        let layers = match &entry.layers {
+        let layers = match used.layers {
             Some(layers) => self.range(pass, texture, "layers", layers),
             None => Some(0..Subresource::REMAINING),
         };
@@ -196,12 +235,12 @@ impl Resolver {
         &mut self,
         pass: &str,
         buffer: &Spanned<String>,
-        entry: &UseEntry,
+        used: UsedResource,
     ) -> Option<ResourceUse> {
         let parts = [
-            ("mip", entry.mip.as_ref().map(Spanned::span)),
-            ("mips", entry.mips.as_ref().map(Spanned::span)),
-            ("layers", entry.layers.as_ref().map(Spanned::span)),
+            ("mip", used.mip.map(Spanned::span)),
+            ("mips", used.mips.map(Spanned::span)),
+            ("layers", used.layers.map(Spanned::span)),
         ];
         let mut whole = true;
         for (key, span) in parts {
@@ -295,11 +334,11 @@ impl Resolver {
         self.id(|resolver| &resolver.buffer_ids, "buffer", pass, name)
     }
 
-    /// The ID of the `kind` of resource `name`, which the pass `pass` uses,
+    /// The ID of the `kind` of declaration `name`, which the pass `pass` uses,
     /// from `ids`, its kind's IDs by name, or `None`, recording the mistake,
     /// if the file doesn't declare it, or if it has a mistake of its own,
     /// which was reported.
-    fn id<T: Copy>(
+    pub(super) fn id<T: Copy>(
         &mut self,
         ids: impl Fn(&Self) -> &HashMap<String, Option<T>>,
         kind: &str,
