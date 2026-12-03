@@ -7,8 +7,9 @@
 //! program the file doesn't declare, or one of the wrong kind, since a
 //! technique can't be built with it.
 //!
-//! Attachments, reads and writes, bindings, repeats and dispatches follow,
-//! in `graph-techniques`.
+//! Its attachments are resolved in [`super::uses`], and given to its
+//! builder with the rest. Reads and writes, bindings, repeats and
+//! dispatches follow, in `graph-techniques`.
 
 use clockwork_rhi::QueueKind;
 use toml::Spanned;
@@ -120,12 +121,39 @@ impl Resolver {
             Some(queue) if kind.allows("queue", dispatched) => self.named::<QueueKind>(queue),
             _ => None,
         };
+        // Each attachment is resolved, so a mistake in each is reported, but
+        // only for keys the kind has, which were reported otherwise. A pass
+        // that writes `for-each-mip` is taken as repeated, even if its kind
+        // can't be, so a relative mip isn't reported as well as the key.
+        let repeated = entry.for_each_mip.is_some();
+        let pass_name = name.as_ref();
+        let colour: Vec<_> = if kind.allows("colour", dispatched) {
+            entry
+                .colour
+                .iter()
+                .map(|attachment| self.colour(pass_name, repeated, attachment))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let depth = match &entry.depth {
+            Some(depth) if kind.allows("depth", dispatched) => {
+                self.depth(pass_name, repeated, depth)
+            }
+            _ => None,
+        };
+
         let Some(records) = records else {
             return;
         };
         if self.errors.len() > errors {
             return;
         }
+        // With no mistakes in the pass, every attachment resolved, but for
+        // attachments to a texture with a mistake of its own, which are left
+        // out. The file has a mistake then, so `resolve` returns it rather
+        // than the description.
+        let colour = colour.into_iter().flatten();
 
         let desc = &mut self.resolved.desc;
         let side_effects = entry
@@ -135,12 +163,21 @@ impl Resolver {
         match (kind, records) {
             (Kind::Raster, Records::Recorder(recorder)) => {
                 let mut builder = desc.raster_pass(name.as_ref(), &recorder);
+                for (target, attachment) in colour {
+                    builder.colour(target, attachment);
+                }
+                if let Some((target, attachment)) = depth {
+                    builder.depth(target, attachment);
+                }
                 if side_effects {
                     builder.side_effects();
                 }
             }
             (Kind::Fullscreen, Records::Program(program)) => {
                 let mut builder = desc.fullscreen_pass(name.as_ref(), &program);
+                for (target, attachment) in colour {
+                    builder.colour(target, attachment);
+                }
                 if side_effects {
                     builder.side_effects();
                 }

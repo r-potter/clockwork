@@ -10,10 +10,12 @@
 //!
 //! So far it resolves the file's declarations, its programs, samplers,
 //! textures and buffers, and each pass's kind, what records it, its queue
-//! and side effects, in [`passes`]. Each pass's uses of resources follow,
-//! in `graph-techniques`.
+//! and side effects, in [`passes`], with its attachments, in [`uses`]. Each
+//! pass's reads and writes, bindings, repeats and dispatches follow, in
+//! `graph-techniques`.
 
 mod passes;
+mod uses;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -22,7 +24,8 @@ use clockwork_rhi::{Access, AccessSet, AddressMode, Extent3d, Filter, Format, Te
 use toml::Spanned;
 
 use crate::desc::{
-    GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerSettings, TextureSize, TransientTexture,
+    GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerSettings, TextureId, TextureSize,
+    TransientTexture,
 };
 use crate::names::Named;
 use crate::technique_file::{
@@ -74,12 +77,15 @@ pub(crate) struct Resolved {
 ///
 /// Returns every mistake in the file, in the order they're written.
 pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec<FileError>> {
+    let desc = GraphDesc::new(label);
+    let output = desc.output();
     let mut resolver = Resolver {
         resolved: Resolved {
-            desc: GraphDesc::new(label),
+            desc,
             programs: Vec::new(),
         },
         program_kinds: HashMap::new(),
+        texture_ids: HashMap::from([(OUTPUT.to_owned(), Some(output))]),
         errors: Vec::new(),
     };
     for (name, program) in &file.programs {
@@ -119,6 +125,10 @@ struct Resolver {
     /// compute program, or `None` if it has a mistake of its own, so a pass
     /// that uses it isn't reported for it too.
     program_kinds: HashMap<String, Option<bool>>,
+    /// Every texture the file declares, and the output, by name, with its
+    /// ID, or `None` if it has a mistake of its own, so a pass that uses it
+    /// isn't reported for it too.
+    texture_ids: HashMap<String, Option<TextureId>>,
     /// The mistakes found so far.
     errors: Vec<FileError>,
 }
@@ -274,6 +284,7 @@ impl Resolver {
             );
             return;
         }
+        self.texture_ids.insert(name.as_ref().clone(), None);
         let entry = texture.as_ref();
         if let Some(import) = &entry.import {
             let created = [
@@ -286,7 +297,8 @@ impl Resolver {
             ];
             self.imported_has("texture", name, &created);
             if let Some(import) = self.import(import) {
-                self.resolved.desc.import_texture(name.as_ref(), import);
+                let id = self.resolved.desc.import_texture(name.as_ref(), import);
+                self.texture_ids.insert(name.as_ref().clone(), Some(id));
             }
             return;
         }
@@ -319,11 +331,12 @@ impl Resolver {
                 mips,
                 layers,
             };
-            if is_persistent(entry.persistent.as_ref()) {
-                self.resolved.desc.persistent_texture(name.as_ref(), desc);
+            let id = if is_persistent(entry.persistent.as_ref()) {
+                self.resolved.desc.persistent_texture(name.as_ref(), desc)
             } else {
-                self.resolved.desc.transient_texture(name.as_ref(), desc);
-            }
+                self.resolved.desc.transient_texture(name.as_ref(), desc)
+            };
+            self.texture_ids.insert(name.as_ref().clone(), Some(id));
         }
     }
 
