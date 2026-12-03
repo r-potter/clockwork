@@ -1,0 +1,22 @@
+# Two passes named alike, of which only the second's push data doesn't
+# match its program's, so the error is at the second.
+
+[programs.tint]
+source = "tint.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tint"
+colour = [{ texture = "output", load = "discard" }]
+bindings = [{ constant = "float4", value = [1, 0.5, 0.25, 1] }]
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tint"
+colour = [{ texture = "output", load = "keep" }]
+# The program's push data is a `float4`.
+bindings = [{ constant = "float", value = 0.5 }]

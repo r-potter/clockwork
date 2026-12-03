@@ -30,9 +30,12 @@
 //! its submission with [`FrameGraph::submitted`], [`FrameGraph::timings`]
 //! gives each pass's GPU time.
 //!
-//! Technique files, several queues and aliased transient memory follow, in
-//! design 0003's `graph-techniques`, `graph-queues` and `graph-aliasing`
-//! slices.
+//! [`Technique::load`] loads a technique from a TOML file in an [`Assets`]
+//! directory, compiling its programs from Slang with `slangc`, and reports
+//! what's wrong with it as a [`TechniqueError`].
+//!
+//! Several queues and aliased transient memory follow, in design 0003's
+//! `graph-queues` and `graph-aliasing` slices.
 
 mod assets;
 mod barriers;
@@ -53,23 +56,9 @@ mod gpu_tests;
 mod grid;
 mod inputs;
 mod live;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "resolving technique files, later in `graph-techniques`, looks names up"
-    )
-)]
 mod names;
 mod pass;
 mod plans;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "loading techniques, later in `graph-techniques`, compiles their programs"
-    )
-)]
 mod programs;
 mod push_data;
 #[cfg(test)]
@@ -77,24 +66,10 @@ mod random_graphs;
 mod recorders;
 mod recording;
 mod render_passes;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "loading techniques, later in `graph-techniques`, resolves files"
-    )
-)]
 mod resolve;
 mod resources;
 mod schedule;
 mod technique;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "resolving technique files, later in `graph-techniques`, reads them"
-    )
-)]
 mod technique_file;
 #[cfg(test)]
 mod test_shaders;

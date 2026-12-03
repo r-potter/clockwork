@@ -48,13 +48,6 @@ pub(crate) fn size(pass: &PassDesc) -> u32 {
 }
 
 /// A field of a program's push data, as its reflection gives it.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "loading techniques, later in `graph-techniques`, checks their passes"
-    )
-)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PushField {
     /// The field's name.
@@ -72,13 +65,6 @@ pub(crate) struct PushField {
 /// # Errors
 ///
 /// Returns a message naming the first binding or field that differs.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "loading techniques, later in `graph-techniques`, checks their passes"
-    )
-)]
 pub(crate) fn check(pass: &PassDesc, program: &str, fields: &[PushField]) -> Result<(), String> {
     let mut bindings = laid_out(pass).enumerate();
     let mut fields = fields.iter();
@@ -121,13 +107,6 @@ pub(crate) fn check(pass: &PassDesc, program: &str, fields: &[PushField]) -> Res
 }
 
 /// What `binding`, one of `pass`'s, puts in the push data, for messages.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "loading techniques, later in `graph-techniques`, checks their passes"
-    )
-)]
 fn what(pass: &PassDesc, binding: Binding) -> &'static str {
     match binding {
         Binding::Use(index) => match pass.uses[index].resource {

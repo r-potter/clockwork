@@ -1,0 +1,12 @@
+[programs.tint]
+source = "tint.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tint"
+colour = [{ texture = "output", load = "discard" }]
+# The program's push data is a `float4`.
+bindings = [{ constant = "float", value = 0.5 }]

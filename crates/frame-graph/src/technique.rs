@@ -1,9 +1,11 @@
 //! A technique: a frame graph's description, with the programs and samplers
 //! it needs (design 0003, "Techniques").
 //!
-//! A technique file will be loaded into one, in `graph-techniques`. Until
-//! then, and for tests after, one is built in Rust from a description and
-//! programs the caller created.
+//! A technique file is loaded into one by [`Technique::load`], in [`load`].
+//! One can also be built in Rust, from a description and programs the
+//! caller created, as the executor's tests do.
+
+mod load;
 
 use std::sync::Arc;
 

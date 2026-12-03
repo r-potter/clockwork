@@ -1,0 +1,30 @@
+# Two programs and a sampler, for the RHI to fail to create, after the
+# first program, or at the sampler.
+
+[programs.tint]
+source = "tint.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[programs.again]
+source = "tint.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[samplers.linear]
+filter = "linear"
+address = "clamp-to-edge"
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tint"
+colour = [{ texture = "output", load = "discard" }]
+bindings = [{ constant = "float4", value = [1, 0.5, 0.25, 1] }]
+
+[[passes]]
+name = "again"
+kind = "fullscreen"
+program = "again"
+colour = [{ texture = "output", load = "keep" }]
+bindings = [{ constant = "float4", value = [0, 0.5, 1, 1] }]
