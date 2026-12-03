@@ -93,6 +93,7 @@ pub use pass::{
     FullscreenPassBuilder, MipDirection, PassId, RasterPassBuilder, RelativeMip, RepeatedUse,
     ResourceUse, TargetMip, TextureUse, TransferPassBuilder,
 };
+pub use programs::SHADER_INCLUDE_DIR;
 pub use recorders::{PassContext, Recorders};
 pub use recording::{ComputeCommands, RasterCommands, TransferCommands};
 pub use technique::Technique;

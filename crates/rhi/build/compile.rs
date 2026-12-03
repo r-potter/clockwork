@@ -1,13 +1,13 @@
 //! Compiles Slang shaders to SPIR-V with `slangc`, as every build script
 //! that compiles shaders does.
 //!
-//! Shared by `clockwork-rhi`'s `build.rs`, `clockwork-frame-graph`'s and
-//! the application's, each of which includes this file as a module with
-//! `#[path]`, beside [`slangc`](super::slangc), so all compile with the
-//! same options. `clockwork-frame-graph` compiles techniques' programs at
-//! run time with these options too, in `src/programs.rs`, whose test
-//! checks a program compiles there as it does here, so a change to one
-//! is made to both.
+//! Shared by `clockwork-rhi`'s `build.rs` and the application's, each of
+//! which includes this file as a module with `#[path]`, beside
+//! [`slangc`](super::slangc), so both compile with the same options.
+//! `clockwork-frame-graph` compiles techniques' programs at run time with
+//! these options too, in `src/programs.rs`, whose test includes this file
+//! to compile a program both ways and compare them, so a change to one is
+//! made to both.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

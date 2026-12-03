@@ -1,5 +1,5 @@
 [programs.tint]
-source = "tint.slang"
+source = "fill_colour.slang"
 vertex = "vertexMain"
 fragment = "fragmentMian"
 

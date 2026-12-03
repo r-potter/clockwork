@@ -1,7 +1,7 @@
 # A fullscreen pass that fills the output with a colour.
 
 [programs.tint]
-source = "tint.slang"
+source = "fill_colour.slang"
 vertex = "vertexMain"
 fragment = "fragmentMain"
 

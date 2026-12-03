@@ -61,9 +61,9 @@ mod tests {
     fn assets_are_read_from_the_directory() {
         let assets = Assets::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"));
         let text = assets
-            .read_text(Path::new("shaders/graph.slang"))
+            .read_text(Path::new("shaders/triangle.slang"))
             .expect("it's read");
-        assert!(text.contains("module graph;"), "{text}");
+        assert!(text.contains("fragmentMain"), "{text}");
         assert_eq!(assets.shaders(), assets.root().join("shaders"));
         assert_eq!(
             assets
