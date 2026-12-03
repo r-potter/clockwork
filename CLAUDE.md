@@ -10,6 +10,7 @@ A small game engine written in Rust, rendering with Vulkan.
   - Address review comments with `git commit --fixup=<commit>`, so the reviewer sees exactly what changed. Once the PR is approved, fold the fixups in with `git rebase --autosquash origin/main` (no `-i` needed since Git 2.44), and push with `--force-with-lease`. The required `Fixups squashed` check fails until they're folded in, so a PR can't be merged with them.
   - When a PR in a stack is merged, GitHub deletes its branch and points the next PR at `main`. Rebase the next branch with `git rebase origin/main`, which drops the commits that were just merged, then check it still passes and push with `--force-with-lease`.
 - **Check before review.** Run `cargo xtask check`, and `cargo xtask check --gpu` for anything that touches the GPU. [`docs/testing.md`](docs/testing.md) describes the test tiers and how to write tests.
+- **Every PR is reviewed by `r-potter`.** Request the review when opening one, with `gh pr create --reviewer r-potter`, and add it to an open PR that lacks it with `gh pr edit <number> --add-reviewer r-potter`.
 - **Outstanding work** is tracked in [`TODO.md`](TODO.md).
 
 ## Conventions
