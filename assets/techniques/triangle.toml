@@ -1,0 +1,35 @@
+# The triangle, drawn into an HDR target, then copied to the output.
+
+[programs.triangle]
+source = "triangle.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[programs.present]
+source = "present.slang"
+vertex = "fullscreenVertex"
+fragment = "presentFragment"
+
+[samplers.nearest]
+filter = "nearest"
+address = "clamp-to-edge"
+
+[textures.scene]
+format = "rgba16-float"
+size = "output"
+
+[[passes]]
+name = "triangle"
+kind = "raster"
+recorder = "triangle"
+colour = [{ texture = "scene", load = { clear = [0.02, 0.05, 0.1, 1.0] } }]
+
+[[passes]]
+name = "present"
+kind = "fullscreen"
+program = "present"
+bindings = [
+  { texture = "scene", access = "fragment-shader-sampled-read" },
+  { sampler = "nearest" },
+]
+colour = [{ texture = "output", load = "discard" }]
