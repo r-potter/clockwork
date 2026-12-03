@@ -670,11 +670,12 @@ impl Technique {
     /// # Errors
     /// Returns an error if a sampler can't be created.
     pub fn new(desc: GraphDesc, programs: Vec<(String, Program)>, resources: &Arc<dyn GpuResources>) -> RhiResult<Self>;
-    /// Loads a technique file, and compiles its programs.
+    /// Loads a technique file, from `path` in `assets`, and compiles its
+    /// programs.
     ///
     /// # Errors
-    /// Returns every error in the file, or the first shader that fails to
-    /// compile.
+    /// Returns every error in the file, or every program that fails to
+    /// compile, or every pass whose push data doesn't match its program's.
     pub fn load(path: &Path, assets: &Assets, resources: &Arc<dyn GpuResources>, workers: &dyn WorkerPool) -> Result<Self, TechniqueError>;
 }
 ```
@@ -818,6 +819,7 @@ Compiling isn't per frame, so its budget is generous. Executing is dominated by 
   - placement: lifetimes, overlap within a queue and across queues, and heap sizes (R12)
   - the cache key: what recompiles and what doesn't (R17)
   - push data layout from bindings, and the check against a program's push data fields, matching and not; reading those fields from reflection JSON, and from the reflection `slangc` writes for a shader compiled in the test (R14)
+  - loading a technique, with its programs created through a fake of the RHI, and each kind of error at its place in the file: mistakes in the file, a program that fails to compile, and `mismatched_push_data_is_reported`, a fullscreen pass whose shader's push data doesn't match its bindings, which fails to load naming the field (R13, R14)
   - `compile_fail` doc tests that the recorder types have no `barrier`, `begin_render_pass` or `end_render_pass`, and that `RasterCommands` has no `dispatch` or copies (R2)
   - static assertions of the "Threading" table
 - **T0 snapshot:** `Plan::describe` for each example technique (the triangle, a deferred renderer's passes, a bloom chain, and a compute pass on the compute queue), compiled for each queue layout and each schedule, with and without aliasing (R1, R9, R12, R19)
@@ -837,11 +839,10 @@ Compiling isn't per frame, so its budget is generous. Executing is dominated by 
   - `coalescing_renders_the_same`: the example techniques rendered with every list in a unit of its own, with the default threshold, and with each batch in one unit, read back and compared, and with every pass's timing reported in each (R10, R11)
   - `pass_timings_are_reported`: every pass of a frame has a duration once it completes (R11)
   - `aliased_transients_keep_contents`: two transient textures placed in the same memory, each written and read in turn, with the right results, and validation's aliasing checks clean (R12)
-  - `mismatched_push_data_is_reported`: a fullscreen pass whose shader's push data doesn't match its bindings fails to load, naming the field (R14)
   - `schedules_render_the_same`: the example techniques rendered under `AsWritten` and `Overlap`, read back and compared, on dedicated and shared queues (R18, R19)
 - **T2 benchmarks:** compiling, executing on one thread and on eight, and placement, against the budgets in "Performance" (R17), and the example techniques' GPU time under each schedule, from their pass timings (R19)
 - **Smoke:** the 0001 smoke runs, unchanged, now presenting through the frame graph (R8, R16)
-- **Fixtures:** example techniques and their shaders in `crates/frame-graph/tests/techniques/`. The triangle's technique and shaders are in `assets/`.
+- **Fixtures:** example techniques in `crates/frame-graph/tests/techniques/`, and their shaders in its `shaders/`, as an `Assets` directory. The triangle's technique and shaders are in `assets/`.
 - **Expected warnings:** none. No test expects a warning or an error.
 
 ## Implementation slices
@@ -945,3 +946,4 @@ Filled in at close-out.
 | 2026-12-03 | Revised during `graph-techniques`: the reflection check's T0 tests have no JSON fixture file. `slangc` is already a prerequisite of T0 tests, which compile programs, so one test reads the push data of a shader it compiles with the installed SDK, which a fixture would only lag behind, and the check is tested against fields written in the test ("Testing", "Risks") |
 | 2026-12-03 | Revised during `graph-techniques`: compiling checks a program's entry points against its reflection, so one the technique names that the shader lacks, or has in another stage, fails the load naming it, rather than reaching Vulkan when the program is created. Push data is read whether a shader declares it with `[[vk::push_constant]]` or as an entry point's `uniform` parameters, and a program that declares it both ways, or with stages that lay it out differently, fails the load, since its stages share it ("Techniques", "Error handling") |
 | 2026-12-03 | Revised during `graph-techniques`: `Assets` is a directory of technique files with their shaders in `shaders/`, read through `Assets::read_text`, the one function the asset system will replace. `TechniqueError` is `Invalid`, every error in the technique at its file, line and column, `Compiler`, if `slangc` can't be found, which isn't the technique's mistake, or `Rhi` ("API") |
+| 2026-12-03 | Revised during `graph-techniques`: loading reports every program that fails to compile, rather than the first, at its name in `[programs]`, and every pass whose push data doesn't match, at its `program`. `mismatched_push_data_is_reported` is a T0 test, with the RHI faked, since loading fails before any program is created, and the fixtures' shaders are in `tests/techniques/shaders/` ("API", "Test plan") |

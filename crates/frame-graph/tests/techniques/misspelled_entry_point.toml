@@ -1,0 +1,11 @@
+[programs.tint]
+source = "tint.slang"
+vertex = "vertexMain"
+fragment = "fragmentMian"
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tint"
+colour = [{ texture = "output", load = "discard" }]
+bindings = [{ constant = "float4", value = [1, 0.5, 0.25, 1] }]

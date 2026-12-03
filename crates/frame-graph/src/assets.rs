@@ -37,13 +37,6 @@ impl Assets {
 
     /// Where the asset at `path`, relative to the directory, is, for
     /// messages.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "loading techniques, later in `graph-techniques`, reads them"
-        )
-    )]
     pub(crate) fn path(&self, path: &Path) -> PathBuf {
         self.root.join(path)
     }
@@ -53,13 +46,6 @@ impl Assets {
     /// # Errors
     ///
     /// Returns the error reading it, if it can't be read, or isn't UTF-8.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "loading techniques, later in `graph-techniques`, reads them"
-        )
-    )]
     pub(crate) fn read_text(&self, path: &Path) -> io::Result<String> {
         fs::read_to_string(self.path(path))
     }
