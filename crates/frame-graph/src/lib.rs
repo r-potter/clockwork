@@ -34,6 +34,7 @@
 //! design 0003's `graph-techniques`, `graph-queues` and `graph-aliasing`
 //! slices.
 
+mod assets;
 mod barriers;
 mod check;
 mod commands;
@@ -102,13 +103,14 @@ mod units;
 mod validate;
 mod workers;
 
+pub use assets::Assets;
 pub use check::{Hazard, check};
 pub use compile::{Plan, compile};
 pub use desc::{
     BufferId, GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerId, SamplerSettings, TextureId,
     TextureSize, TransientTexture,
 };
-pub use error::{CompileError, CompileErrors, ExecuteError};
+pub use error::{CompileError, CompileErrors, ExecuteError, TechniqueError};
 pub use frame_graph::{FinalBatch, Frame, FrameGraph, Resource};
 pub use inputs::{CompileInputs, OutputDesc, QueueLayout, Schedule};
 pub use pass::{

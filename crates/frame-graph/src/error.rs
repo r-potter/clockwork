@@ -112,6 +112,50 @@ impl From<RhiError> for ExecuteError {
     }
 }
 
+/// Why a technique couldn't be loaded.
+#[derive(Debug)]
+pub enum TechniqueError {
+    /// The technique is wrong: its file can't be read or has mistakes, or
+    /// its programs don't compile or don't match the passes that use them.
+    /// Each error starts with the file, and the line and column it's at,
+    /// where there is one, and an error from `slangc` can run to several
+    /// lines.
+    Invalid(Vec<String>),
+    /// The Slang compiler, `slangc`, can't be found, so no technique's
+    /// programs can be compiled: where it was looked for, and how to
+    /// install it.
+    Compiler(String),
+    /// The RHI failed to create a program or a sampler.
+    Rhi(RhiError),
+}
+
+impl fmt::Display for TechniqueError {
+    /// Writes each error on a line of its own, why `slangc` can't be
+    /// found, or the RHI's error.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(errors) => f.write_str(&errors.join("\n")),
+            Self::Compiler(message) => f.write_str(message),
+            Self::Rhi(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for TechniqueError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Invalid(_) | Self::Compiler(_) => None,
+            Self::Rhi(error) => Some(error),
+        }
+    }
+}
+
+impl From<RhiError> for TechniqueError {
+    fn from(error: RhiError) -> Self {
+        Self::Rhi(error)
+    }
+}
+
 /// Collects errors as compiling finds them.
 #[derive(Debug, Default)]
 pub(crate) struct Errors(Vec<CompileError>);
@@ -145,6 +189,22 @@ mod tests {
     //! T0 tests of how errors are reported.
 
     use super::*;
+
+    /// A technique's errors are written one per line, and why `slangc`
+    /// can't be found as it is.
+    #[test]
+    fn technique_errors_are_written_one_per_line() {
+        let invalid = TechniqueError::Invalid(vec![
+            "bloom.toml:3:1: one".to_owned(),
+            "bloom.toml:7:9: two".to_owned(),
+        ]);
+        assert_eq!(
+            invalid.to_string(),
+            "bloom.toml:3:1: one\nbloom.toml:7:9: two"
+        );
+        let compiler = TechniqueError::Compiler("slangc wasn't found".to_owned());
+        assert_eq!(compiler.to_string(), "slangc wasn't found");
+    }
 
     /// With no errors recorded, finishing gives the value.
     #[test]
