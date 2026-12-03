@@ -2,12 +2,12 @@
 # first program, or at the sampler.
 
 [programs.tint]
-source = "tint.slang"
+source = "fill_colour.slang"
 vertex = "vertexMain"
 fragment = "fragmentMain"
 
 [programs.again]
-source = "tint.slang"
+source = "fill_colour.slang"
 vertex = "vertexMain"
 fragment = "fragmentMain"
 

@@ -2,7 +2,7 @@
 # match its program's, so the error is at the second.
 
 [programs.tint]
-source = "tint.slang"
+source = "fill_colour.slang"
 vertex = "vertexMain"
 fragment = "fragmentMain"
 

@@ -17,7 +17,8 @@ use clockwork_rhi::{
     TextureDesc, TextureDimension, TextureUsage, TextureView, Upload, Uploader, create,
 };
 
-use crate::test_shaders::{self, TestProgram};
+use crate::programs::CompiledProgram;
+use crate::test_shaders;
 use crate::{
     Attachment, ComputeRecorder, Constant, DispatchSize, ExecuteError, Frame, FrameGraph,
     GraphDesc, ImportDesc, MipCount, MipDirection, OUTPUT, OutputDesc, Recorders, RelativeMip,
@@ -97,7 +98,7 @@ impl WorkerPool for Rayon {
 /// either way.
 fn render(
     graph: GraphDesc,
-    programs: &[(&str, TestProgram)],
+    programs: &[(&str, CompiledProgram)],
     recorders: &Recorders<()>,
     frames: usize,
 ) -> Result<Vec<u8>, ExecuteError> {
@@ -107,7 +108,7 @@ fn render(
 /// [`render`], with the imports and uploads `inputs` makes on the device.
 fn render_with(
     graph: GraphDesc,
-    programs: &[(&str, TestProgram)],
+    programs: &[(&str, CompiledProgram)],
     recorders: &Recorders<()>,
     frames: usize,
     inputs: impl FnOnce(&dyn RenderHardwareInterface) -> Inputs,
@@ -137,13 +138,13 @@ struct Rendered {
 fn technique(
     resources: &Arc<dyn GpuResources>,
     graph: GraphDesc,
-    programs: &[(&str, TestProgram)],
+    programs: &[(&str, CompiledProgram)],
 ) -> Technique {
     let programs = programs
         .iter()
         .map(|(name, program)| {
-            let created = resources
-                .create_program(&program.desc())
+            let created = program
+                .create(resources.as_ref())
                 .expect("the program is created");
             ((*name).to_owned(), created)
         })
@@ -173,7 +174,7 @@ enum Pacing {
 /// push data would, doesn't read what it should by chance.
 fn render_frames(
     graph: GraphDesc,
-    programs: &[(&str, TestProgram)],
+    programs: &[(&str, CompiledProgram)],
     recorders: &Recorders<()>,
     frames: usize,
     pacing: Pacing,

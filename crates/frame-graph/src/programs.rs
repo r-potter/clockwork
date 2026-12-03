@@ -5,13 +5,16 @@
 //! included from `clockwork-rhi`'s `build/slangc.rs`, and run with the
 //! options the build scripts give it, so a program compiles at run time
 //! as it would in the build. A shader finds the modules it imports in the
-//! technique's shader directory, `assets/shaders/`, and the RHI's
-//! [`SHADER_INCLUDE_DIR`]. Each program compiles in a job of its own on the
-//! [`WorkerPool`], since each run of `slangc` loads Slang's core module,
-//! which takes most of its time. `slangc` writes each program's reflection
-//! too, from which its entry points and its push data's fields are read,
-//! in [`reflection`].
+//! technique's shader directory, the frame graph's [`SHADER_INCLUDE_DIR`],
+//! which has `graph.slang`, and the RHI's, which has `heap.slang`. Each
+//! program compiles in a job of its own on the [`WorkerPool`], since each
+//! run of `slangc` loads Slang's core module, which takes most of its time.
+//! `slangc` writes each program's reflection too, from which its entry
+//! points and its push data's fields are read, in [`reflection`].
 
+#[cfg(test)]
+#[path = "../../rhi/build/compile.rs"]
+mod build_compile;
 mod reflection;
 #[path = "../../rhi/build/slangc.rs"]
 mod slangc;
@@ -24,11 +27,21 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs};
 
-use clockwork_rhi::{SHADER_INCLUDE_DIR, ShaderStage};
+use clockwork_rhi::{GpuResources, Program, ProgramDesc, RhiResult, ShaderStage};
 
 use crate::WorkerPool;
 use crate::push_data::PushField;
 use crate::resolve::{EntryPoints, ProgramSource};
+
+/// The directory of the Slang modules the frame graph gives shaders to
+/// import, such as `graph.slang`, which its fullscreen passes' vertex
+/// shaders share (design 0003, "Data structures and layout"). Compiling a
+/// technique's programs puts it on their include path, beside the RHI's
+/// [`clockwork_rhi::SHADER_INCLUDE_DIR`].
+///
+/// It's this crate's `shaders/` in the source tree, since shaders are
+/// compiled from the source tree until assets are packaged.
+pub const SHADER_INCLUDE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/shaders");
 
 /// A program compiled to SPIR-V, ready to create.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +54,26 @@ pub(crate) struct CompiledProgram {
     pub(crate) stages: Vec<(ShaderStage, CString)>,
     /// The fields of its push data, in order, from its reflection.
     pub(crate) push_data: Vec<PushField>,
+}
+
+impl CompiledProgram {
+    /// Creates the program through `resources`, labelled with its name.
+    ///
+    /// # Errors
+    ///
+    /// Returns the RHI's error if it can't be created.
+    pub(crate) fn create(&self, resources: &dyn GpuResources) -> RhiResult<Program> {
+        let stages: Vec<_> = self
+            .stages
+            .iter()
+            .map(|(stage, entry_point)| (*stage, entry_point.as_c_str()))
+            .collect();
+        resources.create_program(&ProgramDesc {
+            label: &self.name,
+            spirv: &self.spirv,
+            stages: &stages,
+        })
+    }
 }
 
 /// A program that couldn't be compiled, and why: `slangc`'s output, if it
@@ -154,7 +187,11 @@ impl Slangc {
         let (output, reflection) = compile_spirv(
             &self.path,
             &source,
-            &[shaders, Path::new(SHADER_INCLUDE_DIR)],
+            &[
+                shaders,
+                Path::new(SHADER_INCLUDE_DIR),
+                Path::new(clockwork_rhi::SHADER_INCLUDE_DIR),
+            ],
         )
         .map_err(error)?;
         let reflection = reflection::read(&reflection).map_err(error)?;
@@ -310,7 +347,6 @@ mod tests {
 
     use super::*;
     use crate::Serial;
-    use crate::test_shaders;
 
     /// The source tree's `assets/shaders/`.
     fn assets() -> PathBuf {
@@ -340,8 +376,18 @@ mod tests {
             .compile(&assets(), &raster("triangle", "triangle.slang"))
             .expect("the triangle compiles");
 
+        let built = env::temp_dir().join(format!("clockwork-built-{}.spv", process::id()));
+        build_compile::compile(
+            &build_compile::find_slangc(),
+            &assets().join("triangle.slang"),
+            &[Path::new(clockwork_rhi::SHADER_INCLUDE_DIR)],
+            &built,
+        );
+        let spirv = fs::read(&built).expect("the build's SPIR-V is read");
+        fs::remove_file(&built).unwrap();
+
         assert_eq!(compiled.name, "triangle");
-        assert_eq!(compiled.spirv, test_shaders::triangle().desc().spirv);
+        assert_eq!(spirv_words(&spirv).as_ref(), Some(&compiled.spirv));
         assert_eq!(
             compiled.stages,
             [

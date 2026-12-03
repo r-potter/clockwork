@@ -6,7 +6,7 @@ How to set up a machine, run the checks, and write tests. This guide describes o
 
 Every machine needs:
 - **Rust**, stable, with `clippy` and `rustfmt` (`rustup component add clippy rustfmt`)
-- **The Vulkan SDK** from [LunarG](https://vulkan.lunarg.com/sdk/home), which provides the Slang shader compiler (`slangc`) that `clockwork-rhi`'s `build.rs` and the application's run, and the Khronos validation layer that GPU tests need. CI uses 1.4.363.0 (see `VULKAN_SDK_VERSION` in `.github/workflows/ci.yml`).
+- **The Vulkan SDK** from [LunarG](https://vulkan.lunarg.com/sdk/home), which provides the Slang shader compiler (`slangc`) that `clockwork-rhi`'s `build.rs` and the application's run, and the frame graph runs to compile techniques, and the Khronos validation layer that GPU tests need. CI uses 1.4.363.0 (see `VULKAN_SDK_VERSION` in `.github/workflows/ci.yml`).
 
 GPU tests also need a Vulkan 1.4 driver. The checks below don't.
 
@@ -370,7 +370,7 @@ T1 tests that dispatch or draw use the test shaders in `crates/rhi/shaders/tests
 2. List it in `TEST_SHADERS` in `crates/rhi/build.rs`.
 3. Describe it with a function in `crates/rhi/src/test_shaders.rs` returning a `TestProgram`, documenting its push data in order and how it's run (its workgroup size, or how many vertices to draw). `TestProgram::desc()` gives the `ProgramDesc` for `create_program`.
 
-The frame graph's T1 tests use test shaders of their own, in `crates/frame-graph/shaders/tests/`, which its `build.rs` compiles the same way, with `assets/shaders/` on the include path too, for the graph's module, `graph.slang`. A fullscreen pass's program calls `fullscreen` from it in its vertex shader. Add one as above, listing it in `TEST_SHADERS` in `crates/frame-graph/build.rs` and describing it in `crates/frame-graph/src/test_shaders.rs`. The graph lays out its passes' push data from their bindings, so declare the push data's fields in the order the test binds them. `render` in `crates/frame-graph/src/gpu_tests.rs` creates a decoy view and sampler first, as below.
+The frame graph's T1 tests use test shaders of their own, in `crates/frame-graph/tests/techniques/shaders/`, which they compile at run time as a technique's programs are, with the frame graph's `crates/frame-graph/shaders/` on the include path too, for its module, `graph.slang`. A fullscreen pass's program calls `fullscreen` from it in its vertex shader. Add one by writing it there and describing it with a function in `crates/frame-graph/src/test_shaders.rs` that compiles it. The graph lays out its passes' push data from their bindings, so declare the push data's fields in the order the test binds them. `render` in `crates/frame-graph/src/gpu_tests.rs` creates a decoy view and sampler first, as below.
 
 `index_push_data` in `crates/rhi/src/vulkan/translate/gpu_tests.rs` lays out heap slots as the shaders declare them, each a 4-byte index.
 

@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use clockwork_rhi::{GpuResources, Program, ProgramDesc};
+use clockwork_rhi::{GpuResources, Program};
 use toml::Spanned;
 use tracing::info;
 
@@ -156,17 +156,7 @@ fn create(
 ) -> Result<Vec<(String, Program)>, TechniqueError> {
     let mut created = Vec::with_capacity(compiled.len());
     for program in compiled {
-        let stages: Vec<_> = program
-            .stages
-            .iter()
-            .map(|(stage, entry_point)| (*stage, entry_point.as_c_str()))
-            .collect();
-        let result = resources.create_program(&ProgramDesc {
-            label: &program.name,
-            spirv: &program.spirv,
-            stages: &stages,
-        });
-        match result {
+        match program.create(resources.as_ref()) {
             Ok(handle) => created.push((program.name.clone(), handle)),
             Err(error) => {
                 for &(_, handle) in &created {
@@ -262,7 +252,7 @@ mod tests {
         assert_eq!(
             errors("mismatched_push_data.toml"),
             "$file:9:11: pass \"tint\"'s binding 1, a `float`, is 4 bytes at offset 0 of its \
-             push data, but field \"tint\" of program \"tint\"'s is 16 bytes at offset 0"
+             push data, but field \"colour\" of program \"tint\"'s is 16 bytes at offset 0"
         );
     }
 
@@ -275,7 +265,7 @@ mod tests {
         assert_eq!(
             errors("same_names.toml"),
             "$file:19:11: pass \"tint\"'s binding 1, a `float`, is 4 bytes at offset 0 of its \
-             push data, but field \"tint\" of program \"tint\"'s is 16 bytes at offset 0"
+             push data, but field \"colour\" of program \"tint\"'s is 16 bytes at offset 0"
         );
     }
 
@@ -301,7 +291,7 @@ mod tests {
         );
         assert!(
             error.ends_with(
-                "tint.slang has no fragment entry point \"fragmentMian\": its entry points are \
+                "fill_colour.slang has no fragment entry point \"fragmentMian\": its entry points are \
                  \"vertexMain\" (vertex), \"fragmentMain\" (fragment)"
             ),
             "{error}"
