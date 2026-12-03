@@ -131,7 +131,8 @@ struct Resolver {
     /// isn't reported for it too.
     texture_ids: HashMap<String, Option<TextureId>>,
     /// Every buffer the file declares, by name, with its ID, or `None` if it
-    /// has a mistake of its own.
+    /// has a mistake of its own, so a pass that uses it isn't reported for
+    /// it too.
     buffer_ids: HashMap<String, Option<BufferId>>,
     /// The mistakes found so far.
     errors: Vec<FileError>,

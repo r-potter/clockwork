@@ -173,11 +173,11 @@ impl Resolver {
                 Mip::Index(mip) => Ok(mip..mip.saturating_add(1)),
                 Mip::Relative(mip) => Err(mip),
             }),
-            (None, Some(mips)) => self.range(pass, "mips", mips).map(Ok),
+            (None, Some(mips)) => self.range(pass, texture, "mips", mips).map(Ok),
             (None, None) => Some(Ok(0..Subresource::REMAINING)),
         };
         let layers = match &entry.layers {
-            Some(layers) => self.range(pass, "layers", layers),
+            Some(layers) => self.range(pass, texture, "layers", layers),
             None => Some(0..Subresource::REMAINING),
         };
         let (texture, layers) = (id?, layers?);
@@ -261,16 +261,23 @@ impl Resolver {
         }
     }
 
-    /// A range of a use's `key`, its mips or layers, written as `[first,
-    /// last]`, both included.
-    fn range(&mut self, pass: &str, key: &str, range: &Spanned<[u32; 2]>) -> Option<Range<u32>> {
+    /// A range of `key`, the mips or layers of `texture` the pass `pass`
+    /// uses, written as `[first, last]`, both included.
+    fn range(
+        &mut self,
+        pass: &str,
+        texture: &Spanned<String>,
+        key: &str,
+        range: &Spanned<[u32; 2]>,
+    ) -> Option<Range<u32>> {
         let [first, last] = *range.as_ref();
         if first > last {
             self.error(
                 range.span(),
                 format!(
-                    "a use in pass {pass:?} has `{key}` from {first} back to {last}: give the \
-                     first, then the last"
+                    "a use of texture {:?} in pass {pass:?} has `{key}` from {first} back to \
+                     {last}: give the first, then the last",
+                    texture.as_ref()
                 ),
             );
             return None;
@@ -445,7 +452,8 @@ depth = { texture = "scene", mip = "current", load = { clear = [1.0] } }
 
     /// Every form of read and write resolves to what the API would build:
     /// one mip, a range of mips and layers, a whole texture, relative mips
-    /// in a repeated pass, the output, and a buffer.
+    /// in a repeated pass, the output, and a buffer, in a pass of each kind
+    /// that has them.
     #[test]
     fn reads_and_writes_resolve() {
         let resolved = resolve_text(
@@ -467,6 +475,9 @@ name = "draw"
 kind = "raster"
 recorder = "draw"
 reads = [{ buffer = "particles", access = "vertex-shader-read" }]
+# No access writes in a raster pass, so compiling reports this, but
+# resolving gives it to the builder as a write, as the API would.
+writes = [{ texture = "scene", access = "fragment-shader-read" }]
 
 [[passes]]
 name = "simulate"
@@ -510,7 +521,8 @@ writes = [{ texture = "output", access = "copy-write" }]
         );
         let particles = desc.transient_buffer("particles", 1024);
         desc.raster_pass("draw", "draw")
-            .read(particles, Access::VertexShaderRead);
+            .read(particles, Access::VertexShaderRead)
+            .write(scene, Access::FragmentShaderRead);
         desc.compute_pass("simulate", ComputeRecorder::recorder("simulate"))
             .read(
                 bloom.subresource(Subresource {
@@ -569,8 +581,8 @@ writes = [{ texture = "scene", mip = "current", access = "copy-write" }]
                 "test.toml:5:1: texture \"broken\" has no `size`",
                 "test.toml:16:40: a use of texture \"scene\" in pass \"draw\" has a `mip` and \
                  `mips`: give one",
-                "test.toml:17:33: a use in pass \"draw\" has `layers` from 2 back to 1: give the \
-                 first, then the last",
+                "test.toml:17:33: a use of texture \"scene\" in pass \"draw\" has `layers` from 2 \
+                 back to 1: give the first, then the last",
                 "test.toml:18:33: a use of buffer \"particles\" in pass \"draw\" has `mip`, but a \
                  buffer is used whole",
                 "test.toml:19:33: a use in pass \"draw\" names a `texture` and a `buffer`: give \
