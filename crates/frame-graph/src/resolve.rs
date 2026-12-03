@@ -10,8 +10,8 @@
 //!
 //! So far it resolves the file's declarations, its programs, samplers,
 //! textures and buffers, and each pass's kind, what records it, its queue
-//! and side effects, in [`passes`], with its attachments, in [`uses`]. Each
-//! pass's reads and writes, bindings, repeats and dispatches follow, in
+//! and side effects, in [`passes`], with its attachments, reads and writes,
+//! in [`uses`]. Each pass's bindings, repeats and dispatches follow, in
 //! `graph-techniques`.
 
 mod passes;
@@ -24,7 +24,7 @@ use clockwork_rhi::{Access, AccessSet, AddressMode, Extent3d, Filter, Format, Te
 use toml::Spanned;
 
 use crate::desc::{
-    GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerSettings, TextureId, TextureSize,
+    BufferId, GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerSettings, TextureId, TextureSize,
     TransientTexture,
 };
 use crate::names::Named;
@@ -86,6 +86,7 @@ pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec
         },
         program_kinds: HashMap::new(),
         texture_ids: HashMap::from([(OUTPUT.to_owned(), Some(output))]),
+        buffer_ids: HashMap::new(),
         errors: Vec::new(),
     };
     for (name, program) in &file.programs {
@@ -129,6 +130,9 @@ struct Resolver {
     /// ID, or `None` if it has a mistake of its own, so a pass that uses it
     /// isn't reported for it too.
     texture_ids: HashMap<String, Option<TextureId>>,
+    /// Every buffer the file declares, by name, with its ID, or `None` if it
+    /// has a mistake of its own.
+    buffer_ids: HashMap<String, Option<BufferId>>,
     /// The mistakes found so far.
     errors: Vec<FileError>,
 }
@@ -402,6 +406,7 @@ impl Resolver {
 
     /// Resolves the buffer `name`.
     fn buffer(&mut self, name: &Spanned<String>, buffer: &Spanned<BufferEntry>) {
+        self.buffer_ids.insert(name.as_ref().clone(), None);
         let entry = buffer.as_ref();
         if let Some(import) = &entry.import {
             let created = [
@@ -410,7 +415,8 @@ impl Resolver {
             ];
             self.imported_has("buffer", name, &created);
             if let Some(import) = self.import(import) {
-                self.resolved.desc.import_buffer(name.as_ref(), import);
+                let id = self.resolved.desc.import_buffer(name.as_ref(), import);
+                self.buffer_ids.insert(name.as_ref().clone(), Some(id));
             }
             return;
         }
@@ -419,15 +425,16 @@ impl Resolver {
             self.missing::<()>(buffer.span(), "buffer", name, "size");
             return;
         };
-        if is_persistent(entry.persistent.as_ref()) {
+        let id = if is_persistent(entry.persistent.as_ref()) {
             self.resolved
                 .desc
-                .persistent_buffer(name.as_ref(), *size.as_ref());
+                .persistent_buffer(name.as_ref(), *size.as_ref())
         } else {
             self.resolved
                 .desc
-                .transient_buffer(name.as_ref(), *size.as_ref());
-        }
+                .transient_buffer(name.as_ref(), *size.as_ref())
+        };
+        self.buffer_ids.insert(name.as_ref().clone(), Some(id));
     }
 
     /// Records each of `keys` written, at its span, for an imported
