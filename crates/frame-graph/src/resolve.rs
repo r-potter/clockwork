@@ -11,9 +11,10 @@
 //! So far it resolves the file's declarations, its programs, samplers,
 //! textures and buffers, and each pass's kind, what records it, its queue
 //! and side effects, in [`passes`], with its attachments, reads and writes,
-//! in [`uses`]. Each pass's bindings, repeats and dispatches follow, in
-//! `graph-techniques`.
+//! in [`uses`], and its bindings, in [`bindings`]. Each pass's repeats and
+//! dispatches follow, in `graph-techniques`.
 
+mod bindings;
 mod passes;
 mod uses;
 
@@ -24,8 +25,8 @@ use clockwork_rhi::{Access, AccessSet, AddressMode, Extent3d, Filter, Format, Te
 use toml::Spanned;
 
 use crate::desc::{
-    BufferId, GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerSettings, TextureId, TextureSize,
-    TransientTexture,
+    BufferId, GraphDesc, ImportDesc, MipCount, OUTPUT, SamplerId, SamplerSettings, TextureId,
+    TextureSize, TransientTexture,
 };
 use crate::names::Named;
 use crate::technique_file::{
@@ -85,6 +86,7 @@ pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec
             programs: Vec::new(),
         },
         program_kinds: HashMap::new(),
+        sampler_ids: HashMap::new(),
         texture_ids: HashMap::from([(OUTPUT.to_owned(), Some(output))]),
         buffer_ids: HashMap::new(),
         errors: Vec::new(),
@@ -126,6 +128,9 @@ struct Resolver {
     /// compute program, or `None` if it has a mistake of its own, so a pass
     /// that uses it isn't reported for it too.
     program_kinds: HashMap<String, Option<bool>>,
+    /// Every sampler the file declares, by name, with its ID, or `None` if
+    /// it has a mistake of its own.
+    sampler_ids: HashMap<String, Option<SamplerId>>,
     /// Every texture the file declares, and the output, by name, with its
     /// ID, or `None` if it has a mistake of its own, so a pass that uses it
     /// isn't reported for it too.
@@ -197,6 +202,7 @@ impl Resolver {
 
     /// Resolves the sampler `name`.
     fn sampler(&mut self, name: &Spanned<String>, sampler: &Spanned<SamplerEntry>) {
+        self.sampler_ids.insert(name.as_ref().clone(), None);
         let entry = sampler.as_ref();
         // Looked up once, so a mistake in it is reported once, not for each
         // filter it stands for.
@@ -236,7 +242,7 @@ impl Resolver {
         if let (Some(mag_filter), Some(min_filter), Some(mip_filter), Some(address_modes)) =
             (mag_filter, min_filter, mip_filter, address_modes)
         {
-            self.resolved.desc.sampler(
+            let id = self.resolved.desc.sampler(
                 name.as_ref(),
                 SamplerSettings {
                     mag_filter,
@@ -245,6 +251,7 @@ impl Resolver {
                     address_modes,
                 },
             );
+            self.sampler_ids.insert(name.as_ref().clone(), Some(id));
         }
     }
 
@@ -531,8 +538,9 @@ fn count(value: &FileValue) -> Option<u32> {
     }
 }
 
-/// `value` as a number, if it's a float or an integer. A scale is a small
-/// factor, which an `f32` holds closely enough.
+/// `value` as a number, if it's a float or an integer, as the `f32` a
+/// scale, a clear colour or a constant is. One out of the range of an
+/// `f32` becomes infinite, which a constant rejects.
 fn number(value: &FileValue) -> Option<f32> {
     match value {
         FileValue::Float(float) => Some(*float as f32),

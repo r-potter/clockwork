@@ -8,13 +8,14 @@
 //! technique can't be built with it.
 //!
 //! Its attachments, reads and writes are resolved in [`super::uses`], and
-//! given to its builder with the rest. Bindings, repeats and dispatches
-//! follow, in `graph-techniques`.
+//! its bindings in [`super::bindings`], and given to its builder with the
+//! rest. Repeats and dispatches follow, in `graph-techniques`.
 
 use clockwork_rhi::QueueKind;
 use toml::Spanned;
 
 use super::Resolver;
+use super::bindings::Binding;
 use crate::names::{Named, named};
 use crate::pass::ComputeRecorder;
 use crate::technique_file::{PassEntry, UseEntry};
@@ -153,6 +154,15 @@ impl Resolver {
         };
         let reads = uses(&entry.reads, "reads");
         let writes = uses(&entry.writes, "writes");
+        let bindings: Vec<_> = if kind.allows("bindings", dispatched) {
+            entry
+                .bindings
+                .iter()
+                .map(|binding| self.binding(pass_name, repeated, binding))
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let Some(records) = records else {
             return;
@@ -167,6 +177,7 @@ impl Resolver {
         let colour = colour.into_iter().flatten();
         let reads = reads.into_iter().flatten();
         let writes = writes.into_iter().flatten();
+        let bindings = bindings.into_iter().flatten();
 
         let desc = &mut self.resolved.desc;
         let side_effects = entry
@@ -197,6 +208,13 @@ impl Resolver {
                 for (target, attachment) in colour {
                     builder.colour(target, attachment);
                 }
+                for binding in bindings {
+                    match binding {
+                        Binding::Use(resource, accesses) => builder.bind(resource, accesses),
+                        Binding::Sampler(sampler) => builder.bind_sampler(sampler),
+                        Binding::Constant(constant) => builder.bind_constant(constant),
+                    };
+                }
                 if side_effects {
                     builder.side_effects();
                 }
@@ -212,6 +230,13 @@ impl Resolver {
                 }
                 for (resource, accesses) in writes {
                     builder.write(resource, accesses);
+                }
+                for binding in bindings {
+                    match binding {
+                        Binding::Use(resource, accesses) => builder.bind(resource, accesses),
+                        Binding::Sampler(sampler) => builder.bind_sampler(sampler),
+                        Binding::Constant(constant) => builder.bind_constant(constant),
+                    };
                 }
                 if let Some(queue) = queue {
                     builder.queue(queue);
