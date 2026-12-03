@@ -349,6 +349,17 @@ Outstanding tasks and future work.
 
       Revise design 0003's "Techniques" and "Alternatives considered"
       with the change.
+- [ ] **Revisit push data per stage.** A program's stages share one
+      layout of push data, which the graph fills from a pass's bindings,
+      so loading a technique rejects a program whose stages declare
+      different push data (design 0003, "Techniques"). Vulkan allows it:
+      every stage reads the same bytes, each through its own declaration,
+      so a vertex shader could read only the first fields a fragment
+      shader reads. Revisit it if a technique wants that, such as a
+      vertex stage that takes a prefix of the fragment stage's push data.
+      Checking each stage's fields against the part of the layout it
+      covers, rather than requiring the same fields, would allow it, with
+      a revision of design 0003.
 - [x] **Skip import barriers past the import's shape in `graph-execute`.**
       Done in `crates/frame-graph/src/commands.rs`: turning a plan's
       barriers into the RHI's each frame leaves out one that starts past
