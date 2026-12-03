@@ -10,6 +10,16 @@ use std::ffi::CStr;
 
 use crate::handle::Handle;
 
+/// The directory of the Slang modules the RHI gives shaders to import, such
+/// as `heap.slang`, which reaches the descriptor heaps (design 0002,
+/// "Binding model"). Whatever compiles shaders puts it on their include
+/// path, as the build scripts do, and the frame graph does when it compiles
+/// a technique's programs at run time.
+///
+/// It's this crate's `shaders/` in the source tree, since shaders are
+/// compiled from the source tree until assets are packaged.
+pub const SHADER_INCLUDE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/shaders");
+
 /// A program. Refers to an entry in the backend's program table, and is
 /// stale once destroyed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

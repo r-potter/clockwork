@@ -62,6 +62,14 @@ mod live;
 mod names;
 mod pass;
 mod plans;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "loading techniques, later in `graph-techniques`, compiles their programs"
+    )
+)]
+mod programs;
 mod push_data;
 #[cfg(test)]
 mod random_graphs;

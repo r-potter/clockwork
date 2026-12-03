@@ -1,0 +1,343 @@
+//! Compiling a technique's programs from Slang at run time (design 0003,
+//! "Techniques", R15), by running `slangc`.
+//!
+//! `slangc` is found by the lookup the build scripts and `xtask` use,
+//! included from `clockwork-rhi`'s `build/slangc.rs`, and run with the
+//! options the build scripts give it, so a program compiles at run time
+//! as it would in the build. A shader finds the modules it imports in the
+//! technique's shader directory, `assets/shaders/`, and the RHI's
+//! [`SHADER_INCLUDE_DIR`]. Each program compiles in a job of its own on the
+//! [`WorkerPool`], since each run of `slangc` loads Slang's core module,
+//! which takes most of its time.
+
+#[path = "../../rhi/build/slangc.rs"]
+mod slangc;
+
+use std::ffi::CString;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+use clockwork_rhi::{SHADER_INCLUDE_DIR, ShaderStage};
+
+use crate::WorkerPool;
+use crate::resolve::{EntryPoints, ProgramSource};
+
+/// A program compiled to SPIR-V, ready to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledProgram {
+    /// Its name, which passes and recorders know it by.
+    pub(crate) name: String,
+    /// Its SPIR-V, as words.
+    pub(crate) spirv: Vec<u32>,
+    /// Its stages and their entry points.
+    pub(crate) stages: Vec<(ShaderStage, CString)>,
+}
+
+/// A program that couldn't be compiled, and why: `slangc`'s output, if it
+/// ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProgramError {
+    /// The program's name.
+    pub(crate) program: String,
+    /// What went wrong, which can run to several lines.
+    pub(crate) message: String,
+}
+
+impl fmt::Display for ProgramError {
+    /// Writes `program "name": message`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "program {:?}: {}", self.program, self.message)
+    }
+}
+
+/// The Slang shader compiler, found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Slangc {
+    /// The path to run.
+    path: PathBuf,
+}
+
+impl Slangc {
+    /// Finds `slangc` as the build scripts do: from `SLANGC`, then the
+    /// Vulkan SDK, then `PATH`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message naming every place searched, and how to install
+    /// the compiler, if it's in none of them.
+    pub(crate) fn find() -> Result<Self, String> {
+        slangc::find(
+            slangc::Platform::current(),
+            &slangc::Environment::from_process(),
+            |path| path.is_file(),
+        )
+        .map(|found| Self { path: found.path })
+        .map_err(|not_found| not_found.to_string())
+    }
+
+    /// Compiles `programs`, whose sources are in `shaders`, each in a job of
+    /// its own on `pool`, returning them in the order given.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for each program that fails, in the order given.
+    pub(crate) fn compile_all(
+        &self,
+        pool: &dyn WorkerPool,
+        shaders: &Path,
+        programs: &[ProgramSource],
+    ) -> Result<Vec<CompiledProgram>, Vec<ProgramError>> {
+        let results: Vec<_> = programs.iter().map(|_| Mutex::new(None)).collect();
+        pool.for_each(programs.len(), &|index| {
+            let compiled = self.compile(shaders, &programs[index]);
+            *results[index].lock().expect("no job panics holding it") = Some(compiled);
+        });
+        let results = results.into_iter().map(|result| {
+            result
+                .into_inner()
+                .expect("no job panics holding it")
+                .expect("every job ran")
+        });
+        let (compiled, errors): (Vec<_>, Vec<_>) = results.partition(Result::is_ok);
+        if errors.is_empty() {
+            Ok(compiled.into_iter().map(Result::unwrap).collect())
+        } else {
+            Err(errors.into_iter().map(Result::unwrap_err).collect())
+        }
+    }
+
+    /// Compiles `program`, whose source is in `shaders`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error with `slangc`'s output if the program fails to
+    /// compile, or saying why if `slangc` can't be run, writes something
+    /// that isn't SPIR-V, or an entry point's name can't be passed on.
+    pub(crate) fn compile(
+        &self,
+        shaders: &Path,
+        program: &ProgramSource,
+    ) -> Result<CompiledProgram, ProgramError> {
+        let error = |message: String| ProgramError {
+            program: program.name.clone(),
+            message,
+        };
+        let entry_points = match &program.entry_points {
+            EntryPoints::Raster { vertex, fragment } => vec![
+                (ShaderStage::Vertex, vertex),
+                (ShaderStage::Fragment, fragment),
+            ],
+            EntryPoints::Compute { compute } => vec![(ShaderStage::Compute, compute)],
+        };
+        let stages = entry_points
+            .into_iter()
+            .map(|(stage, name)| {
+                let entry_point = CString::new(name.as_str())
+                    .map_err(|_| error(format!("entry point {name:?} has a nul character")))?;
+                Ok((stage, entry_point))
+            })
+            .collect::<Result<_, _>>()?;
+
+        let source = shaders.join(&program.source);
+        let output = compile_spirv(
+            &self.path,
+            &source,
+            &[shaders, Path::new(SHADER_INCLUDE_DIR)],
+        )
+        .map_err(error)?;
+        let spirv = spirv_words(&output).ok_or_else(|| {
+            error(format!(
+                "slangc wrote {} bytes, which isn't SPIR-V",
+                output.len()
+            ))
+        })?;
+        Ok(CompiledProgram {
+            name: program.name.clone(),
+            spirv,
+            stages,
+        })
+    }
+}
+
+/// SPIR-V's magic number, the first word of every module.
+const SPIRV_MAGIC: u32 = 0x0723_0203;
+
+/// `output` as SPIR-V words, if it's whole words starting with SPIR-V's
+/// magic number in the host's byte order, as `slangc` writes them.
+fn spirv_words(output: &[u8]) -> Option<Vec<u32>> {
+    let (words, rest) = output.as_chunks::<4>();
+    let words: Vec<_> = words.iter().map(|&word| u32::from_ne_bytes(word)).collect();
+    (rest.is_empty() && words.first() == Some(&SPIRV_MAGIC)).then_some(words)
+}
+
+/// Runs `slangc` at `slangc` on `source`, finding the modules it imports in
+/// `includes`, with the options the build scripts use, and returns the
+/// SPIR-V it writes.
+///
+/// # Errors
+///
+/// Returns `slangc`'s output if it fails, or why it couldn't be run.
+fn compile_spirv(slangc: &Path, source: &Path, includes: &[&Path]) -> Result<Vec<u8>, String> {
+    let mut command = Command::new(slangc);
+    command.arg(source);
+    for include in includes {
+        command.arg("-I").arg(include);
+    }
+    // As `clockwork-rhi`'s `build/compile.rs` gives them, but writing to
+    // stdout, so nothing is left on disk. A test checks a program compiles
+    // as the build compiles it.
+    command.args([
+        "-target",
+        "spirv",
+        "-capability",
+        "spvDescriptorHeapEXT",
+        "-o",
+        "-",
+    ]);
+    let output = command
+        .output()
+        .map_err(|err| format!("couldn't run {} ({err})", slangc.display()))?;
+    if output.status.success() {
+        let warnings = String::from_utf8_lossy(&output.stderr);
+        if !warnings.trim().is_empty() {
+            tracing::warn!(
+                "slangc warned compiling {}:\n{}",
+                source.display(),
+                warnings.trim_end()
+            );
+        }
+        Ok(output.stdout)
+    } else {
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        Err(format!(
+            "slangc failed to compile {} ({}):\n{}",
+            source.display(),
+            output.status,
+            diagnostics.trim_end()
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! T0 tests of compiling programs, which run `slangc`, a prerequisite
+    //! of the build.
+
+    use std::fs;
+
+    use super::*;
+    use crate::Serial;
+    use crate::test_shaders;
+
+    /// The source tree's `assets/shaders/`.
+    fn assets() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/shaders")
+    }
+
+    /// A raster program named `name` in `source`, with the entry points the
+    /// test shaders use.
+    fn raster(name: &str, source: &str) -> ProgramSource {
+        ProgramSource {
+            name: name.to_owned(),
+            source: source.to_owned(),
+            entry_points: EntryPoints::Raster {
+                vertex: "vertexMain".to_owned(),
+                fragment: "fragmentMain".to_owned(),
+            },
+        }
+    }
+
+    /// A program compiled at run time is the SPIR-V the build compiles from
+    /// the same source, so the two use the same options, with its stages
+    /// and entry points.
+    #[test]
+    fn programs_compile_as_the_build_compiles_them() {
+        let slangc = Slangc::find().expect("slangc is a prerequisite");
+        let compiled = slangc
+            .compile(&assets(), &raster("triangle", "triangle.slang"))
+            .expect("the triangle compiles");
+
+        assert_eq!(compiled.name, "triangle");
+        assert_eq!(compiled.spirv, test_shaders::triangle().desc().spirv);
+        assert_eq!(
+            compiled.stages,
+            [
+                (ShaderStage::Vertex, c"vertexMain".to_owned()),
+                (ShaderStage::Fragment, c"fragmentMain".to_owned()),
+            ]
+        );
+    }
+
+    /// Output is SPIR-V only if it's whole words starting with the magic
+    /// number, so text `slangc` writes isn't taken for it.
+    #[test]
+    fn spirv_starts_with_the_magic_number() {
+        let module: Vec<u8> = [SPIRV_MAGIC, 0x0001_0600]
+            .iter()
+            .flat_map(|word| word.to_ne_bytes())
+            .collect();
+        assert_eq!(spirv_words(&module), Some(vec![SPIRV_MAGIC, 0x0001_0600]));
+        assert_eq!(spirv_words(b"not SPIR-V"), None);
+        assert_eq!(spirv_words(b"text"), None);
+        assert_eq!(spirv_words(&module[..6]), None);
+        assert_eq!(spirv_words(&[]), None);
+    }
+
+    /// Programs compile in a job each, and come back in the order given, or
+    /// every program that fails is reported, in that order, with
+    /// `slangc`'s output.
+    #[test]
+    fn every_program_that_fails_is_reported() {
+        let shaders =
+            std::env::temp_dir().join(format!("clockwork-programs-{}", std::process::id()));
+        fs::create_dir_all(&shaders).unwrap();
+        fs::copy(
+            assets().join("triangle.slang"),
+            shaders.join("triangle.slang"),
+        )
+        .unwrap();
+        fs::write(shaders.join("broken.slang"), "this isn't Slang\n").unwrap();
+        let slangc = Slangc::find().expect("slangc is a prerequisite");
+
+        let compiled = slangc
+            .compile_all(
+                &Serial,
+                &shaders,
+                &[
+                    raster("first", "triangle.slang"),
+                    raster("second", "triangle.slang"),
+                ],
+            )
+            .expect("both compile");
+        let names: Vec<_> = compiled
+            .iter()
+            .map(|program| program.name.as_str())
+            .collect();
+        assert_eq!(names, ["first", "second"]);
+
+        let errors = slangc
+            .compile_all(
+                &Serial,
+                &shaders,
+                &[
+                    raster("broken", "broken.slang"),
+                    raster("triangle", "triangle.slang"),
+                    raster("missing", "missing.slang"),
+                ],
+            )
+            .expect_err("two programs fail");
+        fs::remove_dir_all(&shaders).unwrap();
+        let programs: Vec<_> = errors.iter().map(|error| error.program.as_str()).collect();
+        assert_eq!(programs, ["broken", "missing"]);
+        for (error, source) in errors.iter().zip(["broken.slang", "missing.slang"]) {
+            assert!(
+                error.message.starts_with("slangc failed to compile")
+                    && error.message.contains(source)
+                    && error.message.lines().count() > 1,
+                "{error}"
+            );
+        }
+    }
+}

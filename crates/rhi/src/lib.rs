@@ -85,7 +85,7 @@ pub use copy::{TextureCopy, TextureDataLayout, TransferGranularity};
 pub use descriptor::{DescriptorIndex, HeapKind};
 pub use error::{RhiError, RhiResult};
 pub use present::{PresentDesc, SurfaceImage};
-pub use program::{Program, ProgramDesc, ShaderStage};
+pub use program::{Program, ProgramDesc, SHADER_INCLUDE_DIR, ShaderStage};
 pub use queue::{CommandBuffer, GpuTimepoint, Queue, QueueId, SubmitDesc};
 pub use render_pass::{ColorAttachment, DepthAttachment, LoadOp, RenderPassDesc, StoreOp};
 pub use render_state::{
