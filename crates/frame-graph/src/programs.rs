@@ -8,20 +8,25 @@
 //! technique's shader directory, `assets/shaders/`, and the RHI's
 //! [`SHADER_INCLUDE_DIR`]. Each program compiles in a job of its own on the
 //! [`WorkerPool`], since each run of `slangc` loads Slang's core module,
-//! which takes most of its time.
+//! which takes most of its time. `slangc` writes each program's reflection
+//! too, from which its push data's fields are read, in [`reflection`].
 
+mod reflection;
 #[path = "../../rhi/build/slangc.rs"]
 mod slangc;
 
 use std::ffi::CString;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{self, Command};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::{env, fs};
 
 use clockwork_rhi::{SHADER_INCLUDE_DIR, ShaderStage};
 
 use crate::WorkerPool;
+use crate::push_data::PushField;
 use crate::resolve::{EntryPoints, ProgramSource};
 
 /// A program compiled to SPIR-V, ready to create.
@@ -33,6 +38,8 @@ pub(crate) struct CompiledProgram {
     pub(crate) spirv: Vec<u32>,
     /// Its stages and their entry points.
     pub(crate) stages: Vec<(ShaderStage, CString)>,
+    /// The fields of its push data, in order, from its reflection.
+    pub(crate) push_data: Vec<PushField>,
 }
 
 /// A program that couldn't be compiled, and why: `slangc`'s output, if it
@@ -114,7 +121,8 @@ impl Slangc {
     ///
     /// Returns an error with `slangc`'s output if the program fails to
     /// compile, or saying why if `slangc` can't be run, writes something
-    /// that isn't SPIR-V, or an entry point's name can't be passed on.
+    /// that isn't SPIR-V or reflection that can't be read, or an entry
+    /// point's name can't be passed on.
     pub(crate) fn compile(
         &self,
         shaders: &Path,
@@ -141,12 +149,13 @@ impl Slangc {
             .collect::<Result<_, _>>()?;
 
         let source = shaders.join(&program.source);
-        let output = compile_spirv(
+        let (output, reflection) = compile_spirv(
             &self.path,
             &source,
             &[shaders, Path::new(SHADER_INCLUDE_DIR)],
         )
         .map_err(error)?;
+        let push_data = reflection::push_data(&reflection).map_err(error)?;
         let spirv = spirv_words(&output).ok_or_else(|| {
             error(format!(
                 "slangc wrote {} bytes, which isn't SPIR-V",
@@ -157,6 +166,7 @@ impl Slangc {
             name: program.name.clone(),
             spirv,
             stages,
+            push_data,
         })
     }
 }
@@ -174,20 +184,34 @@ fn spirv_words(output: &[u8]) -> Option<Vec<u32>> {
 
 /// Runs `slangc` at `slangc` on `source`, finding the modules it imports in
 /// `includes`, with the options the build scripts use, and returns the
-/// SPIR-V it writes.
+/// SPIR-V it writes, and its reflection, as JSON.
 ///
 /// # Errors
 ///
-/// Returns `slangc`'s output if it fails, or why it couldn't be run.
-fn compile_spirv(slangc: &Path, source: &Path, includes: &[&Path]) -> Result<Vec<u8>, String> {
+/// Returns `slangc`'s output if it fails, or why it couldn't be run or its
+/// reflection read.
+fn compile_spirv(
+    slangc: &Path,
+    source: &Path,
+    includes: &[&Path],
+) -> Result<(Vec<u8>, String), String> {
+    /// How many runs of `slangc` this process has started, which names
+    /// each run's reflection file.
+    static RUNS: AtomicU32 = AtomicU32::new(0);
+    // The SPIR-V goes to stdout, so the reflection goes to a file of its
+    // own, which is removed once it's read.
+    let run = RUNS.fetch_add(1, Ordering::Relaxed);
+    let reflection =
+        env::temp_dir().join(format!("clockwork-reflection-{}-{run}.json", process::id()));
+
     let mut command = Command::new(slangc);
     command.arg(source);
     for include in includes {
         command.arg("-I").arg(include);
     }
-    // As `clockwork-rhi`'s `build/compile.rs` gives them, but writing to
-    // stdout, so nothing is left on disk. A test checks a program compiles
-    // as the build compiles it.
+    // As `clockwork-rhi`'s `build/compile.rs` gives them, but writing the
+    // SPIR-V to stdout. A test checks a program compiles as the build
+    // compiles it.
     command.args([
         "-target",
         "spirv",
@@ -196,9 +220,12 @@ fn compile_spirv(slangc: &Path, source: &Path, includes: &[&Path]) -> Result<Vec
         "-o",
         "-",
     ]);
-    let output = command
-        .output()
-        .map_err(|err| format!("couldn't run {} ({err})", slangc.display()))?;
+    command.arg("-reflection-json").arg(&reflection);
+    let output = command.output();
+    let json = fs::read_to_string(&reflection);
+    // It's left out if `slangc` fails, so there may be nothing to remove.
+    let _ = fs::remove_file(&reflection);
+    let output = output.map_err(|err| format!("couldn't run {} ({err})", slangc.display()))?;
     if output.status.success() {
         let warnings = String::from_utf8_lossy(&output.stderr);
         if !warnings.trim().is_empty() {
@@ -208,7 +235,13 @@ fn compile_spirv(slangc: &Path, source: &Path, includes: &[&Path]) -> Result<Vec
                 warnings.trim_end()
             );
         }
-        Ok(output.stdout)
+        let json = json.map_err(|err| {
+            format!(
+                "slangc compiled {} but its reflection couldn't be read ({err})",
+                source.display()
+            )
+        })?;
+        Ok((output.stdout, json))
     } else {
         let diagnostics = String::from_utf8_lossy(&output.stderr);
         Err(format!(
@@ -283,6 +316,53 @@ mod tests {
         assert_eq!(spirv_words(b"text"), None);
         assert_eq!(spirv_words(&module[..6]), None);
         assert_eq!(spirv_words(&[]), None);
+    }
+
+    /// A program's push data is read from its reflection: the name, offset
+    /// and size of each field, in order, past padding.
+    #[test]
+    fn push_data_is_read_from_reflection() {
+        let shaders =
+            std::env::temp_dir().join(format!("clockwork-push-data-{}", std::process::id()));
+        fs::create_dir_all(&shaders).unwrap();
+        fs::write(
+            shaders.join("push_data.slang"),
+            "import heap;\n\
+             struct PushData { ResourceIndex<Texture2D<float4>> source; float4* lights; \
+             SamplerIndex sampler; float strength; float4 tint; };\n\
+             [[vk::push_constant]] ConstantBuffer<PushData> push;\n\
+             [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {\n\
+             float4 light = *push.lights;\n\
+             *push.lights = push.source.get().SampleLevel(push.sampler.get(), float2(0), 0) \
+             * light * push.strength + push.tint; }\n",
+        )
+        .unwrap();
+        let program = ProgramSource {
+            name: "push data".to_owned(),
+            source: "push_data.slang".to_owned(),
+            entry_points: EntryPoints::Compute {
+                compute: "main".to_owned(),
+            },
+        };
+        let slangc = Slangc::find().expect("slangc is a prerequisite");
+        let compiled = slangc.compile(&shaders, &program);
+        fs::remove_dir_all(&shaders).unwrap();
+
+        let field = |name: &str, offset, size| PushField {
+            name: name.to_owned(),
+            offset,
+            size,
+        };
+        assert_eq!(
+            compiled.expect("the program compiles").push_data,
+            [
+                field("source", 0, 4),
+                field("lights", 8, 8),
+                field("sampler", 16, 4),
+                field("strength", 20, 4),
+                field("tint", 32, 16),
+            ]
+        );
     }
 
     /// Programs compile in a job each, and come back in the order given, or
