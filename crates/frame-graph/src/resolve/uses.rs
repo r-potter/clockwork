@@ -1,21 +1,24 @@
-//! Resolving a pass's uses of resources: its colour and depth attachments.
-//! What it reads and writes other than through them follows, in
-//! `graph-techniques`.
+//! Resolving a pass's uses of resources: its colour and depth attachments,
+//! and what it reads and writes other than through them.
 //!
-//! An attachment names a texture the file declares, or the output, and a
-//! mip and layer of it. A mip is a number, or, in a pass repeated with
-//! `for-each-mip`, the `"current"` or `"previous"` one, relative to each
-//! repetition, which compiling checks names the texture the pass is
-//! repeated for.
+//! A use names a texture or buffer the file declares, or the output. A
+//! texture's use names one mip, a range of them, or all of them, and its
+//! layers. A mip is a number, or, in a pass repeated with `for-each-mip`,
+//! the `"current"` or `"previous"` one, relative to each repetition, which
+//! compiling checks names the texture the pass is repeated for. A buffer is
+//! used whole. Whether a use's accesses read or write as it says, and suit
+//! its pass, is left to compiling, as for a description built in Rust.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
+use clockwork_rhi::{AccessSet, Subresource};
 use toml::Spanned;
 
 use super::{Resolver, count, number};
-use crate::desc::TextureId;
-use crate::pass::{Attachment, AttachmentTarget, RelativeMip, TargetMip};
-use crate::technique_file::{AttachmentEntry, FileValue};
+use crate::desc::{BufferId, TextureId};
+use crate::pass::{Attachment, AttachmentTarget, RelativeMip, RepeatedUse, ResourceUse, TargetMip};
+use crate::technique_file::{AttachmentEntry, FileValue, UseEntry};
 
 /// A mip, as a pass names it.
 enum Mip {
@@ -114,6 +117,110 @@ impl Resolver {
         resolved
     }
 
+    /// A use of a texture or buffer by the pass `pass`, which is repeated for
+    /// each mip if `repeated`, with its accesses.
+    pub(super) fn resource_use(
+        &mut self,
+        pass: &str,
+        repeated: bool,
+        resource_use: &Spanned<UseEntry>,
+    ) -> Option<(ResourceUse, AccessSet)> {
+        let entry = resource_use.as_ref();
+        let resource = match (&entry.texture, &entry.buffer) {
+            (Some(texture), None) => self.texture_use(pass, repeated, texture, entry),
+            (None, Some(buffer)) => self.buffer_use(pass, buffer, entry),
+            (Some(_), Some(buffer)) => {
+                self.error(
+                    buffer.span(),
+                    format!("a use in pass {pass:?} names a `texture` and a `buffer`: give one"),
+                );
+                None
+            }
+            (None, None) => {
+                self.error(
+                    resource_use.span(),
+                    format!("a use in pass {pass:?} names no `texture` or `buffer`"),
+                );
+                None
+            }
+        };
+        let accesses = self.accesses(&entry.access);
+        Some((resource?, accesses?))
+    }
+
+    /// A use of `texture`: one mip, a range of mips or all of them, and a
+    /// range of layers or all of them.
+    fn texture_use(
+        &mut self,
+        pass: &str,
+        repeated: bool,
+        texture: &Spanned<String>,
+        entry: &UseEntry,
+    ) -> Option<ResourceUse> {
+        let id = self.texture_id(pass, texture);
+        let mips = match (&entry.mip, &entry.mips) {
+            (Some(_), Some(mips)) => {
+                self.error(
+                    mips.span(),
+                    format!(
+                        "a use of texture {:?} in pass {pass:?} has a `mip` and `mips`: give one",
+                        texture.as_ref()
+                    ),
+                );
+                None
+            }
+            (Some(mip), None) => self.mip(pass, repeated, mip).map(|mip| match mip {
+                Mip::Index(mip) => Ok(mip..mip.saturating_add(1)),
+                Mip::Relative(mip) => Err(mip),
+            }),
+            (None, Some(mips)) => self.range(pass, "mips", mips).map(Ok),
+            (None, None) => Some(Ok(0..Subresource::REMAINING)),
+        };
+        let layers = match &entry.layers {
+            Some(layers) => self.range(pass, "layers", layers),
+            None => Some(0..Subresource::REMAINING),
+        };
+        let (texture, layers) = (id?, layers?);
+        Some(match mips? {
+            Ok(mips) => ResourceUse::Texture(texture.subresource(Subresource { mips, layers })),
+            Err(mip) => ResourceUse::Repeated(RepeatedUse {
+                texture,
+                mip,
+                layers,
+            }),
+        })
+    }
+
+    /// A use of `buffer`, which is used whole, so has no mips or layers.
+    fn buffer_use(
+        &mut self,
+        pass: &str,
+        buffer: &Spanned<String>,
+        entry: &UseEntry,
+    ) -> Option<ResourceUse> {
+        let parts = [
+            ("mip", entry.mip.as_ref().map(Spanned::span)),
+            ("mips", entry.mips.as_ref().map(Spanned::span)),
+            ("layers", entry.layers.as_ref().map(Spanned::span)),
+        ];
+        let mut whole = true;
+        for (key, span) in parts {
+            if let Some(span) = span {
+                self.error(
+                    span,
+                    format!(
+                        "a use of buffer {:?} in pass {pass:?} has `{key}`, but a buffer is used \
+                         whole",
+                        buffer.as_ref()
+                    ),
+                );
+                whole = false;
+            }
+        }
+        let id = self.buffer_id(pass, buffer);
+        whole.then_some(ResourceUse::Buffer(id?))
+    }
+
     /// A mip: a number, or `"current"` or `"previous"` in a pass repeated
     /// for each mip, if `repeated`.
     fn mip(&mut self, pass: &str, repeated: bool, mip: &Spanned<FileValue>) -> Option<Mip> {
@@ -154,9 +261,31 @@ impl Resolver {
         }
     }
 
+    /// A range of a use's `key`, its mips or layers, written as `[first,
+    /// last]`, both included.
+    fn range(&mut self, pass: &str, key: &str, range: &Spanned<[u32; 2]>) -> Option<Range<u32>> {
+        let [first, last] = *range.as_ref();
+        if first > last {
+            self.error(
+                range.span(),
+                format!(
+                    "a use in pass {pass:?} has `{key}` from {first} back to {last}: give the \
+                     first, then the last"
+                ),
+            );
+            return None;
+        }
+        Some(first..last.saturating_add(1))
+    }
+
     /// The ID of the texture `name`, which the pass `pass` uses.
     fn texture_id(&mut self, pass: &str, name: &Spanned<String>) -> Option<TextureId> {
         self.id(|resolver| &resolver.texture_ids, "texture", pass, name)
+    }
+
+    /// The ID of the buffer `name`, which the pass `pass` uses.
+    fn buffer_id(&mut self, pass: &str, name: &Spanned<String>) -> Option<BufferId> {
+        self.id(|resolver| &resolver.buffer_ids, "buffer", pass, name)
     }
 
     /// The ID of the `kind` of resource `name`, which the pass `pass` uses,
@@ -186,10 +315,10 @@ impl Resolver {
 
 #[cfg(test)]
 mod tests {
-    use clockwork_rhi::{Extent3d, Format};
+    use clockwork_rhi::{Access, Extent3d, Format, Subresource};
 
     use crate::desc::{GraphDesc, MipCount, TextureSize, TransientTexture};
-    use crate::pass::Attachment;
+    use crate::pass::{Attachment, ComputeRecorder};
     use crate::resolve::tests::{errors, resolve_text};
 
     /// Every form of attachment resolves to what the API would build:
@@ -310,6 +439,149 @@ depth = { texture = "scene", mip = "current", load = { clear = [1.0] } }
                  no \"current\" mip",
                 "test.toml:16:54: an attachment's `load` is \"keep\", \"discard\" or { clear = \
                  depth }",
+            ]
+        );
+    }
+
+    /// Every form of read and write resolves to what the API would build:
+    /// one mip, a range of mips and layers, a whole texture, relative mips
+    /// in a repeated pass, the output, and a buffer.
+    #[test]
+    fn reads_and_writes_resolve() {
+        let resolved = resolve_text(
+            r#"
+[textures.scene]
+format = "rgba16-float"
+size = "output"
+
+[textures.bloom]
+format = "rgba16-float"
+size = [64, 64]
+mips = "full"
+
+[buffers.particles]
+size = 1024
+
+[[passes]]
+name = "draw"
+kind = "raster"
+recorder = "draw"
+reads = [{ buffer = "particles", access = "vertex-shader-read" }]
+
+[[passes]]
+name = "simulate"
+kind = "compute"
+recorder = "simulate"
+reads = [{ texture = "bloom", mips = [2, 4], layers = [0, 0], access = "compute-shader-read" }]
+writes = [{ buffer = "particles", access = ["compute-shader-read", "compute-shader-write"] }]
+
+[[passes]]
+name = "downsample"
+kind = "compute"
+recorder = "downsample"
+for-each-mip = { texture = "bloom", direction = "down" }
+reads = [{ texture = "bloom", mip = "previous", access = "compute-shader-read" }]
+writes = [{ texture = "bloom", mip = "current", access = "compute-shader-write" }]
+
+[[passes]]
+name = "copy"
+kind = "transfer"
+recorder = "copy"
+reads = [{ texture = "scene", mip = 0, access = "copy-read" }]
+writes = [{ texture = "output", access = "copy-write" }]
+"#,
+        )
+        .expect("the reads and writes resolve");
+
+        let mut desc = GraphDesc::new("test");
+        let scene = desc.transient_texture(
+            "scene",
+            TransientTexture::new(Format::Rgba16Float, TextureSize::Output { scale: 1.0 }),
+        );
+        let bloom = desc.transient_texture(
+            "bloom",
+            TransientTexture {
+                mips: MipCount::Full,
+                ..TransientTexture::new(
+                    Format::Rgba16Float,
+                    TextureSize::Fixed(Extent3d::new_2d(64, 64)),
+                )
+            },
+        );
+        let particles = desc.transient_buffer("particles", 1024);
+        desc.raster_pass("draw", "draw")
+            .read(particles, Access::VertexShaderRead);
+        desc.compute_pass("simulate", ComputeRecorder::recorder("simulate"))
+            .read(
+                bloom.subresource(Subresource {
+                    mips: 2..5,
+                    layers: 0..1,
+                }),
+                Access::ComputeShaderRead,
+            )
+            .write(
+                particles,
+                Access::ComputeShaderRead | Access::ComputeShaderWrite,
+            );
+        desc.compute_pass("downsample", ComputeRecorder::recorder("downsample"))
+            .read(bloom.previous_mip(), Access::ComputeShaderRead)
+            .write(bloom.current_mip(), Access::ComputeShaderWrite);
+        let output = desc.output();
+        desc.transfer_pass("copy", "copy")
+            .read(scene.mip(0), Access::CopyRead)
+            .write(output, Access::CopyWrite);
+        assert_eq!(resolved.desc, desc);
+    }
+
+    /// Every mistake in a read or write is reported, at the value it's
+    /// about, in the order they're written. A use of a texture with a
+    /// mistake of its own isn't reported for it.
+    #[test]
+    fn read_and_write_mistakes_are_reported() {
+        let text = r#"[textures.scene]
+format = "rgba8-unorm"
+size = "output"
+
+[textures.broken]
+format = "rgba8-unorm"
+
+[buffers.particles]
+size = 64
+
+[[passes]]
+name = "draw"
+kind = "raster"
+recorder = "draw"
+reads = [
+  { texture = "scene", mip = 0, mips = [0, 1], access = "fragment-shader-read" },
+  { texture = "scene", layers = [2, 1], access = "fragment-shader-read" },
+  { buffer = "particles", mip = 0, access = "vertex-shader-read" },
+  { texture = "scene", buffer = "particles", access = "vertex-shader-read" },
+  { access = "vertex-shader-read" },
+  { texture = "broken", mip = -1, access = "vertex-shader-read" },
+  { buffer = "unknown", access = "vertex-shader-read" },
+]
+writes = [{ texture = "scene", mip = "current", access = "copy-write" }]
+"#;
+        assert_eq!(
+            errors(text),
+            [
+                "test.toml:5:1: texture \"broken\" has no `size`",
+                "test.toml:16:40: a use of texture \"scene\" in pass \"draw\" has a `mip` and \
+                 `mips`: give one",
+                "test.toml:17:33: a use in pass \"draw\" has `layers` from 2 back to 1: give the \
+                 first, then the last",
+                "test.toml:18:33: a use of buffer \"particles\" in pass \"draw\" has `mip`, but a \
+                 buffer is used whole",
+                "test.toml:19:33: a use in pass \"draw\" names a `texture` and a `buffer`: give \
+                 one",
+                "test.toml:20:3: a use in pass \"draw\" names no `texture` or `buffer`",
+                "test.toml:21:31: a mip is a number, or \"current\" or \"previous\" in a pass \
+                 repeated with `for-each-mip`",
+                "test.toml:22:14: pass \"draw\" uses buffer \"unknown\", which the file doesn't \
+                 declare",
+                "test.toml:24:38: pass \"draw\" isn't repeated with `for-each-mip`, so it has \
+                 no \"current\" mip",
             ]
         );
     }
