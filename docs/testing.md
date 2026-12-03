@@ -44,7 +44,7 @@ Check out the repository with Git's defaults: `.gitattributes` keeps every text 
 
 ### How `slangc` is found
 
-Both build scripts and `cargo xtask check` use the same lookup (`crates/rhi/build/slangc.rs`), in this order:
+The build scripts, `cargo xtask check`, and the frame graph, which compiles techniques' programs at run time, use the same lookup (`crates/rhi/build/slangc.rs`), in this order:
 1. `SLANGC`, if set: the path to `slangc`, used as given
 2. the Vulkan SDK: `$VULKAN_SDK/bin/slangc` on Linux, `%VULKAN_SDK%\Bin\slangc.exe` on Windows
 3. each directory on `PATH`
