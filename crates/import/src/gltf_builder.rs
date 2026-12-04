@@ -116,6 +116,20 @@ impl GltfBuilder {
         )
     }
 
+    /// Adds an accessor of `values` as [`Self::accessor`] does, marked
+    /// `normalized`, as glTF requires integer UVs and colours to be, and
+    /// returns its index.
+    pub(crate) fn normalised_accessor<T: NoUninit>(
+        &mut self,
+        values: &[T],
+        component_type: u32,
+        kind: &str,
+    ) -> usize {
+        let accessor = self.accessor(values, component_type, kind);
+        self.set_in("accessors", accessor, "normalized", json!(true));
+        accessor
+    }
+
     /// The document as a `.gltf` file's JSON. A binary chunk isn't written.
     pub(crate) fn gltf(&self) -> Vec<u8> {
         serde_json::to_vec(&self.root).expect("a JSON value can be written")
