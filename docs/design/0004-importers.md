@@ -80,7 +80,7 @@ Three crates, rather than the one `crates/assets` that ADR 0001 planned:
 
 | Crate | Contents | Depends on |
 |---|---|---|
-| `clockwork-assets` (`crates/assets`) | Asset access: `AssetPath`, the `Source` trait, `DirectorySource` and `MemorySource` | `clockwork-diagnostics` |
+| `clockwork-assets` (`crates/assets`) | Asset access: `AssetPath`, the `Source` trait, `DirectorySource` and `MemorySource` | Nothing |
 | `clockwork-scene` (`crates/scene`) | The scene model: plain data, and the world transforms and bounds derived from it | `glam` |
 | `clockwork-import` (`crates/import`) | The importers: glTF now, USD in its later slice | `clockwork-assets`, `clockwork-scene`, `clockwork-diagnostics`, `gltf`, `image`, `mikktspace`, `base64`, `percent-encoding` |
 
@@ -661,3 +661,4 @@ Filled in at close-out.
 |---|---|
 | 2026-12-04 | Proposed |
 | 2026-12-04 | Accepted. Its open questions are resolved as proposed: the model keeps photometric light units, mips are made by the renderer, and CI runs the samples on every PR ("Open questions", "Resolved in review") |
+| 2026-12-04 | Revised during `import-assets`: `clockwork-assets` depends on nothing, since it logs nothing and its tests need no `TestSession`. An `AssetPath` has no `:` anywhere, rather than no drive letter, since a `:` also starts a URI's scheme and can't be in a Windows file name. It also rejects what Windows reads differently from Linux, so a path names the same file on both: the other characters Windows doesn't allow in file names, `<>"|?*` and control characters; a component that ends in `.` or a space, which Windows drops; and a device's name, such as `nul` or `con.png`. Anything else, such as spaces, punctuation and non-ASCII names, is accepted, since imported files use them. A reference that ends in `.` or `..` names a directory, so it doesn't resolve ("Architecture", "API") |

@@ -1,0 +1,12 @@
+[package]
+name = "clockwork-assets"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Asset access (design 0004): the paths that name assets, and the sources
+# they're read from. It has no dependencies, so the frame graph, which reads
+# its techniques through it, builds nothing more for it.
