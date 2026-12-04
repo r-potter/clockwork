@@ -61,10 +61,6 @@ impl ImportError {
     /// parser's `message` in R13's form: no trailing punctuation, and a
     /// lowercase first letter, unless it begins an acronym such as `JSON`.
     /// An empty message becomes "it isn't valid glTF".
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the glTF importer, in a later PR, parses")
-    )]
     pub(crate) fn parse(asset: String, message: &str) -> Self {
         let message = message.trim_end_matches(|c: char| c.is_whitespace() || ".;:".contains(c));
         let mut chars = message.chars();

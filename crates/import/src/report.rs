@@ -125,10 +125,14 @@ pub enum SkippedFeature {
     /// A primitive, such as one of points or lines, or one whose data is
     /// out of range.
     Primitive,
-    /// A node in no imported scene.
+    /// A node in no scene, with its descendants, which are reported with
+    /// it rather than each on its own.
     Node,
     /// A scene other than the one imported.
     Scene,
+    /// A node's transform, such as one with a value that isn't finite,
+    /// so the node is placed at its parent's origin.
+    Transform,
 }
 
 impl fmt::Display for SkippedFeature {
@@ -140,8 +144,9 @@ impl fmt::Display for SkippedFeature {
             Self::MorphTargets => write!(f, "morph targets"),
             Self::Attribute { name } => write!(f, "attribute {name}"),
             Self::Primitive => write!(f, "primitive"),
-            Self::Node => write!(f, "node"),
+            Self::Node => write!(f, "node and its descendants"),
             Self::Scene => write!(f, "scene"),
+            Self::Transform => write!(f, "transform"),
         }
     }
 }
@@ -241,8 +246,9 @@ mod tests {
             (SkippedFeature::Skin, "skin"),
             (SkippedFeature::MorphTargets, "morph targets"),
             (SkippedFeature::Primitive, "primitive"),
-            (SkippedFeature::Node, "node"),
+            (SkippedFeature::Node, "node and its descendants"),
             (SkippedFeature::Scene, "scene"),
+            (SkippedFeature::Transform, "transform"),
         ];
         for (feature, text) in features {
             assert_eq!(feature.to_string(), text);
