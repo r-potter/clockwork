@@ -2,9 +2,9 @@
 //! of assets, with technique files, and Slang shaders in `shaders/`.
 //!
 //! Techniques are read through [`Assets::read_text`], the one function the
-//! asset system `0006-importers` designs will replace with reads from its
-//! own sources, such as packages. `slangc` reads shaders itself, from
-//! [`Assets::shaders`].
+//! asset access `0004-importers` designs will replace, and `0006-assets`
+//! will extend to other sources, such as packages. `slangc` reads shaders
+//! itself, from [`Assets::shaders`].
 
 use std::fs;
 use std::io;

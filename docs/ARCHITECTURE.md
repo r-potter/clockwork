@@ -44,6 +44,7 @@ flowchart TD
     import --> scene
     scene --> ecs
     ecs -- "extracted render snapshot" --> renderer
+    scene -. "render snapshot, until the ECS exists" .-> renderer
     renderer --> graph
     graph --> rhi
     rhi --> vulkan
@@ -53,11 +54,12 @@ flowchart TD
 |---|---|---|
 | Render hardware interface | Object-safe, backend-agnostic API for GPU resources, programs, queues, command encoding and presentation. Vulkan is the only backend. | `0002-rhi` |
 | Frame graph | Loads technique descriptions, compiles them into an execution plan with all synchronization, queue assignment and transient lifetimes derived, and executes the plan through the RHI. | `0003-frame-graph` |
-| Input and camera | Translates platform events into engine input, maps devices to actions, and provides camera controllers. Records and replays input. | `0004-input` |
-| Entity-component system | Archetype storage, queries, deferred structural changes, a parallel scheduler, hierarchy and transforms, and extraction for the renderer. | `0005-ecs` |
-| Asset importers | Read glTF and USD into a format-agnostic, normalised scene, with a report of everything that wasn't imported. | `0006-importers` |
-| Renderer and PBR | Turns the extracted scene into frame graph inputs. The Slang shading library: BSDFs, lights, materials, image-based lighting, shadows and tone mapping. | `0007-pbr` |
-| Scripting | Embeds Lua through `mlua`. Bindings for the ECS, input and scenes, with hot reload and sandboxing. | `0008-scripting` |
+| Input and camera | Translates platform events into engine input, maps devices to actions, and provides camera controllers. Records and replays input. | `0007-input` |
+| Entity-component system | Archetype storage, queries, deferred structural changes, a parallel scheduler, hierarchy and transforms, and extraction for the renderer. | `0008-ecs` |
+| Asset importers | Read glTF and USD into a format-agnostic, normalised scene, with a report of everything that wasn't imported. | `0004-importers` |
+| Asset system | Reads assets from where they're stored, the file system and later packages, away from the frame loop. Reloads them when they change, and caches processed forms, such as compressed textures. `0004-importers` designs reading files, and where the asset system sits in the diagram. | `0004-importers`, `0006-assets` |
+| Renderer and PBR | Turns the render snapshot into frame graph inputs. The Slang shading library: BSDFs, lights, materials, image-based lighting, shadows and tone mapping. | `0005-scene-rendering`, `0009-pbr` |
+| Scripting | Embeds Lua through `mlua`. Bindings for the ECS, input and scenes, with hot reload and sandboxing. | `0010-scripting` |
 | Diagnostics (cross-cutting) | Sessions, attribution of log events to sessions, and the layers that count them in the application and fail tests on them. Every subsystem may use it. It depends on nothing else in the engine. | `0001-foundations` |
 
 ## Dependency rules
@@ -68,12 +70,13 @@ Arrows in the diagram are the only dependencies allowed. Each subsystem is a cra
 - **The frame graph doesn't know about scenes.** It knows passes, resources and accesses. The renderer is the layer that knows what a mesh or a light is.
 - **The ECS doesn't know about rendering.** Rendering reads from it only through extraction, so simulation never waits on the GPU.
 - **Importers don't know about the ECS or the GPU.** They produce a scene model, which is spawned into the ECS separately. This keeps importers testable against files alone.
+- **The renderer knows only the render snapshot.** Until the ECS exists, the snapshot is built from the scene model, the dotted arrow, which is interim. Extraction from the ECS then replaces the code that builds it, and the renderer is unchanged. See [ADR 0007](decisions/0007-render-scenes-before-the-ecs.md).
 - **Only the platform layer (`src/main.rs` today) uses winit types.** Input receives engine events translated from them. Only the root package depends on `winit`.
 - **Diagnostics sits below everything.** Every subsystem may depend on `clockwork-diagnostics`, and it depends on no subsystem. It isn't drawn in the diagram, because every box would point at it.
 
 The rules within a crate, such as the Vulkan backend's being private to the RHI, are checked in review.
 
-## Frame lifecycle (*provisional*: settled by `0004-input`, `0005-ecs` and `0003-frame-graph`)
+## Frame lifecycle (*provisional*: settled by `0007-input`, `0008-ecs` and `0003-frame-graph`)
 
 ```mermaid
 sequenceDiagram
@@ -94,7 +97,7 @@ sequenceDiagram
     G->>P: present
 ```
 
-Extraction is the boundary that lets simulation for frame N+1 overlap with recording frame N. Whether the first version overlaps them, or runs them in sequence on one thread, is decided in `0005-ecs`.
+Extraction is the boundary that lets simulation for frame N+1 overlap with recording frame N. Whether the first version overlaps them, or runs them in sequence on one thread, is decided in `0008-ecs`. Until then, the application builds the snapshot from a loaded scene once, and renders it each frame (ADR 0007).
 
 ## Diagnostics and logging levels
 
@@ -111,7 +114,7 @@ The levels are a contract across the whole engine:
 
 Any unexpected `WARN` or `ERROR` fails the test that caused it, and fails the application's smoke runs (`--fail-on-warnings`). Logging a normal condition at `WARN` is therefore a bug.
 
-## Threading model (*provisional*: settled by `0005-ecs`)
+## Threading model (*provisional*: settled by `0008-ecs`)
 
 - The platform event loop runs on the main thread, as winit requires on some platforms.
 - The ECS scheduler runs systems on a pool of worker threads.
@@ -149,7 +152,7 @@ xtask/                          developer tooling: cargo xtask check, cargo xtas
 docs/                           this document, designs, decisions, and the testing guide
 ```
 
-Each later subsystem's design names its crate: the frame graph (`0003-frame-graph`), input (`0004-input`), the ECS (`0005-ecs`), the asset importers (`0006-importers`), the renderer (`0006-importers`, `0007-pbr`) and scripting (`0008-scripting`). The importers are a crate of their own, `crates/assets/`, to keep `openusd`'s compile out of the engine's rebuilds. Small checked-in test fixtures will go in `testdata/`.
+Each later subsystem's design names its crate: the frame graph (`0003-frame-graph`), the asset importers (`0004-importers`), the renderer (`0005-scene-rendering`, `0009-pbr`), the asset system (`0004-importers`, `0006-assets`), input (`0007-input`), the ECS (`0008-ecs`) and scripting (`0010-scripting`). The importers are a crate of their own, `crates/assets/`, to keep `openusd`'s compile out of the engine's rebuilds. Small checked-in test fixtures will go in `testdata/`.
 
 ## Roadmap
 
@@ -159,14 +162,20 @@ Each step is a design document, accepted before any implementation, then a serie
 |---|---|---|
 | 0 | [`0001-foundations`](design/0001-foundations.md): design process, diagnostics and test harness, Vulkan 1.4 bindings, checks and CI | Implemented |
 | 1 | [`0002-rhi`](design/0002-rhi.md): render hardware interface | Implemented |
-| 2 | [`0003-frame-graph`](design/0003-frame-graph.md): data-driven frame graph | Accepted |
-| 3 | `0004-input`: input devices, actions and cameras | Not started |
-| 4 | `0005-ecs`: entity-component system | Not started |
-| 5 | `0006-importers`: glTF and USD importers | Not started |
-| 6 | `0007-pbr`: physically based shading in Slang | Not started |
-| 7 | `0008-scripting`: Lua scripting | Not started |
+| 2 | [`0003-frame-graph`](design/0003-frame-graph.md): data-driven frame graph | Accepted; `graph-queues` and `graph-aliasing` deferred |
+| 3 | `0004-importers`: the scene model, reading files, and glTF import, then USD | Not started |
+| 4 | `0005-scene-rendering`: viewing a loaded scene, with UsdPreviewSurface shading | Not started |
+| 5 | `0006-assets`: the asset system: packages, a cache of processed assets, and hot reload | Not started |
+| 6 | `0007-input`: input devices, actions and cameras | Not started |
+| 7 | `0008-ecs`: entity-component system | Not started |
+| 8 | `0009-pbr`: physically based shading in Slang | Not started |
+| 9 | `0010-scripting`: Lua scripting | Not started |
 
-The ECS and importer designs need no GPU work, so they can be written and reviewed while the RHI and frame graph are in progress.
+Steps 3 and 4 reach an interim milestone: loading a glTF scene and viewing it, before input and the ECS exist ([ADR 0007](decisions/0007-render-scenes-before-the-ecs.md)). The viewer's camera controls are interim too, until `0007-input`. USD import is a later slice of `0004-importers`, into the same scene model.
+
+The frame graph's last two slices, `graph-queues` and `graph-aliasing`, resume once scenes give the example techniques GPU times and memory to tune against, which `TODO.md` tracks.
+
+The importer and ECS designs need no GPU work, so they can be written and reviewed while rendering work is in progress.
 
 ## Glossary
 

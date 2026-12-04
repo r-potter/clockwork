@@ -9,10 +9,10 @@ Scripting lets behaviour and demos change without recompiling the engine. The ca
 
 ## Decision
 
-Scripts are Lua, embedded through the `mlua` crate. The `0008-scripting` design chooses between Luau, which has a built-in sandbox and gradual types, and LuaJIT, which is faster but has a weaker sandbox and limited platform support.
+Scripts are Lua, embedded through the `mlua` crate. The `0010-scripting` design chooses between Luau, which has a built-in sandbox and gradual types, and LuaJIT, which is faster but has a weaker sandbox and limited platform support.
 
 ## Consequences
 
 - `mlua` builds the Lua VM from C source, adding a C toolchain to the build. The `vendored` feature avoids needing a system Lua.
-- Script-defined systems must fit into the ECS scheduler, which needs access declarations for code the scheduler can't analyse. `0005-ecs` must leave room for this.
+- Script-defined systems must fit into the ECS scheduler, which needs access declarations for code the scheduler can't analyse. `0008-ecs` must leave room for this.
 - Revisit this if scripts need to be written in several languages, which WebAssembly would allow.

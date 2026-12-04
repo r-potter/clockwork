@@ -59,7 +59,7 @@ What this means:
 - **Designs must leave room for the planned platforms.** Known examples:
   - **Crate layout:** Android needs the app in a library crate for its `android_main` entry point. ADR 0001 already allows that split when it's needed.
   - **Lifecycle:** mobile platforms suspend apps and take away their windows. The RHI's `suspend` and `resume` already handle this, and later subsystems must keep working through them.
-  - **Input** (`0004-input`): touch and on-screen controls, as well as keyboard, mouse and gamepad.
+  - **Input** (`0007-input`): touch and on-screen controls, as well as keyboard, mouse and gamepad.
   - **Frame graph** (`0003-frame-graph`): mobile GPUs render in tiles, so the graph must be able to express attachment load and store operations, and transient attachments that never leave tile memory.
   - **Tooling:** `xtask` builds Mesa for CI already, so building and pinning Turnip and KosmicKrisp later follows the same pattern.
 - **Revisit this ADR** when Turnip or KosmicKrisp support the required extensions, recording each platform's move from planned to supported in a new ADR.
