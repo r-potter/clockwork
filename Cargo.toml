@@ -64,7 +64,10 @@ glam = { version = "0.34.1", features = ["bytemuck"] }
 # Parsing and validating glTF (design 0004, "Importing a glTF file"), without
 # its `import` feature, which reads files itself and decodes every image
 # format: the importer reads through a `Source` and decodes PNG and JPEG.
+# `extras` lets a primitive have an application's own `_NAME` attributes,
+# which glTF allows, rather than failing validation.
 gltf = { version = "1.4.1", default-features = false, features = [
+    "extras",
     "names",
     "utils",
 ] }
