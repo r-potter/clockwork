@@ -6,7 +6,7 @@
 //! a wait for them all. So the pool it's given is a trait with one method,
 //! which the caller implements over whatever threads it has. The
 //! application implements it over a `rayon` pool, and the engine's job
-//! system, which `0005-ecs` chooses, will implement it too, so recording
+//! system, which `0008-ecs` chooses, will implement it too, so recording
 //! shares threads with everything else. Only the application depends on
 //! `rayon`.
 

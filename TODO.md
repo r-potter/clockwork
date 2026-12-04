@@ -295,13 +295,15 @@ Outstanding tasks and future work.
       against what they cost: a second vocabulary for the API, a loader
       and its errors to maintain, and checks at load rather than compile
       time. Revisit the whole design, including the item above on RON,
-      and `0006-importers`' plans for reloading techniques, rather than
+      and `0006-assets`' plans for reloading techniques, rather than
       the format alone. `graph-techniques` continues as designed until
       then.
-- [ ] **Design asset access and hot reload with `0006-importers`.**
-      Design 0003 deferred hot reload of techniques to the asset system
-      ("Non-goals"), so that techniques, their shaders, textures and
-      models are read and reloaded one way. The design should give:
+- [ ] **Design asset access with `0004-importers`, and hot reload with
+      `0006-assets`.** Design 0003 deferred hot reload of techniques to
+      the asset system ("Non-goals"), so that techniques, their shaders,
+      textures and models are read and reloaded one way. `0004-importers`
+      designs reading files, which the glTF importer needs, and
+      `0006-assets` the rest. Between them they should give:
       - one abstraction over where assets come from: the file system,
         and other sources such as compressed asset packages
       - hot reload for every kind of asset, techniques included,
@@ -390,6 +392,21 @@ Outstanding tasks and future work.
 
       Each costs a little recording and translating, not correctness.
       Narrow the test's exceptions as each is left out.
+- [ ] **Resume `graph-queues` once scenes can be rendered.** Design
+      0003's slice is deferred until `0005-scene-rendering` is
+      implemented (ADR 0007), since the `Overlap` schedule and its
+      `MAX_DISTANCE` are tuned against the example techniques' GPU
+      times. It needs example scenes, such as the Khronos samples
+      `0004-importers` fetches for its tests, and techniques that use
+      the compute queue, to measure against. Revise design 0003 first
+      if what the scene renderer has built changes what the slice
+      needs. The items below that name it are part of it.
+- [ ] **Resume `graph-aliasing` after `graph-queues`.** Design 0003's
+      last slice is deferred with `graph-queues`, whose lifetimes across
+      queues it needs. It's tuned against the example techniques' memory
+      and GPU times, so it needs scenes whose transient resources are
+      large enough to measure, such as the scene technique's depth and
+      HDR targets at full resolution.
 - [ ] **Handle a frame whose later batch fails to submit, in
       `graph-queues`.** `FrameGraph::execute` translates every list before
       submitting, so a failure to translate leaves the frame unrun. Once a

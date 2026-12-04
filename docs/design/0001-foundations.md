@@ -43,7 +43,7 @@ Clockwork draws a hardcoded triangle through a Vulkan 1.4 backend (`src/rhi/vulk
 
 - **Making the new extensions required.** That happens in the `0002-rhi` slices that first use each one.
 - **Capabilities as part of the RHI's API.** This design adds a test-only capability list. `0002-rhi` designs the real one.
-- **The job system.** Span propagation to worker threads is a requirement this design places on it (see "Consequences for later designs"), but the job system itself is designed in `0005-ecs`.
+- **The job system.** Span propagation to worker threads is a requirement this design places on it (see "Consequences for later designs"), but the job system itself is designed in `0008-ecs`.
 - **Structured diagnostics as data.** Importers' `ImportReport` and similar reports are designed with their subsystems. This design covers log events only.
 - **Property, snapshot, benchmark and fuzz infrastructure.** Each arrives with the first design that needs it (see "Test tiers").
 - **Lavapipe on Windows.** No released Mesa has descriptor-heap support on lavapipe, and Windows builds of Mesa are only packaged for releases, so Windows T1 tests and smoke runs are run by hand on a Windows machine with a GPU. Revisit this when a Mesa release with descriptor heaps is packaged for Windows.
@@ -561,7 +561,7 @@ Not performance-critical.
 
 ## Consequences for later designs
 
-- **`0005-ecs` (job system):** each job must run inside the span that was current where it was queued. A T0 test there must show that a warning from a job fails the test that queued it.
+- **`0008-ecs` (job system):** each job must run inside the span that was current where it was queued. A T0 test there must show that a warning from a job fails the test that queued it.
 - **`0003-frame-graph` (parallel recording):** recording threads come from the job system, so they inherit the session. Any thread created outside the job system must enter the session span itself.
 - **Every design:**
   - Log levels follow the contract above.

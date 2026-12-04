@@ -9,7 +9,7 @@ Large-scale simulation is one of the things the engine showcases. Mature Rust EC
 
 ## Decision
 
-We design and build the ECS ourselves: archetype storage, queries, deferred structural changes, and a parallel scheduler. The design is `0005-ecs`.
+We design and build the ECS ourselves: archetype storage, queries, deferred structural changes, and a parallel scheduler. The design is `0008-ecs`.
 
 ## Consequences
 

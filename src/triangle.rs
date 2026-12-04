@@ -1,6 +1,6 @@
 //! The triangle: a placeholder for the renderer, drawn through the frame
 //! graph by the technique `assets/techniques/triangle.toml` (design 0003,
-//! R16). `0007-pbr`'s renderer replaces it.
+//! R16). `0005-scene-rendering`'s renderer replaces it.
 //!
 //! It draws three vertices from a GPU-only vertex buffer, filled through an
 //! [`Uploader`], which its shader reads through the buffer's address in
