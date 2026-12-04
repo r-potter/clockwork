@@ -275,13 +275,14 @@ Outstanding tasks and future work.
       errors found after parsing point at the value, TOML is familiar,
       and a name table keeps the format separate from the Rust API. RON
       reads as the description's Rust values, with a syntax for enums,
-      which TOML lacks. Once `graph-techniques` has a loader, revisit it
-      if descriptions have grown deeper than two levels, or the loader
-      has much hand-written code mapping TOML strings and tables onto
-      enums. Check first whether the `ron` crate now reports the
-      positions of values. Both formats would parse into the same
-      `GraphDesc`, so a switch changes only the loader, and the
-      techniques in `assets/techniques/`.
+      which TOML lacks. `graph-techniques` has added the loader:
+      `technique_file.rs` parses the file, and `resolve/`, with the name
+      table in `names.rs`, maps its strings and tables onto the
+      description's enums. Revisit it if descriptions have grown deeper
+      than two levels, or that mapping has grown. Check first whether the
+      `ron` crate now reports the positions of values. Both formats would
+      parse into the same `GraphDesc`, so a switch changes only the
+      loader, and the techniques in `assets/techniques/`.
 - [ ] **Revisit whether techniques should be editable files at all.**
       Design 0003 describes techniques in TOML files on disk ("Techniques"),
       which `graph-techniques` parses, resolves into a `GraphDesc` with a
@@ -329,10 +330,12 @@ Outstanding tasks and future work.
       it needs nothing new built, keeps compiler crashes out of the
       engine, and needs no `unsafe`. But every compile starts a process
       and loads Slang's core module. Once hot reload exists (see above),
-      time reloading a technique after editing one of its shaders. If it takes
-      more than about half a second, link the library behind the same
-      compiler interface, with bindings of our own rather than the
-      `shader-slang` crate:
+      time reloading a technique after editing one of its shaders.
+      Loading the triangle's technique, whose two programs compile in
+      parallel, takes about 170 ms on the Windows desktop, nearly all
+      of it in `slangc`. If reloading takes more than about half a
+      second, link the library behind the same compiler interface, with
+      bindings of our own rather than the `shader-slang` crate:
       - the compiling interfaces (global session, session, module, entry
         point, component type and blob), declared as `#[repr(C)]` tables
         of `extern "system"` functions in `slang.h`'s order, and the C
