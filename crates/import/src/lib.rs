@@ -5,6 +5,11 @@
 //! import. Anything less, such as an animation or an unsupported extension,
 //! is left out and listed in the [`ImportReport`], which the caller logs.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the meshes, in the next PR, read accessors")
+)]
+mod accessors;
 mod error;
 #[cfg_attr(
     not(test),
