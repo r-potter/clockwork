@@ -152,7 +152,7 @@ xtask/                          developer tooling: cargo xtask check, cargo xtas
 docs/                           this document, designs, decisions, and the testing guide
 ```
 
-Each later subsystem's design names its crate: the frame graph (`0003-frame-graph`), the asset importers (`0004-importers`), the renderer (`0005-scene-rendering`, `0009-pbr`), the asset system (`0004-importers`, `0006-assets`), input (`0007-input`), the ECS (`0008-ecs`) and scripting (`0010-scripting`). The importers are a crate of their own, `crates/assets/`, to keep `openusd`'s compile out of the engine's rebuilds. Small checked-in test fixtures will go in `testdata/`.
+Each later subsystem's design names its crate: the frame graph (`0003-frame-graph`), the asset importers (`0004-importers`), the renderer (`0005-scene-rendering`, `0009-pbr`), the asset system (`0004-importers`, `0006-assets`), input (`0007-input`), the ECS (`0008-ecs`) and scripting (`0010-scripting`). `0004-importers` adds three crates: `clockwork-assets`, which reads files, `clockwork-scene`, the scene model, and `clockwork-import`, the importers, which keeps the USD library's compile out of the engine's other rebuilds. `0005-scene-rendering` adds `clockwork-renderer`. Small checked-in test fixtures will go in `testdata/`.
 
 ## Roadmap
 
@@ -163,8 +163,8 @@ Each step is a design document, accepted before any implementation, then a serie
 | 0 | [`0001-foundations`](design/0001-foundations.md): design process, diagnostics and test harness, Vulkan 1.4 bindings, checks and CI | Implemented |
 | 1 | [`0002-rhi`](design/0002-rhi.md): render hardware interface | Implemented |
 | 2 | [`0003-frame-graph`](design/0003-frame-graph.md): data-driven frame graph | Accepted; `graph-queues` and `graph-aliasing` deferred |
-| 3 | `0004-importers`: the scene model, reading files, and glTF import, then USD | Not started |
-| 4 | `0005-scene-rendering`: viewing a loaded scene, with UsdPreviewSurface shading | Not started |
+| 3 | [`0004-importers`](design/0004-importers.md): the scene model, reading files, and glTF import, then USD | Accepted |
+| 4 | [`0005-scene-rendering`](design/0005-scene-rendering.md): viewing a loaded scene, with UsdPreviewSurface shading | Accepted |
 | 5 | `0006-assets`: the asset system: packages, a cache of processed assets, and hot reload | Not started |
 | 6 | `0007-input`: input devices, actions and cameras | Not started |
 | 7 | `0008-ecs`: entity-component system | Not started |
