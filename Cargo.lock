@@ -438,6 +438,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "clockwork-assets"
+version = "0.1.0"
+
+[[package]]
 name = "clockwork-diagnostics"
 version = "0.1.0"
 dependencies = [
