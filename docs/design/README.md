@@ -34,3 +34,5 @@ Small cross-cutting decisions that don't need a full design are recorded as [ADR
 | 0001 | [Foundations](0001-foundations.md) | Implemented |
 | 0002 | [Render Hardware Interface](0002-rhi.md) | Implemented |
 | 0003 | [Frame graph](0003-frame-graph.md) | Accepted |
+| 0004 | [Scene import](0004-importers.md) | Accepted |
+| 0005 | [Scene rendering](0005-scene-rendering.md) | Accepted |

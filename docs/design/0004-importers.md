@@ -1,9 +1,9 @@
 # 0004: Scene import
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Author:** Ralph Potter, with Claude
 - **Created:** 2026-12-04
-- **Accepted:**
+- **Accepted:** 2026-12-04
 - **Depends on:** [`ARCHITECTURE.md`](../ARCHITECTURE.md), design [0003](0003-frame-graph.md), and ADRs [0001](../decisions/0001-single-binary-crate.md), [0003](../decisions/0003-supported-platforms.md), [0006](../decisions/0006-crates-by-subsystem.md) and [0007](../decisions/0007-render-scenes-before-the-ecs.md)
 
 ## Context
@@ -210,7 +210,7 @@ R9's tests convert each camera and derive its field of view or extent back, so t
 | `Point` | `intensity`, in candela; `range` |
 | `Spot` | `intensity`, in candela; `range`; `inner_cone_angle` and `outer_cone_angle`, in radians |
 
-Every kind also has a linear RGB `color`. A light points down its node's −Z. Photometric units are physical and unambiguous, so the model keeps them. The USD slice converts `UsdLux`'s intensity and exposure into them (see "Open questions").
+Every kind also has a linear RGB `color`. A light points down its node's −Z. Photometric units are physical and unambiguous, so the model keeps them. The USD slice converts `UsdLux`'s intensity and exposure into them (see "Resolved in review").
 
 ### Ownership and lifetimes
 
@@ -641,9 +641,15 @@ Each slice is a stack of small PRs, as `CLAUDE.md` describes.
 
 ## Open questions
 
-1. **Light units.** The model keeps `KHR_lights_punctual`'s photometric units. `UsdLux` uses an intensity, scaled by 2 to the power of its exposure, in units that are nits only by convention. So the USD slice converts on import, with a rule for each kind of light. Is a photometric model the right choice, or should the model use USD's units and convert glTF's instead?
-2. **Mips.** This design leaves mip generation to `0005-scene-rendering`, since sRGB filtering and compute passes belong with uploading. Should import generate them on the CPU instead, as a pure core that's easy to test?
-3. **Samples in CI.** Fetching the samples costs tens of megabytes, mostly Sponza, cached by commit. Should CI run `sample_tests` on every PR, as proposed, or only on demand?
+None.
+
+## Resolved in review
+
+| Question | Resolution |
+|---|---|
+| Light units: photometric, or `UsdLux`'s | Photometric, as proposed. Lux and candela are physical and unambiguous, and are what Unreal and Unity's physical light units use. The USD slice converts `UsdLux`'s intensity and exposure into them, with a rule for each kind of light. The viewer meters these units into an exposure in EV100 (design 0005, "Shading"). |
+| Mips: made by import, or by the renderer | By the renderer, on the CPU when a texture is added, as `0005-scene-rendering` designs. The model keeps images as decoded, so `0006-assets`' cache can later store mips with compression, and a compute path stays possible (see "Non-goals"). |
+| Samples in CI: on every PR, or on demand | On every PR, as proposed, with the samples cached by their pinned commit, so a PR that breaks a real file fails before it's merged (see "Test plan") |
 
 ## As built
 
@@ -654,3 +660,4 @@ Filled in at close-out.
 | Date | Change |
 |---|---|
 | 2026-12-04 | Proposed |
+| 2026-12-04 | Accepted. Its open questions are resolved as proposed: the model keeps photometric light units, mips are made by the renderer, and CI runs the samples on every PR ("Open questions", "Resolved in review") |

@@ -298,6 +298,16 @@ Outstanding tasks and future work.
       and `0006-assets`' plans for reloading techniques, rather than
       the format alone. `graph-techniques` continues as designed until
       then.
+- [ ] **Let technique files share passes.** Design 0005 switches tone
+      mapping between PBR Neutral and AgX by installing one of two
+      techniques, `scene.toml` and `scene-agx.toml`, which differ only in
+      their tone mapping pass's program, since a fullscreen pass's program
+      is fixed in its file ("Shading"). Variants that repeat a whole file
+      will drift apart as passes are added. Add a way for files to share
+      passes, such as including another file or parameters a technique is
+      loaded with, when a third variant appears or `0009-pbr` adds passes
+      to the scene technique, and merge the two files. Decide it with the
+      item above on whether techniques stay files.
 - [ ] **Design asset access with `0004-importers`, and hot reload with
       `0006-assets`.** Design 0003 deferred hot reload of techniques to
       the asset system ("Non-goals"), so that techniques, their shaders,

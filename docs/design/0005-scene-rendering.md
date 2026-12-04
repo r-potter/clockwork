@@ -1,9 +1,9 @@
 # 0005: Scene rendering
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Author:** Ralph Potter, with Claude
 - **Created:** 2026-12-04
-- **Accepted:**
+- **Accepted:** 2026-12-04
 - **Depends on:** [`ARCHITECTURE.md`](../ARCHITECTURE.md), designs [0002](0002-rhi.md), [0003](0003-frame-graph.md) and [0004](0004-importers.md), and ADRs [0002](../decisions/0002-vulkan-feature-baseline.md), [0006](../decisions/0006-crates-by-subsystem.md) and [0007](../decisions/0007-render-scenes-before-the-ecs.md)
 
 ## Context
@@ -46,7 +46,8 @@ ADR 0007 has the renderer read only a **render snapshot**. Until the ECS exists,
 6. **A viewer.** `clockwork --scene PATH` loads a glTF file on a worker thread, and shows it:
    - through the file's camera, or a camera that frames the scene;
    - with minimal orbit and fly controls, which are interim until `0007-input`;
-   - with exposure the user can change.
+   - with an exposure metered from the scene's lights, in EV100, which the user can change;
+   - with Khronos PBR Neutral tone mapping, or AgX, chosen with a key.
 7. **Verifiable pixels.** T1 tests render scenes built in code offscreen. They check texels against a CPU reference of the same shading, so a mistake in a shader, a struct layout or a colour space fails a test rather than looking slightly wrong.
 
 ## Non-goals
@@ -74,7 +75,7 @@ ADR 0007 has the renderer read only a **render snapshot**. Until the ECS exists,
 | R8 | The forward pass shades `UsdPreviewSurface`: <br>• Lambertian diffuse; <br>• GGX specular with height-correlated Smith visibility and Schlick's Fresnel; <br>• F0 from `ior`, or `specularColor` in the specular workflow; <br>• metallic, emissive and occlusion; <br>• normal maps, in tangent space, on meshes with tangents; <br>• opacity, with `opacityThreshold`. | T1 tests compare texels with a CPU reference of the same shading, within 2/255 after tone mapping |
 | R9 | Lights are directional, point and spot, in photometric units, with `KHR_lights_punctual`'s range falloff and cone attenuation. Ambient light is a sky colour and a ground colour, blended by the normal, and attenuated by occlusion. | T1 tests of each kind of light, against the reference |
 | R10 | Double-sided materials are lit from the side that's seen. Instances whose transforms mirror are drawn with their winding flipped. | T1 tests |
-| R11 | Exposure is the camera's `exposure`, in stops, plus the viewer's own adjustment. Tone mapping is Khronos PBR Neutral, into the output's format. | T0 tests of the tone curve against Khronos' reference values. T1 tests through the reference. |
+| R11 | Exposure is an EV100, metered from the scene's lights when it loads and changed by the viewer's keys, with the camera's `exposure` added as compensation in stops. The forward pass scales its output by 2^`exposure` / (1.2 × 2^EV100). Tone mapping is Khronos PBR Neutral by default, or AgX, into the output's format. | T0 tests of metering, including a 100,000 lux sun metering EV100 15.3, and of both tone curves against their reference values. T1 tests through the reference, with each tone mapper. |
 | R12 | The snapshot is built from a scene model by the application, with instances' world transforms, mirroring, lights' world positions and directions, and a default light when the scene has none | T0 tests of the builder |
 | R13 | `--scene PATH` imports the file on a worker thread, logs its report, and shows the scene when it's resident. Until then frames show the background. An import that fails ends the run with its error. | T0 tests of the options. Smoke runs with a fixture scene. |
 | R14 | The viewer's camera is the file's first camera, or the framing camera. Keys cycle cameras and frame the scene. Dragging orbits, pans and dollies. With the right button held, the mouse looks and WASD flies. | T0 tests of the controller, from events to camera transforms |
@@ -226,17 +227,20 @@ The forward pass's clear colour is replaced by the snapshot's background. The re
   - **Spot:** the cone attenuation uses the smoothed interpolation between the inner and outer angles that `KHR_lights_punctual` gives.
   - **No lights:** a scene with none gets a default directional light of 3 lux, from 50° above the horizon, which the builder adds and reports.
 - **Ambient light** is a uniform sky radiance above and ground radiance below. Diffuse uses the hemisphere's irradiance for the normal. Specular uses the radiance in the reflected direction, scaled by Karis' analytic approximation of the split-sum term. Both are scaled by occlusion. The default sky is 0.3 nits of pale blue and the ground 0.1 nits of grey, chosen to show materials without lights, and set in the snapshot.
-- **Exposure.**
-  - The forward pass multiplies its output by 2^(`exposure` + the viewer's stops), so the HDR target is pre-exposed and tone mapping needs no per-frame input.
-  - It then clamps its output to [0, 65504], the largest finite half-float. An exposure that doesn't suit the scene, such as 0 stops with a 100,000 lux sun, would otherwise store infinities, which tone mapping turns into NaNs. Clamped, such pixels tone map to white.
-  - The viewer starts at 0 stops, where the default light makes a white Lambertian surface facing it about 0.95 before tone mapping.
-  - Scenes with physical lights, such as 1000 cd lamps, need the exposure changed with the keys (see "Open questions").
-- **Tone mapping** is Khronos PBR Neutral, which keeps base colours close to their authored values under neutral lighting, which suits a viewer of materials. The output is linear, and the swapchain's sRGB format encodes it. The operator is one function, so other operators, such as AgX, are a change to `tonemap.slang` or a second program in a technique.
+- **Exposure** is an EV100, the exposure value at ISO 100 that a camera would use, as Unreal, Unity HDRP and Frostbite express it, since the lights are physical.
+  - The forward pass multiplies its output by 2^`exposure` / (1.2 × 2^EV100), the standard output-saturation scale, with the camera's `exposure` as compensation in stops, as `UsdGeomCamera` defines it. So the HDR target is pre-exposed and tone mapping needs no per-frame input.
+  - It then clamps its output to [0, 65504], the largest finite half-float. An exposure that doesn't suit the scene, such as the sun's specular highlight at EV100 0, would otherwise store infinities, which tone mapping turns into NaNs. Clamped, such pixels tone map to white.
+  - **Metering.** When a scene arrives, the viewer meters it with `metered_ev100`, a pure function in `crates/renderer/src/exposure.rs`, as an incident-light meter would: EV100 = log₂(E × 100 / 250), where E is the illuminance the scene's lights and ambient light give. Each directional light adds its illuminance. Each point and spot light adds its intensity over the squared distance from it to the bounds' centre, or the bounds' radius if that's larger, so a light inside the scene isn't infinitely bright. Ambient light adds π times the sky's luminance. A 100,000 lux sun meters EV100 15.3, close to the "sunny 16" rule, and the default light and ambient light about EV100 0.7. Under one directional light alone, a white Lambertian surface facing it is about 0.66 before tone mapping, whatever the light's illuminance.
+  - **The keys** change the EV100 by half a stop from there. Automatic exposure, from a luminance histogram computed in the frame graph, is `0009-pbr`'s, once bloom and image-based lighting make the scene's brightness vary.
+- **Tone mapping** is Khronos PBR Neutral by default, or AgX, switched with a key. The output is linear, and the swapchain's sRGB format encodes it.
+  - **PBR Neutral** keeps base colours close to their authored values under neutral light, which suits a viewer of materials, and matches the Khronos glTF Sample Viewer's.
+  - **AgX** is Sobotka's, as Blender uses it, with its "Base" look, through the published polynomial fit of its log curve. It handles bright, saturated light, such as emissives and the sun, with a film-like path to white, but changes authored colours more.
+  - Each is one function in `tonemap.slang`, with its own fragment entry point. A fullscreen pass's program is fixed in its technique file, so AgX's is `assets/techniques/scene-agx.toml`, which differs from `scene.toml` only in its tone mapping pass's program. The key loads the other technique and installs it with `set_technique`, which costs a pause as long as loading at start-up. `TODO.md` tracks letting technique files share passes, so that variants don't repeat them.
 
 **The CPU reference** (`crates/renderer/src/reference.rs`, for tests) implements the same inputs, BRDF, lights, exposure and tone curve in Rust. The T1 tests render scenes whose pixels can be predicted. Each is a quad facing the camera, filling the frame or a known part of it, with one material and one light. The tests compare each checked texel with the reference at that texel's normal, view and light directions. The reference is tested itself against closed forms:
 - white furnace energy bounds;
 - Lambert's 1/π;
-- the tone curve's published values.
+- both tone curves' published values.
 
 ### GPU data
 
@@ -246,7 +250,7 @@ Every structure shaders read is laid out the same in Rust, with `#[repr(C)]` and
 - **`FrameConstants`:**
   - the view and projection matrices, and their product;
   - the camera's world position;
-  - the exposure;
+  - the exposure's scale, 2^`exposure` / (1.2 × 2^EV100);
   - the ambient sky and ground radiance;
   - the background colour;
   - the light count, and the lights' address.
@@ -301,7 +305,7 @@ The main thread renders the scene technique from the first frame. Until the scen
 
 An import that fails is sent as an error, and the application exits with it.
 
-Without `--scene`, the application still draws the triangle, so the smoke runs cover both. The triangle is removed once a default scene is checked in (see "Open questions").
+Without `--scene`, the application loads a default scene, BoxTextured from the Khronos glTF samples, which is checked in at `assets/scenes/BoxTextured/`, with the licence and attribution its sample's README gives. The application's triangle, `src/triangle.rs`, is removed. `assets/techniques/triangle.toml` and `assets/shaders/triangle.slang` stay, since the frame graph's tests use them.
 
 ### The viewer's controls
 
@@ -316,7 +320,8 @@ Without `--scene`, the application still draws the triangle, so the smoke runs c
 | Right button held, W A S D, Q E | Fly forward, left, back, right, down, up, at the scene's radius a second, ×4 with Shift |
 | F | Frame the scene |
 | C | Next camera: the file's cameras in order, then the free camera |
-| `=` or `+`, and `-`, on the main keys or the numpad | Exposure up or down half a stop. The controller matches physical keys, so Shift isn't needed for `+`. |
+| `=` or `+`, and `-`, on the main keys or the numpad | Brighter or darker by half a stop, lowering or raising the EV100. The controller matches physical keys, so Shift isn't needed for `+`. |
+| T | Switch tone mapping between PBR Neutral and AgX |
 
 Moving while a file's camera is active switches to the free camera, starting from where the file's camera was. These controls are interim: `0007-input` replaces the event translation, and its camera controllers replace `ViewerControls`.
 
@@ -332,6 +337,8 @@ pub struct RenderSnapshot {
     pub lights: Vec<Light>,
     pub ambient: AmbientLight,
     pub background: Vec3,
+    /// The exposure, in EV100, before the camera's compensation.
+    pub ev100: f32,
 }
 
 /// A camera: its world transform, and its lens as `UsdGeomCamera`
@@ -469,7 +476,10 @@ Render state changes cost the most to translate (`TODO.md`, "Meet design 0002's 
 - **The renderer reading the scene model directly.** There'd be no description types to mirror 0004's, but the renderer would depend on `clockwork-scene`, which ADR 0007 rules out, and the ECS would later have to produce scene model types. Rejected.
 - **Interleaved vertex buffers with vertex input state.** That's traditional, but the RHI draws with vertex pulling by address, as the triangle does, which needs no vertex input state and handles meshes with different attributes in one program. Rejected.
 - **Exposure applied in tone mapping.** It's simpler to reason about, but the fullscreen pass's push data comes from its bindings and constants, which are fixed in the file, so per-frame exposure would need a recorder. Rejected for pre-exposure in the forward pass, which also keeps the HDR target's values in half-float range.
-- **ACES or AgX tone mapping.** ACES shifts hues and desaturates highlights. AgX handles bright saturated light better, but changes base colours more than PBR Neutral, which was designed for viewing glTF materials. Rejected for now; both are one function away.
+- **AgX as the default tone mapping.** AgX handles bright saturated light better, but changes base colours more than PBR Neutral, which was designed for viewing glTF materials, so the viewer would disagree with the reference viewers. Rejected as the default, and offered as a choice. `0009-pbr` may revisit the default once bloom and image-based lighting arrive.
+- **ACES tone mapping.** It shifts hues and desaturates highlights. Rejected.
+- **Exposure in stops relative to 1.** That's simpler, but physical lights then need tens of stops of adjustment, a sun about 15. EV100 is the unit photographers and other engines use, and metering it from photometric lights gives a good first view. Rejected.
+- **Choosing the tone mapper per frame, in one technique.** A fullscreen pass's push data comes from its bindings and its technique's constants, so it can't carry a per-frame choice, and a raster pass with a recorder would repeat what the graph's fullscreen pass does. Rejected for two technique files, until techniques can share passes.
 
 ## Test plan
 
@@ -479,7 +489,8 @@ Render state changes cost the most to translate (`TODO.md`, "Meet design 0002's 
   - Mesh layout (R3).
   - Mip sizes, sRGB filtering of a checker, and 16-bit conversion, including a 16-bit sRGB image decoded to linear light (R4).
   - Material packing, for each input and alpha mode (R5).
-  - The tone curve against Khronos' reference values, and at 65504, the forward pass's clamp, where it's finite and white (R11).
+  - Both tone curves against their reference values, and at 65504, the forward pass's clamp, where each is finite and white (R11).
+  - `metered_ev100`: a 100,000 lux sun meters 15.3, the default light and ambient light about 0.7, a directional light alone puts a white surface at 0.66, a point light inside the bounds is measured at the bounds' radius, and lights add (R11).
   - The snapshot builder: world transforms, mirroring, lights' directions, and the default light (R12).
   - Options: `--scene` (R13).
   - The controller: each control, from events to transforms, and switching from a file's camera (R14).
@@ -511,8 +522,8 @@ Each slice is a stack of small PRs, as `CLAUDE.md` describes. They start once 00
 | `design/scene-rendering` | This design (this branch) | |
 | `render-cameras` | `clockwork-renderer`: `Lens`, projections and the framing camera | R1, R2 |
 | `render-assets` | `RenderAssets`: mesh layout and upload, `mips::generate` with coverage, textures, samplers, material packing and the table; the T1 mip test | R3, R4, R5, R6 |
-| `render-technique` | The snapshot types, `SceneFrame::prepare`, the GPU structures, `scene.toml`, `scene.slang` and its modules, the recorders, the CPU reference, and the T1 shading tests; the `record` benchmark | R7, R8, R9, R10, R11, R15 |
-| `render-viewer` | The application: `--scene`, the loading thread, the snapshot builder, `ViewerControls` and their `winit` translation, exposure keys, timings in the log, and smoke runs with a scene | R12, R13, R14 |
+| `render-technique` | The snapshot types, `SceneFrame::prepare`, the GPU structures, `scene.toml` and `scene-agx.toml`, `scene.slang` and its modules, the recorders, `metered_ev100`, the CPU reference, and the T1 shading tests; the `record` benchmark | R7, R8, R9, R10, R11, R15 |
+| `render-viewer` | The application: `--scene`, the loading thread, the snapshot builder, metering, `ViewerControls` and their `winit` translation, exposure and tone mapping keys, timings in the log, and smoke runs with a scene; BoxTextured as the default scene, and the triangle removed | R12, R13, R14 |
 | `render-samples` | `sample_gpu_tests`, and the `prepare_textures` benchmark | R4, R15 |
 
 ## Risks
@@ -523,14 +534,20 @@ Each slice is a stack of small PRs, as `CLAUDE.md` describes. They start once 00
 | The prepass and forward pass disagree on depth, so `GreaterOrEqual` drops pixels | Low | Speckled surfaces | One `precise` position function for both. `nearest_surface_wins_with_reverse_z` and the samples' renders. |
 | Lavapipe is too slow for the T1 tests in CI | Low | Slow CI | The tests render 64×64 frames with a few draws |
 | CPU mips make loading Sponza slow | Medium | A slow start | The `prepare_textures` benchmark, then a compute path |
-| Default exposure and lighting make some scenes too dark or too bright | High | A poor first view | Exposure keys now. Automatic exposure is an open question. |
+| Metered exposure makes some scenes too dark or too bright | Medium | A poor first view | Metering from the lights, and exposure keys. Automatic exposure is `0009-pbr`'s. |
 | Draw counts grow past what CPU recording handles | Low, for the milestone | Slow frames for large scenes | The `record` benchmark. Culling and indirect draws come with the scenes that need them. |
 
 ## Open questions
 
-1. **Exposure.** The viewer starts at a fixed exposure that suits the default light, and the keys change it. Should it meter the scene instead, with automatic exposure from a luminance histogram computed in the frame graph? That would show off the graph's compute passes, at the cost of a slice.
-2. **Tone mapping.** Is Khronos PBR Neutral the right default for a viewer, or should the default be AgX, with PBR Neutral as a choice?
-3. **The triangle.** Without `--scene`, the application still draws the triangle. Should a small default scene be checked in, such as BoxTextured, whose licence allows it, so the triangle can be removed in `render-viewer`?
+None.
+
+## Resolved in review
+
+| Question | Resolution |
+|---|---|
+| Exposure: fixed, metered, or automatic | An EV100, metered from the scene's lights when it loads and changed with the keys, with the camera's `exposure` as compensation. Automatic exposure is `0009-pbr`'s (see "Shading"). |
+| Tone mapping: PBR Neutral or AgX | Both. PBR Neutral is the default, since it matches the reference viewers' colours, and AgX is a second technique, switched with a key (see "Shading" and "Alternatives considered") |
+| The triangle: kept, or replaced by a default scene | Replaced. BoxTextured is checked in as the default scene, and `render-viewer` removes the application's triangle (see "Loading and residency") |
 
 ## As built
 
@@ -541,3 +558,4 @@ Filled in at close-out.
 | Date | Change |
 |---|---|
 | 2026-12-04 | Proposed |
+| 2026-12-04 | Accepted, with its open questions resolved. Exposure is an EV100, metered from the scene's lights by `metered_ev100` and changed with the keys, rather than stops relative to 1, with the camera's `exposure` as compensation, and the snapshot carries it. Tone mapping is PBR Neutral by default, or AgX through a second technique, `scene-agx.toml`, switched with T. BoxTextured is checked in as the default scene, and the application's triangle is removed ("Goals", "Requirements", "Shading", "GPU data", "Loading and residency", "The viewer's controls", "The render snapshot", "Alternatives considered", "Test plan", "Implementation slices", "Risks", "Open questions", "Resolved in review") |
