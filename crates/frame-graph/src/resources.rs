@@ -24,7 +24,7 @@ use crate::{GraphDesc, Plan, ResourceUse};
 /// The resources the executor creates for a plan, each by its index in the
 /// description, or `None` for one it doesn't create.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Created {
+pub(crate) struct CreatedResources {
     /// Each texture's, indexed by `TextureId`.
     pub(crate) textures: Vec<Option<CreatedTexture>>,
     /// Each buffer's, indexed by `BufferId`.
@@ -83,7 +83,7 @@ impl CreatedBuffer {
 /// The resources the executor creates for `plan`, compiled from `desc`:
 /// each transient or persistent texture and buffer a pass that runs uses,
 /// with the usage every access of those passes needs.
-pub(crate) fn created(desc: &GraphDesc, plan: &Plan) -> Created {
+pub(crate) fn created(desc: &GraphDesc, plan: &Plan) -> CreatedResources {
     let mut texture_usage = vec![None::<TextureUsage>; desc.textures.len()];
     let mut buffer_usage = vec![None::<BufferUsage>; desc.buffers.len()];
     for planned in &plan.passes {
@@ -141,7 +141,7 @@ pub(crate) fn created(desc: &GraphDesc, plan: &Plan) -> Created {
             })
         })
         .collect();
-    Created { textures, buffers }
+    CreatedResources { textures, buffers }
 }
 
 /// The texture usage the accesses in `set` need.

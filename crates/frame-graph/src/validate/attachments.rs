@@ -6,7 +6,7 @@
 
 use clockwork_rhi::{MAX_COLOUR_ATTACHMENTS, TextureDimension};
 
-use super::uses::overlap;
+use super::uses::overlaps;
 use super::{Checked, CheckedUse, PassUses, TextureShape};
 use crate::GraphDesc;
 use crate::error::Errors;
@@ -183,7 +183,7 @@ impl<R: FnMut(String)> AttachmentCheck<'_, R> {
         for (i, &(texture, part, _)) in attachments.iter().enumerate() {
             let repeated = attachments[..i]
                 .iter()
-                .any(|&(other, other_part, _)| other == texture && overlap(part, other_part));
+                .any(|&(other, other_part, _)| other == texture && overlaps(part, other_part));
             if repeated {
                 let name = self.name(texture).to_owned();
                 self.report(&format!(

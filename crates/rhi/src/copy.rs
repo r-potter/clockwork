@@ -140,7 +140,7 @@ pub(crate) fn check_texture_copy(
     }
     for axis in 0..2 {
         assert!(
-            aligned_or_reaches_edge(
+            is_aligned_or_at_edge(
                 copy.origin[axis],
                 extents[axis],
                 sizes[axis],
@@ -201,7 +201,7 @@ pub(crate) fn check_texture_copy(
 /// for `extent` texels, starts at a multiple of `unit` texels, and either
 /// is a multiple of it long or reaches the mip's edge: the rule Vulkan
 /// gives both block-compressed copies and transfer granularities.
-fn aligned_or_reaches_edge(origin: u32, extent: u32, size: u32, unit: u64) -> bool {
+fn is_aligned_or_at_edge(origin: u32, extent: u32, size: u32, unit: u64) -> bool {
     let (origin, extent) = (u64::from(origin), u64::from(extent));
     origin.is_multiple_of(unit)
         && (extent.is_multiple_of(unit) || origin + extent == u64::from(size))
@@ -270,7 +270,7 @@ impl TransferGranularity {
                      axis; whole mips are `TransferGranularity::WholeMips`",
                 );
                 let unit = u64::from(granularity[axis]) * u64::from(block[axis]);
-                aligned_or_reaches_edge(copy.origin[axis], extents[axis], sizes[axis], unit)
+                is_aligned_or_at_edge(copy.origin[axis], extents[axis], sizes[axis], unit)
             }
         })
     }

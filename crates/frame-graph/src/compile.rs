@@ -19,7 +19,7 @@ use crate::cull::cull;
 use crate::dependencies::{Dependencies, dependencies};
 use crate::expand::ExpandedPass;
 use crate::render_passes::{PlannedRenderPass, render_passes};
-use crate::schedule::{Scheduled, schedule};
+use crate::schedule::{ScheduledPasses, schedule};
 use crate::validate::{TextureShape, validate};
 use crate::{CompileErrors, CompileInputs, GraphDesc, OutputDesc};
 
@@ -129,7 +129,7 @@ pub fn compile(desc: &GraphDesc, inputs: &CompileInputs) -> Result<Plan, Compile
 pub(crate) fn compile_in_order(
     desc: &GraphDesc,
     inputs: &CompileInputs,
-    choose: impl FnOnce(&[ExpandedPass], &Dependencies, &[bool]) -> Scheduled,
+    choose: impl FnOnce(&[ExpandedPass], &Dependencies, &[bool]) -> ScheduledPasses,
 ) -> Result<Plan, CompileErrors> {
     compile_scheduled(desc, inputs, |passes, _, kept| {
         let reduced = Dependencies::of_kept(desc, passes, kept);
@@ -147,7 +147,7 @@ pub(crate) fn compile_in_order(
 fn compile_scheduled(
     desc: &GraphDesc,
     inputs: &CompileInputs,
-    choose: impl FnOnce(&[ExpandedPass], &Dependencies, &[bool]) -> Scheduled,
+    choose: impl FnOnce(&[ExpandedPass], &Dependencies, &[bool]) -> ScheduledPasses,
 ) -> Result<Plan, CompileErrors> {
     let validated = validate(desc, inputs)?;
     let expanded = validated.passes;

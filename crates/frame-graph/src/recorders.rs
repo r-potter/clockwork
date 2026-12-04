@@ -19,7 +19,7 @@ use clockwork_rhi::{
     Texture, TextureView, TransientFrame,
 };
 
-use crate::commands::Bound;
+use crate::commands::BoundResources;
 use crate::pass::PassDesc;
 use crate::recording::{ComputeCommands, RasterCommands, TransferCommands};
 use crate::{GraphDesc, ResourceUse};
@@ -273,7 +273,7 @@ pub(crate) struct PassNames<'a> {
     /// The size of its attachments, or the output's for a pass with none.
     pub(crate) extent: Extent2d,
     /// The handles the frame bound for the plan's resources.
-    pub(crate) bound: &'a Bound,
+    pub(crate) bound: &'a BoundResources,
     /// The technique's programs, by name.
     pub(crate) programs: &'a [(String, Program)],
     /// The graph's samplers, indexed by `SamplerId`.
@@ -441,7 +441,7 @@ mod tests {
 
     /// The handles a frame binds for [`graph`]: the output, scene and
     /// history are textures 0 to 2, and lights and unused buffers 0 and 1.
-    fn bound() -> Bound {
+    fn bound() -> BoundResources {
         let texture = |index| {
             Some(BoundTexture {
                 texture: unissued_texture(index),
@@ -456,7 +456,7 @@ mod tests {
                 fresh: false,
             })
         };
-        Bound {
+        BoundResources {
             textures: vec![texture(0), texture(1), texture(2)],
             buffers: vec![buffer(0), buffer(1)],
         }

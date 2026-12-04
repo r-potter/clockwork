@@ -30,8 +30,8 @@ use clockwork_rhi::{
 
 use crate::Plan;
 use crate::barriers::BarrierTarget;
-use crate::commands::{Bound, BoundBuffer, BoundTexture};
-use crate::resources::{Created, CreatedBuffer, CreatedTexture};
+use crate::commands::{BoundBuffer, BoundResources, BoundTexture};
+use crate::resources::{CreatedBuffer, CreatedResources, CreatedTexture};
 
 /// The resources created for the current plan, which it destroys when
 /// it's dropped.
@@ -107,7 +107,7 @@ impl LiveResources {
     ///
     /// Returns an error if a resource can't be created. Those created for
     /// `plan` are destroyed, and the resources are left as they were.
-    pub(crate) fn update(&mut self, plan: &Plan, created: &Created) -> RhiResult<()> {
+    pub(crate) fn update(&mut self, plan: &Plan, created: &CreatedResources) -> RhiResult<()> {
         let (texture_sources, buffer_sources) = self.sources(plan, created)?;
         let mut old_textures = mem::take(&mut self.textures);
         let mut old_buffers = mem::take(&mut self.buffers);
@@ -116,7 +116,7 @@ impl LiveResources {
         for (index, source) in texture_sources.into_iter().enumerate() {
             let live = source.map(|source| match source {
                 Source::Kept(old) => old_textures[old].take().expect("each is kept once"),
-                Source::Created(texture) => {
+                Source::CreatedResources(texture) => {
                     let created = created.textures[index].expect("it's created");
                     let subresources = if created.persistent {
                         created.shape.mips as usize * created.shape.layers as usize
@@ -137,7 +137,7 @@ impl LiveResources {
         for (index, source) in buffer_sources.into_iter().enumerate() {
             let live = source.map(|source| match source {
                 Source::Kept(old) => old_buffers[old].take().expect("each is kept once"),
-                Source::Created(buffer) => LiveBuffer {
+                Source::CreatedResources(buffer) => LiveBuffer {
                     name: plan.buffer_names[index].clone(),
                     created: created.buffers[index].expect("it's created"),
                     buffer,
@@ -174,7 +174,7 @@ impl LiveResources {
     fn sources(
         &self,
         plan: &Plan,
-        created: &Created,
+        created: &CreatedResources,
     ) -> RhiResult<(Vec<Option<Source<Texture>>>, Vec<Option<Source<Buffer>>>)> {
         let mut textures = Vec::with_capacity(created.textures.len());
         let mut buffers = Vec::with_capacity(created.buffers.len());
@@ -195,7 +195,7 @@ impl LiveResources {
                             None => self
                                 .resources
                                 .create_texture(&created.desc(name))
-                                .map(Source::Created),
+                                .map(Source::CreatedResources),
                         }
                     })
                     .transpose()?;
@@ -217,7 +217,7 @@ impl LiveResources {
                             None => self
                                 .resources
                                 .create_buffer(&created.desc(name))
-                                .map(Source::Created),
+                                .map(Source::CreatedResources),
                         }
                     })
                     .transpose()?;
@@ -229,12 +229,12 @@ impl LiveResources {
             Ok(()) => Ok((textures, buffers)),
             Err(error) => {
                 for source in textures.into_iter().flatten() {
-                    if let Source::Created(texture) = source {
+                    if let Source::CreatedResources(texture) = source {
                         self.resources.destroy_texture(texture);
                     }
                 }
                 for source in buffers.into_iter().flatten() {
-                    if let Source::Created(buffer) = source {
+                    if let Source::CreatedResources(buffer) = source {
                         self.resources.destroy_buffer(buffer);
                     }
                 }
@@ -294,7 +294,7 @@ impl LiveResources {
 
     /// Sets each resource's entry in `bound`, whose lists are as long as the
     /// plan's description's, leaving those it doesn't create.
-    pub(crate) fn bind(&self, bound: &mut Bound) {
+    pub(crate) fn bind(&self, bound: &mut BoundResources) {
         for (index, live) in self.textures.iter().enumerate() {
             if let Some(live) = live {
                 bound.textures[index] = Some(BoundTexture {
@@ -407,7 +407,7 @@ enum Source<H> {
     /// Kept from the old plan: the index of its old entry.
     Kept(usize),
     /// Created for the new plan, with this handle.
-    Created(H),
+    CreatedResources(H),
 }
 
 #[cfg(test)]
@@ -556,7 +556,7 @@ mod tests {
     }
 
     /// `graph`, finished and compiled, with the resources it creates.
-    fn plan(graph: &GraphDesc) -> (Plan, Created) {
+    fn plan(graph: &GraphDesc) -> (Plan, CreatedResources) {
         let desc = finished(graph);
         let plan = compile(&desc, &inputs()).expect("the graph compiles");
         let created = created(&desc, &plan);
@@ -578,8 +578,8 @@ mod tests {
     }
 
     /// What `live` binds for `plan`.
-    fn bound(live: &LiveResources, plan: &Plan) -> Bound {
-        let mut bound = Bound {
+    fn bound(live: &LiveResources, plan: &Plan) -> BoundResources {
+        let mut bound = BoundResources {
             textures: vec![None; plan.texture_names.len()],
             buffers: vec![None; plan.buffer_names.len()],
         };

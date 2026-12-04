@@ -38,7 +38,7 @@ use clockwork_rhi::{Access, AccessSet, Subresource};
 use crate::desc::{BufferKind, TextureKind};
 use crate::expand::ExpandedPass;
 use crate::grid::Grid;
-use crate::schedule::Scheduled;
+use crate::schedule::ScheduledPasses;
 use crate::validate::TextureShape;
 use crate::{GraphDesc, OutputDesc, ResourceUse};
 
@@ -139,7 +139,7 @@ pub(crate) fn barriers(
     output: &OutputDesc,
     shapes: &[Option<TextureShape>],
     passes: &[ExpandedPass],
-    scheduled: &Scheduled,
+    scheduled: &ScheduledPasses,
 ) -> Barriers {
     let resolve = |texture: usize, subresource: &Subresource| {
         let resolve = |range: &Range<u32>, count: Option<u32>| match count {
@@ -457,7 +457,7 @@ fn apply(
         // It keeps them for the next barrier, which is then from the
         // caller's accesses too.
         let after = match start {
-            Some(before) if within(accesses, before, texture) => before,
+            Some(before) if is_within(accesses, before, texture) => before,
             _ => accesses,
         };
         barriers.push(PlannedBarrier {
@@ -504,7 +504,7 @@ fn takes_in(since: AccessSet, accesses: AccessSet, texture: bool) -> bool {
 /// must need the layout `since` is in too, since reads that share one
 /// layout together may each need another alone. An access that's only
 /// valid alone, such as `Access::None`, is never among another's.
-fn within(accesses: AccessSet, since: AccessSet, texture: bool) -> bool {
+fn is_within(accesses: AccessSet, since: AccessSet, texture: bool) -> bool {
     !since.is_write()
         && !since.iter().any(Access::is_alone_only)
         && accesses.iter().all(|access| since.contains(access))
@@ -524,7 +524,7 @@ fn orders_nothing(barrier: &PlannedBarrier) -> bool {
     let texture = matches!(barrier.target, BarrierTarget::Texture(..));
     !(texture && barrier.from_last_frame)
         && barrier.before == barrier.after
-        && within(barrier.after, barrier.before, texture)
+        && is_within(barrier.after, barrier.before, texture)
 }
 
 /// Completes the first barrier of each of `cells`, the subresources of a
@@ -571,7 +571,7 @@ mod tests {
 
     /// `desc`, finished, its expanded passes, the schedule that runs them
     /// as written, and that schedule's barriers.
-    fn derive(desc: &GraphDesc) -> (GraphDesc, Vec<ExpandedPass>, Scheduled, Barriers) {
+    fn derive(desc: &GraphDesc) -> (GraphDesc, Vec<ExpandedPass>, ScheduledPasses, Barriers) {
         let desc = finished(desc);
         let inputs = inputs();
         let validated = validate(&desc, &inputs).expect("the graph is valid");
@@ -1046,9 +1046,9 @@ mod tests {
     fn reads_within_a_textures_accesses_share_their_layout() {
         let both = Access::ColorAttachmentRead | Access::DepthAttachmentRead;
         let depth = Access::DepthAttachmentRead.into();
-        assert!(within(depth, both, false));
-        assert!(!within(depth, both, true));
-        assert!(within(both, both, true));
+        assert!(is_within(depth, both, false));
+        assert!(!is_within(depth, both, true));
+        assert!(is_within(both, both, true));
     }
 
     /// Barriers of neighbouring mips, or neighbouring layers, with the same

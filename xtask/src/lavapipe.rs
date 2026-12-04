@@ -233,7 +233,7 @@ fn missing_prerequisites(
 }
 
 /// Whether `program` is in a directory on `PATH`.
-fn on_path(program: &str) -> bool {
+fn is_on_path(program: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
@@ -246,7 +246,7 @@ fn on_path(program: &str) -> bool {
 /// `docs/testing.md`, which lists the packages that provide them.
 fn check_prerequisites(sh: &Shell) -> Result<()> {
     let missing = missing_prerequisites(
-        on_path,
+        is_on_path,
         |library| {
             sh.cmd("pkg-config")
                 .args(["--exists", library])

@@ -117,7 +117,7 @@ impl fmt::Display for Source {
 
 /// A `slangc` executable that the lookup found.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Found {
+pub(crate) struct FoundSlangc {
     /// The path to run. Taken from `SLANGC` as given, which may be a bare
     /// command name; otherwise a path to an existing file.
     pub path: PathBuf,
@@ -167,9 +167,9 @@ pub(crate) fn find(
     platform: Platform,
     env: &Environment,
     is_file: impl Fn(&Path) -> bool,
-) -> Result<Found, NotFound> {
+) -> Result<FoundSlangc, NotFound> {
     if let Some(slangc) = &env.slangc {
-        return Ok(Found {
+        return Ok(FoundSlangc {
             path: PathBuf::from(slangc),
             source: Source::SlangcVariable,
         });
@@ -180,7 +180,7 @@ pub(crate) fn find(
             .join(platform.sdk_bin_dir())
             .join(platform.executable());
         if is_file(&candidate) {
-            return Ok(Found {
+            return Ok(FoundSlangc {
                 path: candidate,
                 source: Source::VulkanSdk,
             });
@@ -197,7 +197,7 @@ pub(crate) fn find(
             .map(|dir| Path::new(dir).join(platform.executable()))
             .find(|candidate| is_file(candidate));
         if let Some(candidate) = found {
-            return Ok(Found {
+            return Ok(FoundSlangc {
                 path: candidate,
                 source: Source::Path,
             });
@@ -252,7 +252,7 @@ mod tests {
             );
             assert_eq!(
                 found,
-                Ok(Found {
+                Ok(FoundSlangc {
                     path: PathBuf::from("my-slangc"),
                     source: Source::SlangcVariable,
                 })
@@ -271,7 +271,7 @@ mod tests {
         );
         assert_eq!(
             found,
-            Ok(Found {
+            Ok(FoundSlangc {
                 path: linux_sdk_slangc(),
                 source: Source::VulkanSdk,
             })
@@ -292,7 +292,7 @@ mod tests {
         );
         assert_eq!(
             found,
-            Ok(Found {
+            Ok(FoundSlangc {
                 path: windows_sdk_slangc(),
                 source: Source::VulkanSdk,
             })
@@ -314,7 +314,7 @@ mod tests {
         );
         assert_eq!(
             found,
-            Ok(Found {
+            Ok(FoundSlangc {
                 path: Path::new("/second").join("slangc"),
                 source: Source::Path,
             })
@@ -332,7 +332,7 @@ mod tests {
         );
         assert_eq!(
             found,
-            Ok(Found {
+            Ok(FoundSlangc {
                 path: Path::new(r"C:\second").join("slangc.exe"),
                 source: Source::Path,
             })

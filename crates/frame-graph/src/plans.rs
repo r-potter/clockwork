@@ -40,7 +40,7 @@ pub(crate) struct Plans {
 
 /// The plan for a frame, and the resources created for it.
 #[derive(Debug)]
-pub(crate) struct Prepared<'a> {
+pub(crate) struct PreparedPlan<'a> {
     /// The plan.
     pub(crate) plan: &'a Plan,
     /// The resources created for it.
@@ -64,7 +64,7 @@ struct Compiled {
 
 /// Why a plan is compiled again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Recompile {
+pub(crate) enum RecompileReason {
     /// There's no plan yet.
     First,
     /// The technique was replaced.
@@ -78,7 +78,7 @@ pub(crate) enum Recompile {
     Schedule,
 }
 
-impl fmt::Display for Recompile {
+impl fmt::Display for RecompileReason {
     /// Writes why, as the end of a sentence.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -116,7 +116,7 @@ impl Plans {
         technique: &Technique,
         generation: u64,
         inputs: &CompileInputs,
-    ) -> Result<Prepared<'_>, ExecuteError> {
+    ) -> Result<PreparedPlan<'_>, ExecuteError> {
         let current = self
             .current
             .as_ref()
@@ -137,7 +137,7 @@ impl Plans {
             });
             self.compiled += 1;
         }
-        Ok(Prepared {
+        Ok(PreparedPlan {
             plan: &self.current.as_ref().expect("a plan was compiled").plan,
             live: &mut self.live,
             number: self.compiled,
@@ -152,9 +152,9 @@ fn recompile(
     current: Option<(u64, &CompileInputs)>,
     technique: u64,
     inputs: &CompileInputs,
-) -> Option<Recompile> {
+) -> Option<RecompileReason> {
     let Some((current_technique, current)) = current else {
-        return Some(Recompile::First);
+        return Some(RecompileReason::First);
     };
     // Exhaustive, so a new input can't be left out.
     let CompileInputs {
@@ -163,13 +163,13 @@ fn recompile(
         schedule,
     } = inputs;
     if current_technique != technique {
-        Some(Recompile::Technique)
+        Some(RecompileReason::Technique)
     } else if current.output != *output {
-        Some(Recompile::Output)
+        Some(RecompileReason::Output)
     } else if current.queues != *queues {
-        Some(Recompile::Queues)
+        Some(RecompileReason::Queues)
     } else if current.schedule != *schedule {
-        Some(Recompile::Schedule)
+        Some(RecompileReason::Schedule)
     } else {
         None
     }
@@ -198,7 +198,7 @@ mod tests {
     /// The first plan is always compiled.
     #[test]
     fn the_first_plan_is_compiled() {
-        assert_eq!(recompile(None, 0, &inputs()), Some(Recompile::First));
+        assert_eq!(recompile(None, 0, &inputs()), Some(RecompileReason::First));
     }
 
     /// Nothing is compiled while the technique and inputs are the same.
@@ -213,7 +213,10 @@ mod tests {
     fn each_change_compiles_again() {
         let current = inputs();
         let current = Some((0, &current));
-        assert_eq!(recompile(current, 1, &inputs()), Some(Recompile::Technique));
+        assert_eq!(
+            recompile(current, 1, &inputs()),
+            Some(RecompileReason::Technique)
+        );
 
         let outputs = [
             inputs_of_width(1280),
@@ -233,7 +236,10 @@ mod tests {
             },
         ];
         for changed in &outputs {
-            assert_eq!(recompile(current, 0, changed), Some(Recompile::Output));
+            assert_eq!(
+                recompile(current, 0, changed),
+                Some(RecompileReason::Output)
+            );
         }
 
         let queues = CompileInputs {
@@ -243,7 +249,10 @@ mod tests {
             },
             ..inputs()
         };
-        assert_eq!(recompile(current, 0, &queues), Some(Recompile::Queues));
+        assert_eq!(
+            recompile(current, 0, &queues),
+            Some(RecompileReason::Queues)
+        );
     }
 
     /// A graph with a transient texture half the output's size, which a

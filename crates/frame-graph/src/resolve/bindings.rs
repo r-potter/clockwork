@@ -136,7 +136,7 @@ impl Resolver {
         if let Some(resource) = resource {
             // A use checks its mips and layers, and a buffer's having any.
             let subject = format!("{first} {:?}", resource.as_ref());
-            let fine = self.unexpected(
+            let fine = self.check_keys(
                 pass,
                 binding,
                 &subject,
@@ -168,14 +168,14 @@ impl Resolver {
             fine.then_some(Binding::Use(used, accesses))
         } else if let Some(sampler) = &entry.sampler {
             let subject = format!("sampler {:?}", sampler.as_ref());
-            let fine = self.unexpected(pass, binding, &subject, &[]);
+            let fine = self.check_keys(pass, binding, &subject, &[]);
             let id = self.id(|resolver| &resolver.sampler_ids, "sampler", pass, sampler);
             fine.then_some(Binding::Sampler(id?))
         } else {
             let Some(constant) = &entry.constant else {
                 unreachable!("a binding that names no resource or sampler names a constant")
             };
-            let fine = self.unexpected(pass, binding, "a constant", &["value"]);
+            let fine = self.check_keys(pass, binding, "a constant", &["value"]);
             let constant_type = self.named::<ConstantType>(constant);
             let Some(value) = &entry.value else {
                 self.error(
@@ -196,7 +196,7 @@ impl Resolver {
     /// Records a mistake for each key of `binding`, a binding of `subject`
     /// in the pass `pass`, other than what it names, that isn't one of
     /// `allowed`, and returns whether there were none.
-    fn unexpected(
+    fn check_keys(
         &mut self,
         pass: &str,
         binding: &Spanned<BindingEntry>,

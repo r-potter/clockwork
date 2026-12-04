@@ -17,7 +17,7 @@ use std::sync::{PoisonError, RwLockReadGuard, RwLockWriteGuard};
 use ash::vk;
 
 use super::VulkanDevice;
-use super::destruction::Retired;
+use super::destruction::RetiredObject;
 use super::error::error;
 use crate::handle::HandleTable;
 use crate::{
@@ -129,7 +129,7 @@ impl VulkanDevice {
     /// Panics if the handle is stale.
     pub(super) fn destroy_sampler_entry(&self, sampler: Sampler) {
         let (_, entry) = self.lock_samplers_for_writing().remove(sampler.handle());
-        self.retire(Retired::Sampler(entry));
+        self.retire(RetiredObject::Sampler(entry));
     }
 
     /// Frees the slot of a sampler taken out of the table.

@@ -138,7 +138,7 @@ struct QueueCopies {
 
 /// The lists a flush translates, and the acquire barriers rendering needs.
 #[derive(Debug)]
-pub(crate) struct Recorded {
+pub(crate) struct RecordedUpload {
     /// The list for the transfer queue, if anything was copied on it.
     pub(crate) transfer: Option<CommandList>,
     /// The list for the graphics queue, if a texture region the transfer
@@ -454,7 +454,7 @@ impl Recording {
     ///
     /// Panics if two uploads to a buffer overlap, two regions of a mip
     /// overlap, or a mip uploaded to isn't filled whole.
-    pub(crate) fn finish(&mut self) -> Recorded {
+    pub(crate) fn finish(&mut self) -> RecordedUpload {
         let mut on_transfer = std::mem::take(&mut self.on_transfer);
         let on_graphics = std::mem::take(&mut self.on_graphics);
         self.buffer_uploads.clear();
@@ -476,7 +476,7 @@ impl Recording {
             None,
             &mut acquire,
         );
-        Recorded {
+        RecordedUpload {
             transfer,
             graphics,
             acquire,

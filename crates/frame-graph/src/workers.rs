@@ -50,7 +50,7 @@ pub trait WorkerPool: Sync {
     ///
     /// A panic in a job is propagated to the caller once no job is still
     /// running. Jobs not yet started when one panics may or may not run:
-    /// `Serial` stops at the panic, and a pool of threads usually runs the
+    /// `SerialPool` stops at the panic, and a pool of threads usually runs the
     /// rest first.
     fn for_each(&self, count: usize, job: &(dyn Fn(usize) + Sync));
 }
@@ -60,9 +60,9 @@ pub trait WorkerPool: Sync {
 /// Tests are deterministic with it, a panic has a plain backtrace, and
 /// what jobs log stays in the caller's span with no help.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Serial;
+pub struct SerialPool;
 
-impl WorkerPool for Serial {
+impl WorkerPool for SerialPool {
     fn for_each(&self, count: usize, job: &(dyn Fn(usize) + Sync)) {
         for index in 0..count {
             job(index);
@@ -72,30 +72,30 @@ impl WorkerPool for Serial {
 
 #[cfg(test)]
 mod tests {
-    //! T0 tests of `Serial`.
+    //! T0 tests of `SerialPool`.
 
     use std::sync::Mutex;
 
     use super::*;
 
-    /// `Serial` calls the job with each index once, in order, and with
+    /// `SerialPool` calls the job with each index once, in order, and with
     /// none for no jobs.
     #[test]
     fn serial_runs_each_job_in_turn() {
         let called = Mutex::new(Vec::new());
-        let pool: &dyn WorkerPool = &Serial;
+        let pool: &dyn WorkerPool = &SerialPool;
         pool.for_each(4, &|index| called.lock().unwrap().push(index));
         assert_eq!(*called.lock().unwrap(), [0, 1, 2, 3]);
         pool.for_each(0, &|_| panic!("there are no jobs"));
     }
 
-    /// Pools are shared with the threads that call them, and `Serial` can
+    /// Pools are shared with the threads that call them, and `SerialPool` can
     /// be sent to one.
     #[test]
     fn pools_are_shared_between_threads() {
         /// Compiles only if `T` is `Send` and `Sync`.
         fn assert_send_sync<T: Send + Sync + ?Sized>() {}
-        assert_send_sync::<Serial>();
+        assert_send_sync::<SerialPool>();
         /// Compiles only if `T` is `Sync`.
         fn assert_sync<T: Sync + ?Sized>() {}
         assert_sync::<dyn WorkerPool>();

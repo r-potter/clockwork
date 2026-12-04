@@ -18,7 +18,7 @@ use clockwork_rhi::{LoadOp, StoreOp};
 use crate::desc::TextureKind;
 use crate::expand::ExpandedPass;
 use crate::pass::{Use, UseRole};
-use crate::schedule::Scheduled;
+use crate::schedule::ScheduledPasses;
 use crate::{Attachment, GraphDesc, ResourceUse, TextureUse};
 
 /// One attachment of a planned render pass: a mip of a layer of a texture.
@@ -52,7 +52,7 @@ pub(crate) struct PlannedRenderPass {
 pub(crate) fn render_passes(
     desc: &GraphDesc,
     passes: &[ExpandedPass],
-    scheduled: &Scheduled,
+    scheduled: &ScheduledPasses,
 ) -> Vec<Option<PlannedRenderPass>> {
     scheduled
         .passes

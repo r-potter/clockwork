@@ -65,7 +65,7 @@ pub(crate) fn mip_extent(extent: Extent3d, mip: u32) -> Extent3d {
 
 /// What validation worked out about a description that has no mistakes.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Validated {
+pub(crate) struct ValidatedDesc {
     /// Each texture's shape, indexed by `TextureId`, or `None` for an
     /// imported texture, whose shape is the caller's.
     pub(crate) textures: Vec<Option<TextureShape>>,
@@ -114,7 +114,7 @@ enum Checked {
 pub(crate) fn validate(
     desc: &GraphDesc,
     inputs: &CompileInputs,
-) -> Result<Validated, CompileErrors> {
+) -> Result<ValidatedDesc, CompileErrors> {
     let mut errors = Errors::default();
     resources::check_names(desc, &mut errors);
     let textures = resources::texture_shapes(desc, inputs, &mut errors);
@@ -140,7 +140,7 @@ pub(crate) fn validate(
     flow::check_flow(desc, &textures, &passes, &uses, &mut found);
     found.report(desc, &passes, &mut errors);
     flow::check_output(desc, &mut errors);
-    errors.finish(desc.label(), Validated { textures, passes })
+    errors.finish(desc.label(), ValidatedDesc { textures, passes })
 }
 
 /// The uses of each of `passes`, expanded from `desc`'s, that passed the

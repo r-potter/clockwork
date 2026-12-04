@@ -346,7 +346,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::Serial;
+    use crate::SerialPool;
 
     /// The source tree's `assets/shaders/`.
     fn assets() -> PathBuf {
@@ -516,7 +516,7 @@ mod tests {
 
         let compiled = slangc
             .compile_all(
-                &Serial,
+                &SerialPool,
                 &shaders,
                 &[
                     raster("first", "triangle.slang"),
@@ -532,7 +532,7 @@ mod tests {
 
         let errors = slangc
             .compile_all(
-                &Serial,
+                &SerialPool,
                 &shaders,
                 &[
                     raster("broken", "broken.slang"),

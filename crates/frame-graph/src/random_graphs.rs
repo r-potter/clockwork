@@ -21,7 +21,7 @@ use crate::check::covers_anything;
 use crate::compile::compile_in_order;
 use crate::dependencies::Dependencies;
 use crate::expand::ExpandedPass;
-use crate::schedule::{Scheduled, layout_clash, schedule};
+use crate::schedule::{ScheduledPasses, layout_clash, schedule};
 use crate::validate::test_support::{finished, inputs};
 use crate::{
     Attachment, BufferId, ComputeRecorder, DispatchSize, GraphDesc, ImportDesc, MipCount,
@@ -263,7 +263,7 @@ impl Texture {
 
     /// Whether every one of `cells` has contents to read: written, or from
     /// before the frame.
-    fn readable(&self, cells: &[usize]) -> bool {
+    fn is_readable(&self, cells: &[usize]) -> bool {
         !self.transient || cells.iter().all(|&cell| self.written[cell])
     }
 }
@@ -459,7 +459,7 @@ fn fit(pass: &PassRecipe, textures: &[Texture], buffers: &[Buffer]) -> Vec<Fitte
         let variant = usize::from(used.variant);
         if let Some(texture) = textures.get(resource) {
             let (part, cells) = texture.part(used, matches!(pass.kind, Kind::Compute));
-            let readable = texture.readable(&cells);
+            let readable = texture.is_readable(&cells);
             let fits = match pass.kind {
                 Kind::Transfer => match (used.write, readable) {
                     (false, true) => Some(Fitted::ReadTexture(part, Access::CopyRead.into())),
@@ -497,7 +497,7 @@ fn fit(pass: &PassRecipe, textures: &[Texture], buffers: &[Buffer]) -> Vec<Fitte
                     let mip = *target_mip.get_or_insert(used.mip % texture.mips);
                     let layer = used.layer % texture.layers;
                     let cell_readable =
-                        mip < texture.mips && texture.readable(&[texture.cell(mip, layer)]);
+                        mip < texture.mips && texture.is_readable(&[texture.cell(mip, layer)]);
                     if mip >= texture.mips {
                         None
                     } else if texture.depth && !depth {
@@ -647,7 +647,7 @@ fn chain(
     let previous: Vec<_> = (0..texture.layers)
         .map(|layer| texture.cell(start, layer))
         .collect();
-    if !texture.readable(&previous) {
+    if !texture.is_readable(&previous) {
         return;
     }
     let id = texture.id;
@@ -673,7 +673,7 @@ fn chain(
         named.push(resource);
         if let Some(other) = textures.get(resource) {
             let (part, cells) = other.part(used, false);
-            if other.readable(&cells) {
+            if other.is_readable(&cells) {
                 builder.bind(part, Access::ComputeShaderSampledRead);
             }
         } else {
@@ -701,7 +701,7 @@ fn random_order(
     passes: &[ExpandedPass],
     dependencies: &Dependencies,
     kept: &[bool],
-) -> Scheduled {
+) -> ScheduledPasses {
     let mut choices = choices.iter().copied().cycle();
     let mut placed = vec![false; kept.len()];
     let count = kept.iter().filter(|&&kept| kept).count();
@@ -739,7 +739,7 @@ fn random_order(
     if start < order.len() {
         groups.push(start..order.len());
     }
-    Scheduled {
+    ScheduledPasses {
         passes: order,
         groups,
     }

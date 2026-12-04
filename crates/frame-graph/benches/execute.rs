@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use clockwork_diagnostics::capture::TestSession;
 use clockwork_frame_graph::{
-    Frame, FrameGraph, GraphDesc, OutputDesc, Recorders, Serial, Technique, WorkerPool,
+    Frame, FrameGraph, GraphDesc, OutputDesc, Recorders, SerialPool, Technique, WorkerPool,
 };
 use clockwork_rhi::{
     Access, BackendOptions, Barrier, CommandList, Extent2d, Extent3d, Format, GpuAddress,
@@ -237,7 +237,7 @@ fn bench_execute(
 }
 
 /// Prints how many allocations a frame of [`chain`] makes in steady
-/// state, after a few frames, on [`Serial`]: in `execute`, which are the
+/// state, after a few frames, on [`SerialPool`]: in `execute`, which are the
 /// graph's and the RHI's translation's, with each frame's timings
 /// collected and without, and in the whole frame, with the caller's
 /// submission and wait too.
@@ -250,10 +250,10 @@ fn count_allocations(context: &Context) {
     for report in [false, true] {
         let mut frame_graph = context.frame_graph();
         for _ in 0..4 {
-            context.frame(&mut frame_graph, &recorders, &Serial, report);
+            context.frame(&mut frame_graph, &recorders, &SerialPool, report);
         }
         let before = ALLOCATIONS.load(Ordering::Relaxed);
-        let (_, in_execute) = context.frame(&mut frame_graph, &recorders, &Serial, report);
+        let (_, in_execute) = context.frame(&mut frame_graph, &recorders, &SerialPool, report);
         let in_frame = ALLOCATIONS.load(Ordering::Relaxed) - before;
         let timings = if report {
             "with timings collected"
@@ -341,14 +341,14 @@ fn main() {
             .expect("the thread pool is created"),
     );
     let mut criterion = Criterion::default().configure_from_args();
-    bench_execute(&mut criterion, &context, "execute/1 thread", 0, &Serial);
+    bench_execute(&mut criterion, &context, "execute/1 thread", 0, &SerialPool);
     bench_execute(&mut criterion, &context, "execute/8 workers", 0, &pool);
     bench_execute(
         &mut criterion,
         &context,
         "execute/heavy/1 thread",
         HEAVY_COMMANDS,
-        &Serial,
+        &SerialPool,
     );
     bench_execute(
         &mut criterion,
