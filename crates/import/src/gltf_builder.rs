@@ -3,6 +3,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use bytemuck::NoUninit;
 use serde_json::{Map, Value, json};
 
 /// A glTF document under construction, with the bytes of its GLB binary
@@ -44,6 +45,17 @@ impl GltfBuilder {
         items.len() - 1
     }
 
+    /// Sets `key` of the object at `index` in the top-level array `array`,
+    /// such as an accessor's `sparse`.
+    pub(crate) fn set_in(&mut self, array: &str, index: usize, key: &str, value: Value) {
+        self.root[array][index][key] = value;
+    }
+
+    /// The object at `index` in the top-level array `array`.
+    pub(crate) fn root_value(&self, array: &str, index: usize) -> &Value {
+        &self.root[array][index]
+    }
+
     /// Adds a buffer holding `bytes` in the GLB's binary chunk, which must
     /// be the first buffer, and returns its index.
     pub(crate) fn chunk_buffer(&mut self, bytes: &[u8]) -> usize {
@@ -79,6 +91,43 @@ impl GltfBuilder {
             "bufferViews",
             json!({ "buffer": buffer, "byteLength": length }),
         )
+    }
+
+    /// Adds an accessor of `values`, each of glTF's `kind`, such as `VEC3`,
+    /// with components of `component_type`, such as 5126 for `FLOAT`, in a
+    /// buffer and buffer view of their own, and returns its index.
+    pub(crate) fn accessor<T: NoUninit>(
+        &mut self,
+        values: &[T],
+        component_type: u32,
+        kind: &str,
+    ) -> usize {
+        let bytes: &[u8] = bytemuck::cast_slice(values);
+        let buffer = self.data_uri_buffer(bytes);
+        let view = self.buffer_view(buffer, bytes.len());
+        self.push(
+            "accessors",
+            json!({
+                "bufferView": view,
+                "componentType": component_type,
+                "count": values.len(),
+                "type": kind,
+            }),
+        )
+    }
+
+    /// Adds an accessor of `values` as [`Self::accessor`] does, marked
+    /// `normalized`, as glTF requires integer UVs and colours to be, and
+    /// returns its index.
+    pub(crate) fn normalised_accessor<T: NoUninit>(
+        &mut self,
+        values: &[T],
+        component_type: u32,
+        kind: &str,
+    ) -> usize {
+        let accessor = self.accessor(values, component_type, kind);
+        self.set_in("accessors", accessor, "normalized", json!(true));
+        accessor
     }
 
     /// The document as a `.gltf` file's JSON. A binary chunk isn't written.
