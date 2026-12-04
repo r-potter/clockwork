@@ -7,6 +7,14 @@
 //! is left out and listed in the [`ImportReport`], which the caller logs.
 
 mod error;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the glTF importer, in a later PR, processes meshes"
+    )
+)]
+mod geometry;
 mod report;
 
 use clockwork_scene::Scene;

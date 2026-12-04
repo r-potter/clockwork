@@ -486,6 +486,8 @@ dependencies = [
  "clockwork-assets",
  "clockwork-diagnostics",
  "clockwork-scene",
+ "glam",
+ "proptest",
  "tracing",
 ]
 

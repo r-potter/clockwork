@@ -13,7 +13,9 @@ workspace = true
 [dependencies]
 clockwork-assets.workspace = true
 clockwork-scene.workspace = true
+glam.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 clockwork-diagnostics = { workspace = true, features = ["test-support"] }
+proptest.workspace = true
