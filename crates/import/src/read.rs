@@ -60,6 +60,10 @@ pub(crate) struct GltfFile {
     /// Each buffer's bytes, by index: at least as many as its `byteLength`
     /// for a buffer a buffer view uses, and none for one nothing uses,
     /// which isn't read.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the meshes, in a later PR, read the buffers")
+    )]
     pub(crate) buffers: Vec<Vec<u8>>,
     /// The extensions the file uses that aren't supported.
     pub(crate) report: ImportReport,
