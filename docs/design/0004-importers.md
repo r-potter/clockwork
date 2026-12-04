@@ -210,7 +210,7 @@ R9's tests convert each camera and derive its field of view or extent back, so t
 | `Point` | `intensity`, in candela; `range` |
 | `Spot` | `intensity`, in candela; `range`; `inner_cone_angle` and `outer_cone_angle`, in radians |
 
-Every kind also has a linear RGB `color`, which tints the light, and is white when the file gives none. A light points down its node's −Z. Photometric units are physical and unambiguous, so the model keeps them. Importers keep the bounds `KHR_lights_punctual` sets, so the renderer can rely on them: intensities of at least 0, ranges above 0, and spot cone angles with 0 ≤ inner < outer ≤ π/2. The USD slice converts `UsdLux`'s intensity and exposure into them (see "Resolved in review").
+Every kind also has a linear RGB `color`, which tints the light, and is white when the file gives none. A light points down its node's −Z. Photometric units are physical and unambiguous, so the model keeps them. Importers keep the bounds `KHR_lights_punctual` sets, so the renderer can rely on them: finite intensities of at least 0, finite ranges above 0, and spot cone angles with 0 ≤ inner < outer ≤ π/2. The USD slice converts `UsdLux`'s intensity and exposure into them (see "Resolved in review").
 
 ### Ownership and lifetimes
 

@@ -5,8 +5,9 @@ use glam::Vec3;
 /// A punctual light, in photometric units. It points down its node's -Z.
 ///
 /// Importers keep the bounds `KHR_lights_punctual` sets, which the fields
-/// give, so the renderer can rely on them: an intensity of at least 0, a
-/// range above 0, and spot cone angles with 0 ≤ inner < outer ≤ π/2.
+/// give, so the renderer can rely on them: a finite intensity of at least
+/// 0, a finite range above 0, and spot cone angles with
+/// 0 ≤ inner < outer ≤ π/2.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Light {
     /// The light's name in the file, if it has one.
@@ -24,24 +25,24 @@ pub struct Light {
 pub enum LightKind {
     /// Parallel light from infinitely far away.
     Directional {
-        /// The illuminance on a surface facing the light, in lux, at
-        /// least 0.
+        /// The illuminance on a surface facing the light, in lux,
+        /// finite and at least 0.
         illuminance: f32,
     },
     /// Light from a point, in every direction.
     Point {
-        /// The luminous intensity, in candela, at least 0.
+        /// The luminous intensity, in candela, finite and at least 0.
         intensity: f32,
         /// The distance beyond which the light has no effect, in metres,
-        /// above 0, or `None` if it reaches everywhere.
+        /// finite and above 0, or `None` if it reaches everywhere.
         range: Option<f32>,
     },
     /// Light from a point, in a cone.
     Spot {
-        /// The luminous intensity, in candela, at least 0.
+        /// The luminous intensity, in candela, finite and at least 0.
         intensity: f32,
         /// The distance beyond which the light has no effect, in metres,
-        /// above 0, or `None` if it reaches everywhere.
+        /// finite and above 0, or `None` if it reaches everywhere.
         range: Option<f32>,
         /// The angle from the axis at which the light starts to fall off,
         /// in radians, at least 0 and less than `outer_cone_angle`.
