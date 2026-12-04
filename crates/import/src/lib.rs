@@ -5,28 +5,18 @@
 //! import. Anything less, such as an animation or an unsupported extension,
 //! is left out and listed in the [`ImportReport`], which the caller logs.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the meshes, in the next PR, read accessors")
-)]
 mod accessors;
 mod error;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the glTF importer, in a later PR, processes meshes"
-    )
-)]
 mod geometry;
 #[cfg(test)]
 mod gltf_builder;
+mod meshes;
 mod nodes;
 mod read;
 mod report;
 
 use clockwork_assets::{AssetPath, Source};
-use clockwork_scene::Scene;
+use clockwork_scene::{MaterialId, MeshId, Scene};
 
 pub use error::ImportError;
 pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFeature};
@@ -34,9 +24,10 @@ pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFea
 /// Imports the scene at `path` from `source`, choosing the importer by its
 /// extension: `gltf` or `glb`.
 ///
-/// The scene's nodes are imported so far. Their meshes, materials, cameras
-/// and lights are imported as the slices that convert them land (design
-/// 0004, "Implementation slices").
+/// The scene's nodes and meshes are imported so far, with every submesh
+/// shaded with glTF's default material. Materials, cameras and lights are
+/// imported as the slices that convert them land (design 0004,
+/// "Implementation slices").
 ///
 /// # Errors
 ///
@@ -52,13 +43,43 @@ pub fn import(source: &dyn Source, path: &AssetPath) -> Result<ImportedScene, Im
     let names = read::SceneNames::in_source(path);
     let read::GltfFile {
         document,
-        buffers: _,
+        buffers,
         mut report,
     } = read::read_gltf(source, path, &names)?;
-    let hierarchy = nodes::convert_nodes(&document, &names, &mut report)?;
+    let mut hierarchy = nodes::convert_nodes(&document, &names, &mut report)?;
+
+    // Each mesh the imported nodes use is converted once, in the order
+    // they first use it. A mesh nothing uses adds nothing to the scene.
+    let gltf_nodes: Vec<gltf::Node<'_>> = document.nodes().collect();
+    let gltf_meshes: Vec<gltf::Mesh<'_>> = document.meshes().collect();
+    let mut mesh_ids: Vec<Option<MeshId>> = vec![None; gltf_meshes.len()];
+    let mut meshes = Vec::new();
+    for (node, &index) in hierarchy.nodes.iter_mut().zip(&hierarchy.gltf_indices) {
+        let Some(mesh) = gltf_nodes[index].mesh() else {
+            continue;
+        };
+        let id = *mesh_ids[mesh.index()].get_or_insert_with(|| {
+            meshes.push(meshes::convert_mesh(
+                &gltf_meshes[mesh.index()],
+                &buffers,
+                MaterialId(0),
+                &mut report,
+            ));
+            MeshId(u32::try_from(meshes.len() - 1).expect("a mesh's index is a u32"))
+        });
+        node.mesh = Some(id);
+    }
+    let materials = if meshes.is_empty() {
+        Vec::new()
+    } else {
+        vec![meshes::gltf_default_material()]
+    };
+
     let scene = Scene {
         nodes: hierarchy.nodes,
         roots: hierarchy.roots,
+        meshes,
+        materials,
         ..Scene::default()
     };
     if cfg!(debug_assertions)
