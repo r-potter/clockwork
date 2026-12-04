@@ -1,0 +1,14 @@
+[package]
+name = "clockwork-scene"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The scene model (design 0004, "Architecture"): plain data that importers
+# write and the renderer's snapshot builder, and later the ECS, read. It
+# depends on no importer, so neither do they.
+[dependencies]
+glam.workspace = true
