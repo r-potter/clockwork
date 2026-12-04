@@ -12,3 +12,6 @@ workspace = true
 # depends on no importer, so neither do they.
 [dependencies]
 glam.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
