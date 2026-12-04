@@ -11,6 +11,7 @@ use crate::accessors::{COLOR, FLOAT_VEC3, INDEX, UV, accessor_problem};
 use crate::geometry::{
     fan_to_list, first_index_out_of_range, sequential_indices, strip_to_list, with_flat_normals,
 };
+use crate::unused::STATIC_SCENES;
 use crate::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFeature};
 
 /// glTF's default material, for a primitive with none: base colour 1,
@@ -46,6 +47,13 @@ pub(crate) fn convert_mesh(
             let location = format!("/meshes/{}/primitives/{}", mesh.index(), primitive.index());
             match convert_primitive(&primitive, buffers, material) {
                 Ok((submesh, generated)) => {
+                    for (feature, reason) in unused_parts(&primitive) {
+                        report.issues.push(ImportIssue {
+                            location: location.clone(),
+                            name: None,
+                            kind: IssueKind::Skipped { feature, reason },
+                        });
+                    }
                     if let Some(data) = generated {
                         report.issues.push(ImportIssue {
                             location,
@@ -73,6 +81,40 @@ pub(crate) fn convert_mesh(
         name: mesh.name().map(str::to_owned),
         submeshes,
     }
+}
+
+/// The parts of `primitive` that its submesh leaves out, each with why,
+/// written to follow a comma: the attributes the engine doesn't use, and
+/// its morph targets.
+fn unused_parts(primitive: &gltf::Primitive<'_>) -> Vec<(SkippedFeature, String)> {
+    let mut uv_sets = 0;
+    while primitive.get(&Semantic::TexCoords(uv_sets)).is_some() {
+        uv_sets += 1;
+    }
+    let mut parts: Vec<(SkippedFeature, String)> = primitive
+        .attributes()
+        .filter_map(|(semantic, _)| {
+            let reason = match &semantic {
+                Semantic::Positions | Semantic::Normals | Semantic::Colors(0) => return None,
+                Semantic::TexCoords(set) if *set < uv_sets => return None,
+                Semantic::TexCoords(_) => format!(
+                    "since there's no TEXCOORD_{uv_sets}, and glTF numbers UV sets without gaps"
+                ),
+                Semantic::Tangents => "since no submesh is normal-mapped yet".to_owned(),
+                Semantic::Colors(_) => "since only COLOR_0 is used".to_owned(),
+                Semantic::Joints(_) | Semantic::Weights(_) => {
+                    "since skins aren't imported".to_owned()
+                }
+                Semantic::Extras(_) => "since the engine doesn't use it".to_owned(),
+            };
+            let name = semantic.to_string();
+            Some((SkippedFeature::Attribute { name }, reason))
+        })
+        .collect();
+    if primitive.morph_targets().next().is_some() {
+        parts.push((SkippedFeature::MorphTargets, STATIC_SCENES.to_owned()));
+    }
+    parts
 }
 
 /// Converts `primitive` to a submesh of indexed triangles (R5), with flat
@@ -454,6 +496,56 @@ mod tests {
             [
                 "/meshes/0/primitives/3: skipped primitive, since points and lines aren't drawn",
                 "/meshes/0/primitives/4: skipped primitive, since points and lines aren't drawn",
+            ]
+        );
+    }
+
+    /// The attributes the engine doesn't use, and morph targets, are
+    /// reported as skipped, and the rest of the primitive is imported,
+    /// including an application's own `_NAME` attribute, which glTF
+    /// allows (R12).
+    #[test]
+    fn unused_attributes_are_reported() {
+        let (mut gltf, position, normal) = quad();
+        let uv = gltf.accessor(&[[0.0_f32, 0.0]; 4], FLOAT, "VEC2");
+        let tangent = gltf.accessor(&[[1.0_f32, 0.0, 0.0, 1.0]; 4], FLOAT, "VEC4");
+        let joints = gltf.accessor(&[[0_u8; 4]; 4], UNSIGNED_BYTE, "VEC4");
+        let weights = gltf.accessor(&[[1.0_f32, 0.0, 0.0, 0.0]; 4], FLOAT, "VEC4");
+        let imported = import_mesh(
+            &mut gltf,
+            json!([{
+                "attributes": {
+                    "POSITION": position,
+                    "NORMAL": normal,
+                    "TANGENT": tangent,
+                    "TEXCOORD_0": uv,
+                    "TEXCOORD_2": uv,
+                    "COLOR_1": tangent,
+                    "JOINTS_0": joints,
+                    "WEIGHTS_0": weights,
+                    "_BATCHID": uv,
+                },
+                "targets": [{ "NORMAL": normal }],
+                "mode": 6,
+            }]),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let submesh = &imported.scene.meshes[0].submeshes[0];
+        assert_eq!(submesh.vertices.uvs.len(), 1);
+        assert_eq!(submesh.vertices.colors, None);
+        let location = "/meshes/0/primitives/0: skipped";
+        assert_eq!(
+            issues(&imported),
+            [
+                format!("{location} attribute _BATCHID, since the engine doesn't use it"),
+                format!("{location} attribute TANGENT, since no submesh is normal-mapped yet"),
+                format!("{location} attribute COLOR_1, since only COLOR_0 is used"),
+                format!(
+                    "{location} attribute TEXCOORD_2, since there's no TEXCOORD_1, and glTF numbers UV sets without gaps"
+                ),
+                format!("{location} attribute JOINTS_0, since skins aren't imported"),
+                format!("{location} attribute WEIGHTS_0, since skins aren't imported"),
+                format!("{location} morph targets, since scenes are static until the ECS"),
             ]
         );
     }

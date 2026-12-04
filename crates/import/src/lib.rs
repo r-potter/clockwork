@@ -14,6 +14,7 @@ mod meshes;
 mod nodes;
 mod read;
 mod report;
+mod unused;
 
 use clockwork_assets::{AssetPath, Source};
 use clockwork_scene::{MaterialId, MeshId, Scene};
@@ -55,6 +56,9 @@ pub fn import(source: &dyn Source, path: &AssetPath) -> Result<ImportedScene, Im
     let mut mesh_ids: Vec<Option<MeshId>> = vec![None; gltf_meshes.len()];
     let mut meshes = Vec::new();
     for (node, &index) in hierarchy.nodes.iter_mut().zip(&hierarchy.gltf_indices) {
+        if gltf_nodes[index].weights().is_some() {
+            report.issues.push(unused::node_weights(&gltf_nodes[index]));
+        }
         let Some(mesh) = gltf_nodes[index].mesh() else {
             continue;
         };
@@ -69,6 +73,7 @@ pub fn import(source: &dyn Source, path: &AssetPath) -> Result<ImportedScene, Im
         });
         node.mesh = Some(id);
     }
+    unused::report_animations_and_skins(&document, &mut report);
     let materials = if meshes.is_empty() {
         Vec::new()
     } else {
