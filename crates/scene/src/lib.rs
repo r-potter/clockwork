@@ -1,18 +1,24 @@
 //! The scene model (design 0004, "API"): a scene's nodes, meshes, materials,
-//! and images, in the engine's conventions, whatever format it came from.
+//! images, cameras and lights, in the engine's conventions, whatever format
+//! it came from.
 //!
 //! The model is plain data. A [`Scene`] owns everything in it, in arenas
 //! that refer to each other by typed index, such as [`MeshId`], so it
 //! borrows nothing and can move between threads. Fields are public, since
 //! importers write them and the renderer's snapshot builder reads them.
-//! Materials are `UsdPreviewSurface`'s, as `CLAUDE.md` asks.
+//! Materials are `UsdPreviewSurface`'s, and cameras `UsdGeomCamera`'s, as
+//! `CLAUDE.md` asks, and lights are in photometric units.
 
+mod camera;
 mod image;
+mod light;
 mod material;
 mod mesh;
 mod node;
 
+pub use camera::{Camera, Projection};
 pub use image::{Image, ImageFormat};
+pub use light::{Light, LightKind};
 pub use material::{
     Channel, ColorSpace, Filter, Input, Material, MipmapMode, Sampler, TextureInput, UvTransform,
     Wrap,
@@ -33,6 +39,10 @@ pub struct Scene {
     pub materials: Vec<Material>,
     /// Every decoded image, by [`ImageId`].
     pub images: Vec<Image>,
+    /// Every camera, by [`CameraId`].
+    pub cameras: Vec<Camera>,
+    /// Every light, by [`LightId`].
+    pub lights: Vec<Light>,
 }
 
 /// Declares an index into one of a [`Scene`]'s arenas.
@@ -66,6 +76,14 @@ id! {
 id! {
     /// An image, by its index in [`Scene::images`].
     ImageId
+}
+id! {
+    /// A camera, by its index in [`Scene::cameras`].
+    CameraId
+}
+id! {
+    /// A light, by its index in [`Scene::lights`].
+    LightId
 }
 
 // The model is plain data, shared between threads (design 0004,

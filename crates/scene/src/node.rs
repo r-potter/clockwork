@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 
-use crate::{MeshId, NodeId};
+use crate::{CameraId, LightId, MeshId, NodeId};
 
 /// A node: a transform, its children, and what's placed at it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -15,6 +15,10 @@ pub struct Node {
     pub children: Vec<NodeId>,
     /// The mesh placed at the node, if any.
     pub mesh: Option<MeshId>,
+    /// The camera placed at the node, if any. It looks down the node's -Z.
+    pub camera: Option<CameraId>,
+    /// The light placed at the node, if any. It points down the node's -Z.
+    pub light: Option<LightId>,
 }
 
 /// A transform from a node's space to its parent's: scale, then rotate,
