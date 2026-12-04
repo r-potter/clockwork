@@ -15,6 +15,13 @@ mod error;
     )
 )]
 mod geometry;
+#[cfg(test)]
+mod gltf_builder;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the glTF importer, in a later PR, reads files")
+)]
+mod read;
 mod report;
 
 use clockwork_scene::Scene;

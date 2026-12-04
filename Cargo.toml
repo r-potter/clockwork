@@ -59,6 +59,13 @@ criterion = { version = "0.8.2", default-features = false, features = [
     "cargo_bench_support",
 ] }
 glam = { version = "0.34.1", features = ["bytemuck"] }
+# Parsing and validating glTF (design 0004, "Importing a glTF file"), without
+# its `import` feature, which reads files itself and decodes every image
+# format: the importer reads through a `Source` and decodes PNG and JPEG.
+gltf = { version = "1.4.1", default-features = false, features = [
+    "names",
+    "utils",
+] }
 # A map that keeps the order its entries were inserted in, so a technique
 # file's declarations keep the order they're written in. Already in the
 # build, through `toml`.

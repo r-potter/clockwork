@@ -14,8 +14,10 @@ workspace = true
 clockwork-assets.workspace = true
 clockwork-scene.workspace = true
 glam.workspace = true
+gltf.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 clockwork-diagnostics = { workspace = true, features = ["test-support"] }
 proptest.workspace = true
+serde_json.workspace = true
