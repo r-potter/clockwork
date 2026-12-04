@@ -24,7 +24,7 @@ A small game engine written in Rust, rendering with Vulkan.
 ### Camera
 
 - Cameras are described by physical parameters mirroring OpenUSD's `UsdGeomCamera`: `focalLength`, `horizontalAperture`, `verticalAperture`, `horizontalApertureOffset`, `verticalApertureOffset`, `projection`, `clippingRange`, `fStop`, `focusDistance`, `shutter:open`/`shutter:close` and `exposure`. Derive projection matrices from these rather than storing a field of view.
-- Focal length and apertures are in millimetres. Clipping range and focus distance are in world units (metres).
+- Focal length is in millimetres, and so are a perspective camera's apertures. An orthographic camera's apertures are its extent, in tenths of a world unit, as in USD. Clipping range and focus distance are in world units (metres).
 - As in USD, a camera looks down its local -Z axis with +Y up.
 
 ### Rendering

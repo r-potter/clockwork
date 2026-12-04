@@ -210,7 +210,7 @@ R9's tests convert each camera and derive its field of view or extent back, so t
 | `Point` | `intensity`, in candela; `range` |
 | `Spot` | `intensity`, in candela; `range`; `inner_cone_angle` and `outer_cone_angle`, in radians |
 
-Every kind also has a linear RGB `color`. A light points down its node's −Z. Photometric units are physical and unambiguous, so the model keeps them. The USD slice converts `UsdLux`'s intensity and exposure into them (see "Resolved in review").
+Every kind also has a linear RGB `color`, which tints the light, and is white when the file gives none. A light points down its node's −Z. Photometric units are physical and unambiguous, so the model keeps them. Importers keep the bounds `KHR_lights_punctual` sets, so the renderer can rely on them: intensities of at least 0, ranges above 0, and spot cone angles with 0 ≤ inner < outer ≤ π/2. The USD slice converts `UsdLux`'s intensity and exposure into them (see "Resolved in review").
 
 ### Ownership and lifetimes
 
@@ -540,6 +540,7 @@ let snapshot = RenderSnapshot::from_scene(&scene);
 | An image that can't be read or decoded | Reported, and the inputs that use it fall back to their constants |
 | An index out of range, a submesh with no positions, or an attribute whose count differs from the positions' | Reported, and the submesh is skipped |
 | An unsupported extension that isn't required, or a skipped feature | Reported |
+| A light outside `KHR_lights_punctual`'s bounds, such as a spot light whose inner cone angle isn't less than its outer | Reported, and the light is skipped, so the renderer never divides by a zero-width falloff |
 | `Scene::check` failing after import | A panic: the importer built a scene with an index out of range, which is a bug in the importer |
 
 **Messages.** Errors read as, for example, `can't import scenes/helmet.gltf: /nodes/4 is a child of both /nodes/1 and /nodes/2`. Issues read as, for example, `/animations/0 "Walk": skipped animation, since scenes are static until the ECS`.
@@ -668,3 +669,4 @@ Filled in at close-out.
 | 2026-12-04 | Revised during `import-assets`, after review: `import_file` roots its source at the scene file's directory, rather than the file system's root. Rooted at the file system's root, the path the user typed became part of every asset path, so on Windows the case check would fail a scene whose directories were typed in another case, and `AssetPath`'s rules would reject a scene under a directory whose name they don't allow, such as one with a `?` on Linux. Now only names that come from the scene are asset paths. A URI that leaves the scene's directory is an error, as `LeavesRoot`, naming the directory, and a caller that needs such a scene calls `import` with a source rooted higher. Few files reach above their own directory, and a project root is `0006-assets`' to define ("Requirements", "API", "Error handling", "Test plan") |
 | 2026-12-04 | Revised during `import-assets`, after review: the frame graph's `Assets` holds its source as `Arc<dyn Source>` rather than `Box`, so it keeps `Clone`, though not `PartialEq`, which a trait object can't give. A technique file read from a directory is named in messages by its full path, as before, and one read from another source by its asset path. A file that can't be read is reported with the source's `ReadError`, so R15's missing-file test checks that message rather than staying unchanged. Each program's shader source is read through a `DirectorySource` before `slangc` compiles it, so the case check covers shaders as well as technique files; modules a shader imports aren't checked ("Requirements", "Architecture") |
 | 2026-12-04 | Revised during `import-scene`, after review: the model's `Wrap` has glTF's three wrap modes, so `import-usd` lists `UsdUVTexture`'s `black` and `useMetadata` among what its revision decides, rather than the model guessing now ("Implementation slices") |
+| 2026-12-04 | Revised during `import-scene`, after review: a `Light`'s fields have `KHR_lights_punctual`'s bounds, which importers keep, so the renderer can rely on them, and a glTF light outside them is reported and skipped. A `Camera`'s `aspect`, when it's fixed, is the ratio of its apertures, and when it isn't, the horizontal aperture is ignored ("Lights", "Error handling") |
