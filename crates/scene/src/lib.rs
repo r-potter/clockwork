@@ -16,6 +16,7 @@ mod light;
 mod material;
 mod mesh;
 mod node;
+mod world;
 
 pub use camera::{Camera, Projection};
 pub use check::InvalidScene;
