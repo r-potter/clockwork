@@ -32,6 +32,7 @@ flowchart TD
     ecs["Entity-component system"]
     import["Asset importers<br/>glTF, USD"]
     scene["Scene model<br/>(format-agnostic)"]
+    assets["Asset access<br/>clockwork-assets"]
     renderer["Renderer and PBR"]
     graph["Frame graph"]
     rhi["Render hardware interface<br/>clockwork-rhi"]
@@ -42,10 +43,12 @@ flowchart TD
     input --> ecs
     scripting --> ecs
     import --> scene
+    import --> assets
     scene --> ecs
     ecs -- "extracted render snapshot" --> renderer
     scene -. "render snapshot, until the ECS exists" .-> renderer
     renderer --> graph
+    graph --> assets
     graph --> rhi
     rhi --> vulkan
 ```
@@ -57,7 +60,7 @@ flowchart TD
 | Input and camera | Translates platform events into engine input, maps devices to actions, and provides camera controllers. Records and replays input. | `0007-input` |
 | Entity-component system | Archetype storage, queries, deferred structural changes, a parallel scheduler, hierarchy and transforms, and extraction for the renderer. | `0008-ecs` |
 | Asset importers | Read glTF and USD into a format-agnostic, normalised scene, with a report of everything that wasn't imported. | `0004-importers` |
-| Asset system | Reads assets from where they're stored, the file system and later packages, away from the frame loop. Reloads them when they change, and caches processed forms, such as compressed textures. `0004-importers` designs reading files, and where the asset system sits in the diagram. | `0004-importers`, `0006-assets` |
+| Asset system | Reads assets from where they're stored, the file system and later packages, away from the frame loop. Reloads them when they change, and caches processed forms, such as compressed textures. `0004-importers` designs asset access, `clockwork-assets`: the paths that name assets, and the sources that read them, which the frame graph and importers read through. | `0004-importers`, `0006-assets` |
 | Renderer and PBR | Turns the render snapshot into frame graph inputs. The Slang shading library: BSDFs, lights, materials, image-based lighting, shadows and tone mapping. | `0005-scene-rendering`, `0009-pbr` |
 | Scripting | Embeds Lua through `mlua`. Bindings for the ECS, input and scenes, with hot reload and sandboxing. | `0010-scripting` |
 | Diagnostics (cross-cutting) | Sessions, attribution of log events to sessions, and the layers that count them in the application and fail tests on them. Every subsystem may use it. It depends on nothing else in the engine. | `0001-foundations` |
@@ -133,6 +136,7 @@ src/triangle.rs                 the triangle, drawn through the frame graph unti
 src/workers.rs                  the frame graph's worker pool, over rayon
 assets/techniques/              the application's techniques, which the frame graph loads
 assets/shaders/                 the application's Slang shaders, which loading a technique compiles
+crates/assets/                  clockwork-assets: asset paths, and the sources assets are read from
 crates/diagnostics/             clockwork-diagnostics: sessions, log attribution, classification and counting
   src/capture.rs                  TestSession and the test subscriber, behind the test-support feature
 crates/frame-graph/             clockwork-frame-graph: techniques, the compiler and the executor

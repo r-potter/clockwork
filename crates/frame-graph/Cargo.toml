@@ -11,6 +11,8 @@ workspace = true
 # compiled into plans with their synchronization derived, and executed through
 # the RHI.
 [dependencies]
+# Technique files are read through a `Source` (design 0004, R15).
+clockwork-assets.workspace = true
 clockwork-rhi.workspace = true
 indexmap.workspace = true
 serde.workspace = true

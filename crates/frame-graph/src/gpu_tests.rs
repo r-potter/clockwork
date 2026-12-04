@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use clockwork_assets::AssetPath;
 use clockwork_diagnostics::capture::TestSession;
 use clockwork_rhi::test_support::backend_options;
 use clockwork_rhi::{
@@ -163,7 +164,8 @@ fn built<'a>(
 /// Loads the technique `file` from `assets`, for [`render_frames`].
 fn loaded(assets: Assets, file: &str) -> impl FnOnce(&Arc<dyn GpuResources>) -> Technique + '_ {
     move |resources| {
-        Technique::load(Path::new(file), &assets, resources, &SerialPool)
+        let path = AssetPath::new(file).expect("the technique's path is valid");
+        Technique::load(&path, &assets, resources, &SerialPool)
             .unwrap_or_else(|error| panic!("{file} doesn't load:\n{error}"))
     }
 }

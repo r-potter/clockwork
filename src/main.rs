@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use clockwork_assets::AssetPath;
 use clockwork_diagnostics::{DiagnosticCounter, Session, SessionLayer, is_session_span};
 use clockwork_frame_graph::{
     Assets, ExecuteError, Frame, FrameGraph, OutputDesc, Recorders, Technique, WorkerPool,
@@ -330,7 +331,7 @@ impl App {
         info!("using {:?} backend", rhi.api());
         let triangle = Triangle::new(&*rhi)?;
         let technique = Technique::load(
-            Path::new(TECHNIQUE),
+            &AssetPath::new(TECHNIQUE)?,
             &self.assets,
             rhi.resources(),
             &self.workers,

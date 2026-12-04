@@ -30,9 +30,9 @@
 //! its submission with [`FrameGraph::submitted`], [`FrameGraph::timings`]
 //! gives each pass's GPU time.
 //!
-//! [`Technique::load`] loads a technique from a TOML file in an [`Assets`]
-//! directory, compiling its programs from Slang with `slangc`, and reports
-//! what's wrong with it as a [`TechniqueError`].
+//! [`Technique::load`] loads a technique from a TOML file, read through an
+//! [`Assets`]' source, compiling its programs from Slang with `slangc`, and
+//! reports what's wrong with it as a [`TechniqueError`].
 //!
 //! Several queues and aliased transient memory follow, in design 0003's
 //! `graph-queues` and `graph-aliasing` slices.
