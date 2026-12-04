@@ -52,6 +52,7 @@ clockwork-diagnostics = { path = "crates/diagnostics" }
 clockwork-frame-graph = { path = "crates/frame-graph" }
 clockwork-gpu-memory = { path = "crates/gpu-memory" }
 clockwork-rhi = { path = "crates/rhi" }
+clockwork-scene = { path = "crates/scene" }
 # Benchmarks (design 0002, "Performance"), without the plots and the
 # parallel analysis, which the text reports don't need.
 criterion = { version = "0.8.2", default-features = false, features = [

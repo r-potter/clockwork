@@ -480,6 +480,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "clockwork-import"
+version = "0.1.0"
+dependencies = [
+ "clockwork-assets",
+ "clockwork-diagnostics",
+ "clockwork-scene",
+ "tracing",
+]
+
+[[package]]
 name = "clockwork-rhi"
 version = "0.1.0"
 dependencies = [
