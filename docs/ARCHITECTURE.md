@@ -151,6 +151,7 @@ crates/rhi/                     clockwork-rhi: the RHI
   src/lib.rs                      the RHI trait, backend options and backend selection
   src/test_support.rs             the test environment, for the RHI's tests, and other crates' with the test-support feature
   src/vulkan/                     the Vulkan backend
+crates/scene/                   clockwork-scene: the scene model, and the world transforms and bounds derived from it
 xtask/                          developer tooling: cargo xtask check, cargo xtask lavapipe
 .github/workflows/              CI
 docs/                           this document, designs, decisions, and the testing guide
