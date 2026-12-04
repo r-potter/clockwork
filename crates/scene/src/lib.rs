@@ -10,6 +10,7 @@
 //! `CLAUDE.md` asks, and lights are in photometric units.
 
 mod camera;
+mod check;
 mod image;
 mod light;
 mod material;
@@ -17,6 +18,7 @@ mod mesh;
 mod node;
 
 pub use camera::{Camera, Projection};
+pub use check::InvalidScene;
 pub use image::{Image, ImageFormat};
 pub use light::{Light, LightKind};
 pub use material::{
