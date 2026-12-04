@@ -130,10 +130,14 @@ fn convert_primitive(
             ));
         }
     }
-    // Counted before anything's read, so an accessor whose count no buffer
-    // view bounds, one with only a sparse substitution, is never read past
-    // the positions' count.
+    // Counted before anything's read. An accessor with only a sparse
+    // substitution has a count no buffer view bounds, so the positions are
+    // bounded by what 32-bit indices can reach, the other attributes by the
+    // positions, and every read by the memory it can reserve.
     let count = position.count();
+    let vertex_count = u32::try_from(count).map_err(|_| {
+        format!("since its {count} vertices are more than 32-bit indices can reach")
+    })?;
     for (name, accessor, _) in &checks {
         if let Some(accessor) = accessor
             && name != "index accessor"
@@ -149,11 +153,13 @@ fn convert_primitive(
     let reader = primitive.reader(|buffer| buffers.get(buffer.index()).map(Vec::as_slice));
     let positions = values(
         "POSITION",
+        count,
         reader.read_positions().map(|values| values.map(Vec3::from)),
     )?;
     let normals = match normal {
         Some(_) => values(
             "NORMAL",
+            count,
             reader.read_normals().map(|values| values.map(Vec3::from)),
         )?,
         None => Vec::new(),
@@ -163,6 +169,7 @@ fn convert_primitive(
         let set_index = u32::try_from(set).expect("it's small");
         uvs.push(values(
             &format!("TEXCOORD_{set}"),
+            count,
             reader
                 .read_tex_coords(set_index)
                 .map(|values| values.into_f32().map(Vec2::from)),
@@ -171,6 +178,7 @@ fn convert_primitive(
     let colors = match color {
         Some(_) => Some(values(
             "COLOR_0",
+            count,
             reader
                 .read_colors(0)
                 .map(|values| values.into_rgba_f32().map(Vec4::from)),
@@ -178,16 +186,12 @@ fn convert_primitive(
         None => None,
     };
     let indices: Vec<u32> = match primitive.indices() {
-        Some(_) => reader
-            .read_indices()
-            .ok_or_else(|| {
-                "since its index accessor reaches past the end of its buffer".to_owned()
-            })?
-            .into_u32()
-            .collect(),
-        None => sequential_indices(u32::try_from(count).map_err(|_| {
-            format!("since its {count} vertices are more than 32-bit indices can reach")
-        })?),
+        Some(indices) => values(
+            "index accessor",
+            indices.count(),
+            reader.read_indices().map(|values| values.into_u32()),
+        )?,
+        None => sequential_indices(vertex_count),
     };
 
     if let Some((position, index)) = first_index_out_of_range(&indices, count) {
@@ -248,16 +252,27 @@ fn convert_primitive(
     Ok((submesh, generated))
 }
 
-/// The primitive's `name` attribute's values, which the reader gives as
-/// `read`.
+/// The values of the primitive's `name` accessor, which has `count` of
+/// them, as the reader gives them as `read`.
 ///
 /// # Errors
 ///
 /// Returns why the primitive is skipped if the reader can't read them,
-/// since their buffer view reaches past the end of its buffer.
-fn values<T>(name: &str, read: Option<impl Iterator<Item = T>>) -> Result<Vec<T>, String> {
-    read.map(Iterator::collect)
-        .ok_or_else(|| format!("since its {name} reaches past the end of its buffer"))
+/// since their buffer view reaches past the end of its buffer, or if there
+/// isn't the memory to hold them.
+fn values<T>(
+    name: &str,
+    count: usize,
+    read: Option<impl Iterator<Item = T>>,
+) -> Result<Vec<T>, String> {
+    let read =
+        read.ok_or_else(|| format!("since its {name} reaches past the end of its buffer"))?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| format!("since there isn't the memory for its {name}'s {count} values"))?;
+    values.extend(read);
+    Ok(values)
 }
 
 #[cfg(test)]
@@ -309,6 +324,37 @@ mod tests {
         let mut source = MemorySource::default();
         source.insert(path.clone(), gltf.gltf());
         import(&source, &path)
+    }
+
+    /// Adds an accessor of `count` values with no buffer view, so nothing
+    /// bounds its count, and a sparse substitution of `value`, a value of
+    /// glTF's `kind` with components of `component_type`, at index 0, and
+    /// returns its index.
+    fn sparse_only<T: bytemuck::NoUninit>(
+        gltf: &mut GltfBuilder,
+        value: &[T],
+        component_type: u32,
+        kind: &str,
+        count: u64,
+    ) -> usize {
+        let indices = gltf.data_uri_buffer(&[0]);
+        let indices = gltf.buffer_view(indices, 1);
+        let bytes: &[u8] = bytemuck::cast_slice(value);
+        let values = gltf.data_uri_buffer(bytes);
+        let values = gltf.buffer_view(values, bytes.len());
+        gltf.push(
+            "accessors",
+            json!({
+                "componentType": component_type,
+                "count": count,
+                "type": kind,
+                "sparse": {
+                    "count": 1,
+                    "indices": { "bufferView": indices, "componentType": UNSIGNED_BYTE },
+                    "values": { "bufferView": values },
+                },
+            }),
+        )
     }
 
     /// Each issue's text.
@@ -475,7 +521,7 @@ mod tests {
     #[test]
     fn primitives_that_cant_be_read_are_skipped() {
         type Case = fn(&mut GltfBuilder, usize, usize) -> (Value, String);
-        let cases: [Case; 12] = [
+        let cases: [Case; 14] = [
             |gltf, position, normal| {
                 let indices = gltf.accessor(&[0_u16, 1, 4], UNSIGNED_SHORT, "SCALAR");
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
@@ -593,28 +639,30 @@ mod tests {
                 (primitive, "since a NORMAL isn't finite".to_owned())
             },
             |gltf, position, _| {
-                // Only a sparse substitution, so no buffer view bounds its
-                // count, which would be read as zeros.
-                let indices = gltf.data_uri_buffer(&[0]);
-                let indices = gltf.buffer_view(indices, 1);
-                let values = gltf.data_uri_buffer(bytemuck::cast_slice(&[0.0_f32, 0.0, 1.0]));
-                let values = gltf.buffer_view(values, 12);
-                let normal = gltf.push(
-                    "accessors",
-                    json!({
-                        "componentType": FLOAT,
-                        "count": 1_u64 << 62,
-                        "type": "VEC3",
-                        "sparse": {
-                            "count": 1,
-                            "indices": { "bufferView": indices, "componentType": UNSIGNED_BYTE },
-                            "values": { "bufferView": values },
-                        },
-                    }),
-                );
+                let normal = sparse_only(gltf, &[0.0_f32, 0.0, 1.0], FLOAT, "VEC3", 1 << 62);
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal } });
                 let reason = format!(
                     "since its NORMAL has {} values, but its POSITION has 4",
+                    1_u64 << 62
+                );
+                (primitive, reason)
+            },
+            |gltf, _, _| {
+                let position = sparse_only(gltf, &[0.0_f32, 0.0, 0.0], FLOAT, "VEC3", 1 << 62);
+                gltf.set_in("accessors", position, "min", json!([0, 0, 0]));
+                gltf.set_in("accessors", position, "max", json!([0, 0, 0]));
+                let primitive = json!({ "attributes": { "POSITION": position } });
+                let reason = format!(
+                    "since its {} vertices are more than 32-bit indices can reach",
+                    1_u64 << 62
+                );
+                (primitive, reason)
+            },
+            |gltf, position, normal| {
+                let indices = sparse_only(gltf, &[0_u16], UNSIGNED_SHORT, "SCALAR", 1 << 62);
+                let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
+                let reason = format!(
+                    "since there isn't the memory for its index accessor's {} values",
                     1_u64 << 62
                 );
                 (primitive, reason)
