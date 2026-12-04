@@ -59,7 +59,7 @@ glTF comes first because it's compact, fully specified and widely available, and
 |---|---|---|
 | R1 | An `AssetPath` is relative, separated by `/`, and normalised: no empty, `.` or `..` components, nothing absolute, no `\`, no drive letters. Resolving a reference against an asset, as a glTF URI is, can't leave the source's root. | T0 tests of accepted and rejected paths, and of resolving references, including `..` up to the root and past it |
 | R2 | A `DirectorySource` reads assets from a directory, and a `MemorySource` from memory, from any thread. A read that fails names the asset's location. On Windows, a path whose case differs from the file's is an error, as it would be on Linux. | T0 tests of each source. A Windows-only T0 test of the case check. |
-| R3 | `.gltf` and `.glb` files are imported, with buffers and images from the GLB's binary chunk, from data URIs and from relative URIs, which are percent-decoded and resolved against the file. Any other URI scheme is an error. `import_file` roots its source at the file system's root, so a URI may refer to a file in a directory beside or above the scene's. | T0 tests, in memory and from `testdata/`, including a file name with a space, and a URI that starts with `..` |
+| R3 | `.gltf` and `.glb` files are imported, with buffers and images from the GLB's binary chunk, from data URIs and from relative URIs, which are percent-decoded and resolved against the file. Any other URI scheme is an error. `import_file` roots its source at the scene file's directory, so only names that come from the scene are asset paths, and a URI that leaves that directory is an error. A caller that needs a higher root calls `import` with a `DirectorySource` rooted there. | T0 tests, in memory and from `testdata/`, including a file name with a space, a URI that starts with `..` and stays within the root, and one that leaves it |
 | R4 | The node hierarchy of the file's default scene is imported, or of its first scene if it names none. A matrix is decomposed into translation, rotation and scale. A node with two parents, or a cycle, is an error. | T0 tests |
 | R5 | Every mesh is a set of indexed triangle lists with `u32` indices: <br>• strips and fans are converted; <br>• missing indices are generated; <br>• normalised integer attributes are converted to floats; <br>• sparse accessors are applied. <br><br>Points and lines are skipped and reported. An index out of range skips its submesh, and is reported. | T0 tests of each mode and attribute type, and property tests of strip and fan conversion |
 | R6 | A submesh without normals gets flat normals, as glTF requires. A normal-mapped submesh without tangents gets MikkTSpace tangents, as glTF recommends. Both are reported, at `DEBUG`, as generated. A normal-mapped submesh without the UV set its normal texture reads gets no tangents, and the normal texture is reported as skipped for it. | T0 tests. Property tests: <br>• generated normals and tangents are unit length; <br>• tangents are orthogonal to normals, with `w` of ±1; <br>• welding keeps every triangle's corners. |
@@ -465,9 +465,12 @@ Every type derives `Debug`, `Clone` and `PartialEq`. The IDs are `u32` newtypes.
 pub fn import(source: &dyn Source, path: &AssetPath) -> Result<ImportedScene, ImportError>;
 
 /// Imports the scene in the file at `path`, reading it and its other
-/// files through a `DirectorySource` rooted at `path`'s file system root,
-/// such as `/` or `C:\`, so a URI such as `../textures/wood.png` resolves
-/// as it would on disk.
+/// files through a `DirectorySource` rooted at `path`'s directory. So the
+/// directory the caller chose is never part of an asset path, and neither
+/// the case check nor `AssetPath`'s rules apply to it. A URI that leaves
+/// that directory, such as `../textures/wood.png`, is an error naming the
+/// directory: to import such a scene, call `import` with a source rooted
+/// higher.
 pub fn import_file(path: &Path) -> Result<ImportedScene, ImportError>;
 
 /// A scene, and what wasn't imported of it.
@@ -533,7 +536,7 @@ let snapshot = RenderSnapshot::from_scene(&scene);
 | Invalid JSON or GLB, or a document that fails the `gltf` crate's validation | `ImportError::Parse`, with the crate's message and the asset |
 | A required extension that isn't supported | `ImportError::RequiredExtension`, naming it |
 | A node with two parents, or a cycle | `ImportError::Invalid`, with the node's JSON pointer |
-| A URI with a scheme other than `data`, or that leaves the root | `ImportError::Invalid`, with the buffer's or image's JSON pointer |
+| A URI with a scheme other than `data`, or that leaves the root | `ImportError::Invalid`, with the buffer's or image's JSON pointer, and from `import_file`, the scene's directory, which is the root |
 | An image that can't be read or decoded | Reported, and the inputs that use it fall back to their constants |
 | An index out of range, a submesh with no positions, or an attribute whose count differs from the positions' | Reported, and the submesh is skipped |
 | An unsupported extension that isn't required, or a skipped feature | Reported |
@@ -575,7 +578,7 @@ The `import` benchmark in `crates/import/benches/` measures both on the fetched 
   - `AssetPath`: accepted and rejected paths, and `resolve` (R1).
   - `MemorySource`, and `DirectorySource` over a temporary directory: reads, missing files, and on Windows, a path whose case differs (R2).
   - glTF documents built in code, through a `MemorySource`, for:
-    - buffers and images in a GLB chunk, data URIs, relative and percent-encoded URIs, and rejected schemes (R3);
+    - buffers and images in a GLB chunk, data URIs, relative and percent-encoded URIs, URIs that leave the root, and rejected schemes (R3);
     - hierarchies, matrices, missing scenes, and shared nodes and cycles (R4);
     - each primitive mode, index type, normalised and sparse attribute, and out-of-range index (R5);
     - generated normals and tangents (R6);
@@ -662,3 +665,4 @@ Filled in at close-out.
 | 2026-12-04 | Proposed |
 | 2026-12-04 | Accepted. Its open questions are resolved as proposed: the model keeps photometric light units, mips are made by the renderer, and CI runs the samples on every PR ("Open questions", "Resolved in review") |
 | 2026-12-04 | Revised during `import-assets`: `clockwork-assets` depends on nothing, since it logs nothing and its tests need no `TestSession`. An `AssetPath` has no `:` anywhere, rather than no drive letter, since a `:` also starts a URI's scheme and can't be in a Windows file name. It also rejects what Windows reads differently from Linux, so a path names the same file on both: the other characters Windows doesn't allow in file names, `<>"|?*` and control characters; a component that ends in `.` or a space, which Windows drops; and a device's name, such as `nul` or `con.png`. Anything else, such as spaces, punctuation and non-ASCII names, is accepted, since imported files use them. A reference that ends in `.` or `..` names a directory, so it doesn't resolve ("Architecture", "API") |
+| 2026-12-04 | Revised during `import-assets`, after review: `import_file` roots its source at the scene file's directory, rather than the file system's root. Rooted at the file system's root, the path the user typed became part of every asset path, so on Windows the case check would fail a scene whose directories were typed in another case, and `AssetPath`'s rules would reject a scene under a directory whose name they don't allow, such as one with a `?` on Linux. Now only names that come from the scene are asset paths. A URI that leaves the scene's directory is an error, as `LeavesRoot`, naming the directory, and a caller that needs such a scene calls `import` with a source rooted higher. Few files reach above their own directory, and a project root is `0006-assets`' to define ("Requirements", "API", "Error handling", "Test plan") |
