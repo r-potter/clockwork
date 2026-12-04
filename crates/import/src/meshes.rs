@@ -81,9 +81,10 @@ pub(crate) fn convert_mesh(
 /// # Errors
 ///
 /// Returns why the primitive is skipped, written to follow a comma: it's
-/// points or lines, an accessor can't be read, its attributes' counts
-/// differ, an index is out of range, it has no triangles, or a position
-/// isn't finite.
+/// points or lines, it has no `POSITION`, an accessor can't be read, its
+/// attributes' counts differ, it has more vertices than 32-bit indices can reach, an
+/// index is out of range, its indices aren't a whole number of triangles,
+/// it has no triangles, or a value isn't finite.
 fn convert_primitive(
     primitive: &gltf::Primitive<'_>,
     buffers: &[Vec<u8>],
@@ -96,41 +97,32 @@ fn convert_primitive(
     ) {
         return Err("since points and lines aren't drawn".to_owned());
     }
+    let position = primitive
+        .get(&Semantic::Positions)
+        .ok_or_else(|| "since it has no POSITION".to_owned())?;
+    let normal = primitive.get(&Semantic::Normals);
+    let color = primitive.get(&Semantic::Colors(0));
+    let mut uv_accessors = Vec::new();
+    while let Some(uv) = primitive.get(&Semantic::TexCoords(
+        u32::try_from(uv_accessors.len()).expect("it's small"),
+    )) {
+        uv_accessors.push(uv);
+    }
 
     // The `gltf` crate's reader panics on accessors it can't read, so each
     // is checked before it's read.
-    let mut uv_sets = 0;
-    while primitive.get(&Semantic::TexCoords(uv_sets)).is_some() {
-        uv_sets += 1;
-    }
     let mut checks = vec![
-        (
-            "POSITION".to_owned(),
-            primitive.get(&Semantic::Positions),
-            FLOAT_VEC3,
-        ),
-        (
-            "NORMAL".to_owned(),
-            primitive.get(&Semantic::Normals),
-            FLOAT_VEC3,
-        ),
-        (
-            "COLOR_0".to_owned(),
-            primitive.get(&Semantic::Colors(0)),
-            COLOR,
-        ),
-        ("indices".to_owned(), primitive.indices(), INDEX),
+        ("POSITION".to_owned(), Some(position.clone()), FLOAT_VEC3),
+        ("NORMAL".to_owned(), normal.clone(), FLOAT_VEC3),
+        ("COLOR_0".to_owned(), color.clone(), COLOR),
+        ("index accessor".to_owned(), primitive.indices(), INDEX),
     ];
-    for set in 0..uv_sets {
-        checks.push((
-            format!("TEXCOORD_{set}"),
-            primitive.get(&Semantic::TexCoords(set)),
-            UV,
-        ));
+    for (set, uv) in uv_accessors.iter().enumerate() {
+        checks.push((format!("TEXCOORD_{set}"), Some(uv.clone()), UV));
     }
     for (name, accessor, kinds) in &checks {
         if let Some(accessor) = accessor
-            && let Some(problem) = accessor_problem(accessor, kinds)
+            && let Some(problem) = accessor_problem(accessor, kinds, buffers)
         {
             return Err(format!(
                 "since its {name}, /accessors/{}, {problem}",
@@ -138,75 +130,66 @@ fn convert_primitive(
             ));
         }
     }
+    // Counted before anything's read, so an accessor whose count no buffer
+    // view bounds, one with only a sparse substitution, is never read past
+    // the positions' count.
+    let count = position.count();
+    for (name, accessor, _) in &checks {
+        if let Some(accessor) = accessor
+            && name != "index accessor"
+            && accessor.count() != count
+        {
+            return Err(format!(
+                "since its {name} has {} values, but its POSITION has {count}",
+                accessor.count()
+            ));
+        }
+    }
 
     let reader = primitive.reader(|buffer| buffers.get(buffer.index()).map(Vec::as_slice));
-    let past_its_buffer =
-        |name: &str| format!("since its {name} reaches past the end of its buffer");
-    let positions: Vec<Vec3> = reader
-        .read_positions()
-        .ok_or_else(|| past_its_buffer("POSITION"))?
-        .map(Vec3::from)
-        .collect();
-    let count = positions.len();
-    let counted = |name: &str, values: usize| {
-        if values == count {
-            Ok(())
-        } else {
-            Err(format!(
-                "since its {name} has {values} values, but its POSITION has {count}"
-            ))
-        }
+    let positions = values(
+        "POSITION",
+        reader.read_positions().map(|values| values.map(Vec3::from)),
+    )?;
+    let normals = match normal {
+        Some(_) => values(
+            "NORMAL",
+            reader.read_normals().map(|values| values.map(Vec3::from)),
+        )?,
+        None => Vec::new(),
     };
-    let normals: Option<Vec<Vec3>> = match primitive.get(&Semantic::Normals) {
-        Some(_) => Some(
+    let mut uvs = Vec::new();
+    for set in 0..uv_accessors.len() {
+        let set_index = u32::try_from(set).expect("it's small");
+        uvs.push(values(
+            &format!("TEXCOORD_{set}"),
             reader
-                .read_normals()
-                .ok_or_else(|| past_its_buffer("NORMAL"))?
-                .map(Vec3::from)
-                .collect(),
-        ),
-        None => None,
-    };
-    if let Some(normals) = &normals {
-        counted("NORMAL", normals.len())?;
+                .read_tex_coords(set_index)
+                .map(|values| values.into_f32().map(Vec2::from)),
+        )?);
     }
-    let mut uvs: Vec<Vec<Vec2>> = Vec::new();
-    for set in 0..uv_sets {
-        let name = format!("TEXCOORD_{set}");
-        let values: Vec<Vec2> = reader
-            .read_tex_coords(set)
-            .ok_or_else(|| past_its_buffer(&name))?
-            .into_f32()
-            .map(Vec2::from)
-            .collect();
-        counted(&name, values.len())?;
-        uvs.push(values);
-    }
-    let colors: Option<Vec<Vec4>> = match primitive.get(&Semantic::Colors(0)) {
-        Some(_) => Some(
+    let colors = match color {
+        Some(_) => Some(values(
+            "COLOR_0",
             reader
                 .read_colors(0)
-                .ok_or_else(|| past_its_buffer("COLOR_0"))?
-                .into_rgba_f32()
-                .map(Vec4::from)
-                .collect(),
-        ),
+                .map(|values| values.into_rgba_f32().map(Vec4::from)),
+        )?),
         None => None,
     };
-    if let Some(colors) = &colors {
-        counted("COLOR_0", colors.len())?;
-    }
-
     let indices: Vec<u32> = match primitive.indices() {
         Some(_) => reader
             .read_indices()
-            .ok_or_else(|| past_its_buffer("indices"))?
+            .ok_or_else(|| {
+                "since its index accessor reaches past the end of its buffer".to_owned()
+            })?
             .into_u32()
             .collect(),
         None => sequential_indices(u32::try_from(count).map_err(|_| {
             format!("since its {count} vertices are more than 32-bit indices can reach")
         })?),
     };
+
     if let Some((position, index)) = first_index_out_of_range(&indices, count) {
         return Err(format!(
             "since its index {position} is {index}, and it has {count} vertices"
@@ -227,11 +210,24 @@ fn convert_primitive(
         return Err("since it has no triangles".to_owned());
     }
     let bounds = Aabb::from_points(positions.iter().copied())
-        .ok_or_else(|| "since a position isn't finite".to_owned())?;
+        .ok_or_else(|| "since a POSITION isn't finite".to_owned())?;
+    if !normals.iter().all(|normal| normal.is_finite()) {
+        return Err("since a NORMAL isn't finite".to_owned());
+    }
+    for (set, uvs) in uvs.iter().enumerate() {
+        if !uvs.iter().all(|uv| uv.is_finite()) {
+            return Err(format!("since a TEXCOORD_{set} isn't finite"));
+        }
+    }
+    if let Some(colors) = &colors
+        && !colors.iter().all(|color| color.is_finite())
+    {
+        return Err("since a COLOR_0 isn't finite".to_owned());
+    }
 
     let vertices = Vertices {
         positions,
-        normals: normals.unwrap_or_default(),
+        normals,
         tangents: None,
         uvs,
         colors,
@@ -250,6 +246,18 @@ fn convert_primitive(
         bounds,
     };
     Ok((submesh, generated))
+}
+
+/// The primitive's `name` attribute's values, which the reader gives as
+/// `read`.
+///
+/// # Errors
+///
+/// Returns why the primitive is skipped if the reader can't read them,
+/// since their buffer view reaches past the end of its buffer.
+fn values<T>(name: &str, read: Option<impl Iterator<Item = T>>) -> Result<Vec<T>, String> {
+    read.map(Iterator::collect)
+        .ok_or_else(|| format!("since its {name} reaches past the end of its buffer"))
 }
 
 #[cfg(test)]
@@ -320,12 +328,12 @@ mod tests {
     #[test]
     fn primitives_become_submeshes() {
         let (mut gltf, position, normal) = quad();
-        let uv = gltf.accessor(
+        let uv = gltf.normalised_accessor(
             &[[0_u16, 0], [65535, 0], [65535, 65535], [0, 65535]],
             UNSIGNED_SHORT,
             "VEC2",
         );
-        let color = gltf.accessor(&[[255_u8, 0, 0, 255]; 4], UNSIGNED_BYTE, "VEC4");
+        let color = gltf.normalised_accessor(&[[255_u8, 0, 0, 255]; 4], UNSIGNED_BYTE, "VEC4");
         let indices = gltf.accessor(&[0_u16, 1, 2, 0, 2, 3], UNSIGNED_SHORT, "SCALAR");
         let imported = import_mesh(
             &mut gltf,
@@ -467,7 +475,7 @@ mod tests {
     #[test]
     fn primitives_that_cant_be_read_are_skipped() {
         type Case = fn(&mut GltfBuilder, usize, usize) -> (Value, String);
-        let cases: [Case; 10] = [
+        let cases: [Case; 12] = [
             |gltf, position, normal| {
                 let indices = gltf.accessor(&[0_u16, 1, 4], UNSIGNED_SHORT, "SCALAR");
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
@@ -500,7 +508,7 @@ mod tests {
                 let normal = gltf.accessor(&[[0_u16, 0, 1]; 4], UNSIGNED_SHORT, "VEC3");
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal } });
                 let reason = format!(
-                    "since its NORMAL, /accessors/{normal}, is UNSIGNED_SHORT VEC3, which glTF doesn't allow there"
+                    "since its NORMAL, /accessors/{normal}, is UNSIGNED_SHORT VEC3, not normalised, which glTF doesn't allow there"
                 );
                 (primitive, reason)
             },
@@ -510,7 +518,7 @@ mod tests {
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
                 (
                     primitive,
-                    format!("since its indices, /accessors/{indices}, has no values"),
+                    format!("since its index accessor, /accessors/{indices}, has no values"),
                 )
             },
             |gltf, position, normal| {
@@ -518,7 +526,7 @@ mod tests {
                 gltf.set_in("accessors", indices, "count", json!(6));
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
                 let reason = format!(
-                    "since its indices, /accessors/{indices}, reaches past the end of its buffer view"
+                    "since its index accessor, /accessors/{indices}, reaches past the end of its buffer view"
                 );
                 (primitive, reason)
             },
@@ -549,7 +557,7 @@ mod tests {
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
                 (
                     primitive,
-                    "since its indices reaches past the end of its buffer".to_owned(),
+                    "since its index accessor reaches past the end of its buffer".to_owned(),
                 )
             },
             |gltf, _, normal| {
@@ -567,7 +575,49 @@ mod tests {
                 gltf.set_in("accessors", position, "max", json!([1.0, 1.0, 0.0]));
                 let indices = gltf.accessor(&[0_u16, 1, 2], UNSIGNED_SHORT, "SCALAR");
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
-                (primitive, "since a position isn't finite".to_owned())
+                (primitive, "since a POSITION isn't finite".to_owned())
+            },
+            |gltf, position, _| {
+                let normal = gltf.accessor(
+                    &[
+                        [0.0_f32, 0.0, 1.0],
+                        [f32::INFINITY, 0.0, 1.0],
+                        [0.0, 0.0, 1.0],
+                        [0.0, 0.0, 1.0],
+                    ],
+                    FLOAT,
+                    "VEC3",
+                );
+                let indices = gltf.accessor(&[0_u16, 1, 2], UNSIGNED_SHORT, "SCALAR");
+                let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
+                (primitive, "since a NORMAL isn't finite".to_owned())
+            },
+            |gltf, position, _| {
+                // Only a sparse substitution, so no buffer view bounds its
+                // count, which would be read as zeros.
+                let indices = gltf.data_uri_buffer(&[0]);
+                let indices = gltf.buffer_view(indices, 1);
+                let values = gltf.data_uri_buffer(bytemuck::cast_slice(&[0.0_f32, 0.0, 1.0]));
+                let values = gltf.buffer_view(values, 12);
+                let normal = gltf.push(
+                    "accessors",
+                    json!({
+                        "componentType": FLOAT,
+                        "count": 1_u64 << 62,
+                        "type": "VEC3",
+                        "sparse": {
+                            "count": 1,
+                            "indices": { "bufferView": indices, "componentType": UNSIGNED_BYTE },
+                            "values": { "bufferView": values },
+                        },
+                    }),
+                );
+                let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal } });
+                let reason = format!(
+                    "since its NORMAL has {} values, but its POSITION has 4",
+                    1_u64 << 62
+                );
+                (primitive, reason)
             },
         ];
         for case in cases {
