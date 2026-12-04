@@ -1,20 +1,22 @@
 //! Checking a scene against the model's invariants (design 0004, "API"):
-//! that every ID is in range, and that the nodes form a forest.
+//! that every ID is in range, that the nodes form a forest, and that the
+//! data is consistent, as [`Scene::check`] lists.
 //!
 //! Importers check what they build in debug builds and in tests, and a
 //! failure is a bug in the importer, so the problems are for its author.
 
 use std::error::Error;
+use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 
-use crate::{Material, Scene, Submesh, TextureInput};
+use crate::{LightKind, Material, Scene, Submesh, TextureInput};
 
 /// A scene that breaks the model's invariants, with each problem found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidScene {
     /// What's wrong, one problem each, in the order they're found: each
     /// node's references and parents, then the roots, nodes with no parent
-    /// that aren't roots, cycles, submeshes, and materials.
+    /// that aren't roots, cycles, submeshes, materials, images, and lights.
     pub problems: Vec<String>,
 }
 
@@ -31,7 +33,18 @@ impl Scene {
     /// - every ID refers to an element of its arena;
     /// - every node has at most one parent, the roots are the nodes with
     ///   none, each once, and every node is reached from them, so there are
-    ///   no cycles.
+    ///   no cycles;
+    /// - a submesh has vertices and triangles, its vertex attributes are as
+    ///   long as its positions, its indices make whole triangles of vertices
+    ///   it has, its tangents' `w` is 1 or -1, and its bounds contain its
+    ///   positions;
+    /// - an image has the bytes its size and format need;
+    /// - a light keeps `KHR_lights_punctual`'s bounds, with finite values.
+    ///
+    /// Normals' length, and whether a texture's UV set is one every submesh
+    /// using its material has, aren't checked: files' normals are only
+    /// nearly unit length, and a missing UV set is reported on import
+    /// rather than kept out of the model.
     ///
     /// # Errors
     ///
@@ -50,6 +63,8 @@ impl Scene {
         for (index, material) in self.materials.iter().enumerate() {
             checker.check_material(index, material);
         }
+        checker.check_images();
+        checker.check_lights();
         if checker.problems.is_empty() {
             Ok(())
         } else {
@@ -190,6 +205,94 @@ impl Checker<'_> {
             MATERIAL,
             self.scene.materials.len(),
         );
+        let vertices = &submesh.vertices;
+        let count = vertices.positions.len();
+        if count == 0 {
+            self.problem(format!("mesh {mesh} submesh {index} has no vertices"));
+        }
+        if submesh.indices.is_empty() {
+            self.problem(format!("mesh {mesh} submesh {index} has no triangles"));
+        }
+        self.check_length(
+            mesh,
+            index,
+            format_args!("normals"),
+            vertices.normals.len(),
+            count,
+        );
+        if let Some(tangents) = &vertices.tangents {
+            self.check_length(mesh, index, format_args!("tangents"), tangents.len(), count);
+            if let Some((vertex, tangent)) = tangents
+                .iter()
+                .enumerate()
+                .find(|(_, tangent)| tangent.w.abs() != 1.0)
+            {
+                self.problem(format!(
+                    "mesh {mesh} submesh {index}'s tangent {vertex} has w {}, but must have 1 or -1",
+                    tangent.w
+                ));
+            }
+        }
+        for (set, uvs) in vertices.uvs.iter().enumerate() {
+            self.check_length(mesh, index, format_args!("UV set {set}"), uvs.len(), count);
+        }
+        if let Some(colors) = &vertices.colors {
+            self.check_length(mesh, index, format_args!("colours"), colors.len(), count);
+        }
+        if !submesh.indices.len().is_multiple_of(3) {
+            self.problem(format!(
+                "mesh {mesh} submesh {index} has {} indices, which isn't a whole number of triangles",
+                submesh.indices.len()
+            ));
+        }
+        if let Some((position, vertex)) = submesh
+            .indices
+            .iter()
+            .enumerate()
+            .find(|&(_, &vertex)| vertex as usize >= count)
+        {
+            self.problem(format!(
+                "mesh {mesh} submesh {index}'s index {position} is vertex {vertex}, but it has {count} vertices"
+            ));
+        }
+        let bounds = submesh.bounds;
+        // Written so that NaN fails too.
+        let is_ordered = bounds.min.cmple(bounds.max).all();
+        if !is_ordered {
+            self.problem(format!(
+                "mesh {mesh} submesh {index}'s bounds are {} to {}, but the minimum must be no more \
+                 than the maximum",
+                bounds.min, bounds.max
+            ));
+        } else if let Some((vertex, position)) =
+            vertices.positions.iter().enumerate().find(|(_, position)| {
+                !(position.cmpge(bounds.min).all() && position.cmple(bounds.max).all())
+            })
+        {
+            self.problem(format!(
+                "mesh {mesh} submesh {index}'s position {vertex}, {position}, is outside its \
+                 bounds, {} to {}",
+                bounds.min, bounds.max
+            ));
+        }
+    }
+
+    /// Checks that the vertex attribute `attribute`, of `len` values, of the
+    /// submesh `index` of the mesh `mesh`, is as long as its `count`
+    /// positions.
+    fn check_length(
+        &mut self,
+        mesh: usize,
+        index: usize,
+        attribute: fmt::Arguments<'_>,
+        len: usize,
+        count: usize,
+    ) {
+        if len != count {
+            self.problem(format!(
+                "mesh {mesh} submesh {index} has {count} positions, but {len} in its {attribute}"
+            ));
+        }
     }
 
     /// Checks the material `material`, at `index`.
@@ -202,6 +305,65 @@ impl Checker<'_> {
                     IMAGE,
                     self.scene.images.len(),
                 );
+            }
+        }
+    }
+
+    /// Checks that each image has the bytes its size and format need.
+    fn check_images(&mut self) {
+        for (index, image) in self.scene.images.iter().enumerate() {
+            // In 128 bits, which the largest sizes can't overflow.
+            let needed = u128::from(image.width)
+                * u128::from(image.height)
+                * image.format.pixel_size() as u128;
+            if image.pixels.len() as u128 != needed {
+                self.problem(format!(
+                    "image {index} has {} bytes, but {}x{} {:?} needs {needed}",
+                    image.pixels.len(),
+                    image.width,
+                    image.height,
+                    image.format
+                ));
+            }
+        }
+    }
+
+    /// Checks that each light keeps `KHR_lights_punctual`'s bounds.
+    fn check_lights(&mut self) {
+        for (index, light) in self.scene.lights.iter().enumerate() {
+            let ((quantity, intensity), range) = match light.kind {
+                LightKind::Directional { illuminance } => (("illuminance", illuminance), None),
+                LightKind::Point { intensity, range } => (("intensity", intensity), range),
+                LightKind::Spot {
+                    intensity,
+                    range,
+                    inner_cone_angle,
+                    outer_cone_angle,
+                } => {
+                    // Written so that NaN fails too.
+                    let are_ordered = 0.0 <= inner_cone_angle
+                        && inner_cone_angle < outer_cone_angle
+                        && outer_cone_angle <= FRAC_PI_2;
+                    if !are_ordered {
+                        self.problem(format!(
+                            "light {index}'s cone angles are {inner_cone_angle} and \
+                             {outer_cone_angle}, but need 0 <= inner < outer <= pi/2"
+                        ));
+                    }
+                    (("intensity", intensity), range)
+                }
+            };
+            if !(intensity.is_finite() && intensity >= 0.0) {
+                self.problem(format!(
+                    "light {index}'s {quantity} is {intensity}, but must be finite and at least 0"
+                ));
+            }
+            if let Some(range) = range
+                && !(range.is_finite() && range > 0.0)
+            {
+                self.problem(format!(
+                    "light {index}'s range is {range}, but must be finite and above 0"
+                ));
             }
         }
     }
@@ -305,7 +467,7 @@ mod tests {
                     vertices: Vertices {
                         positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
                         normals: vec![Vec3::Z; 3],
-                        tangents: Some(vec![Vec4::X; 3]),
+                        tangents: Some(vec![Vec4::new(1.0, 0.0, 0.0, 1.0); 3]),
                         uvs: vec![vec![Vec2::ZERO; 3]],
                         colors: Some(vec![Vec4::ONE; 3]),
                     },
@@ -466,6 +628,151 @@ mod tests {
             [
                 "node 2 is in a cycle, or below one",
                 "node 3 is in a cycle, or below one",
+            ]
+        );
+    }
+
+    /// A submesh whose attributes or indices don't match its positions is
+    /// found.
+    #[test]
+    fn mismatched_vertices_are_found() {
+        let mut scene = valid();
+        let submesh = &mut scene.meshes[0].submeshes[0];
+        submesh.vertices.normals.pop();
+        submesh.vertices.tangents.as_mut().unwrap().push(Vec4::W);
+        submesh.vertices.uvs.push(Vec::new());
+        submesh.vertices.colors = Some(Vec::new());
+        submesh.indices = vec![0, 1, 2, 3];
+        assert_eq!(
+            problems(&scene),
+            [
+                "mesh 0 submesh 0 has 3 positions, but 2 in its normals",
+                "mesh 0 submesh 0 has 3 positions, but 4 in its tangents",
+                "mesh 0 submesh 0 has 3 positions, but 0 in its UV set 1",
+                "mesh 0 submesh 0 has 3 positions, but 0 in its colours",
+                "mesh 0 submesh 0 has 4 indices, which isn't a whole number of triangles",
+                "mesh 0 submesh 0's index 3 is vertex 3, but it has 3 vertices",
+            ]
+        );
+    }
+
+    /// A submesh with no vertices or triangles, a tangent whose `w` isn't a
+    /// sign, and bounds that are inverted or don't contain the positions
+    /// are found.
+    #[test]
+    fn inconsistent_submeshes_are_found() {
+        let mut scene = valid();
+        let submesh = &mut scene.meshes[0].submeshes[0];
+        submesh.vertices = Vertices::default();
+        submesh.indices.clear();
+        assert_eq!(
+            problems(&scene),
+            [
+                "mesh 0 submesh 0 has no vertices",
+                "mesh 0 submesh 0 has no triangles",
+            ]
+        );
+
+        let mut scene = valid();
+        let submesh = &mut scene.meshes[0].submeshes[0];
+        submesh.vertices.tangents.as_mut().unwrap()[1].w = 0.0;
+        submesh.bounds.max.x = 0.5;
+        assert_eq!(
+            problems(&scene),
+            [
+                "mesh 0 submesh 0's tangent 1 has w 0, but must have 1 or -1",
+                "mesh 0 submesh 0's position 1, [1, 0, 0], is outside its bounds, [0, 0, 0] to \
+                 [0.5, 1, 0]",
+            ]
+        );
+
+        let mut scene = valid();
+        let submesh = &mut scene.meshes[0].submeshes[0];
+        submesh.vertices.tangents.as_mut().unwrap()[2].w = -1.0;
+        submesh.bounds.min.y = f32::NAN;
+        assert_eq!(
+            problems(&scene),
+            [
+                "mesh 0 submesh 0's bounds are [0, NaN, 0] to [1, 1, 0], but the minimum must be \
+              no more than the maximum"
+            ]
+        );
+    }
+
+    /// An image whose bytes don't match its size and format is found.
+    #[test]
+    fn images_of_the_wrong_size_are_found() {
+        let mut scene = valid();
+        scene.images[0].format = ImageFormat::Rgba8;
+        assert_eq!(
+            problems(&scene),
+            ["image 0 has 16 bytes, but 2x1 Rgba8 needs 8"]
+        );
+
+        scene.images[0].width = u32::MAX;
+        scene.images[0].height = u32::MAX;
+        scene.images[0].format = ImageFormat::Rgba16;
+        assert_eq!(
+            problems(&scene),
+            ["image 0 has 16 bytes, but 4294967295x4294967295 Rgba16 needs 147573952520956936200"]
+        );
+    }
+
+    /// A light outside `KHR_lights_punctual`'s bounds, or with values that
+    /// aren't finite, is found, including cone angles that are equal, and a
+    /// NaN illuminance. Values at the bounds pass.
+    #[test]
+    fn lights_out_of_bounds_are_found() {
+        let mut scene = valid();
+        scene.lights[0].kind = LightKind::Spot {
+            intensity: 0.0,
+            range: None,
+            inner_cone_angle: 0.0,
+            outer_cone_angle: FRAC_PI_2,
+        };
+        scene.lights.push(Light {
+            name: None,
+            color: Vec3::ONE,
+            kind: LightKind::Point {
+                intensity: 0.0,
+                range: Some(f32::MIN_POSITIVE),
+            },
+        });
+        assert_eq!(scene.check(), Ok(()));
+
+        scene.lights[1].kind = LightKind::Point {
+            intensity: f32::INFINITY,
+            range: Some(0.0),
+        };
+        assert_eq!(
+            problems(&scene),
+            [
+                "light 1's intensity is inf, but must be finite and at least 0",
+                "light 1's range is 0, but must be finite and above 0",
+            ]
+        );
+
+        let mut scene = valid();
+        scene.lights[0].kind = LightKind::Spot {
+            intensity: -1.0,
+            range: Some(0.0),
+            inner_cone_angle: 0.5,
+            outer_cone_angle: 0.5,
+        };
+        scene.lights.push(Light {
+            name: None,
+            color: Vec3::ONE,
+            kind: LightKind::Directional {
+                illuminance: f32::NAN,
+            },
+        });
+        assert_eq!(
+            problems(&scene),
+            [
+                "light 0's cone angles are 0.5 and 0.5, but need 0 <= inner < outer <= pi/2",
+                "light 0's intensity is -1, but must be finite and at least 0",
+                "light 0's range is 0, but must be finite and above 0",
+                "light 1's illuminance is NaN, but must be finite and at least 0",
             ]
         );
     }
