@@ -120,7 +120,7 @@ pub(crate) fn read_gltf(
             message: format!("invalid glTF: {pointer} is an index out of range"),
         });
     }
-    let document = Document::from_json(root).map_err(|error| parse_error(asset(), &error))?;
+    let document = validated(root).map_err(|error| parse_error(asset(), &error))?;
 
     let mut report = ImportReport::default();
     let mut reported: Vec<&str> = Vec::new();
@@ -266,6 +266,38 @@ fn scheme(uri: &str) -> Option<&str> {
         .is_some_and(|first| first.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
     is_scheme.then_some(scheme)
+}
+
+/// `root` as a document, if it passes the `gltf` crate's validation, but
+/// for two of its rules that glTF doesn't have: glTF allows an accessor
+/// with neither a buffer view nor a sparse substitution, whose values are
+/// all zeros, and a primitive without `POSITION`, which the meshes skip and
+/// report. Every error is collected before the document is used, so
+/// leaving those out skips no other check.
+fn validated(root: gltf::json::Root) -> Result<Document, gltf::Error> {
+    use gltf::json::validation::Validate as _;
+    let mut errors = Vec::new();
+    root.validate(&root, gltf::json::Path::new, &mut |path, error| {
+        let path = path();
+        if !is_allowed_by_gltf(path.as_str(), &error) {
+            errors.push((path, error));
+        }
+    });
+    if errors.is_empty() {
+        Ok(Document::from_json_without_validation(root))
+    } else {
+        Err(gltf::Error::Validation(errors))
+    }
+}
+
+/// Whether the `gltf` crate's validation `error` at `path` breaks only a
+/// rule of the crate's, not glTF's: a missing `bufferView`, which the crate
+/// reports for an accessor only when it has no sparse substitution either,
+/// or a primitive's missing `POSITION`.
+fn is_allowed_by_gltf(path: &str, error: &validation::Error) -> bool {
+    *error == validation::Error::Missing
+        && ((path.starts_with("accessors[") && path.ends_with("].bufferView"))
+            || (path.starts_with("meshes[") && path.ends_with(".attributes[\"POSITION\"]")))
 }
 
 /// The [`ImportError::Parse`] for the scene at `asset` that `error`
@@ -424,6 +456,35 @@ mod tests {
             error("helmet.gltf", &[("helmet.gltf", &gltf.gltf())]),
             "can't import helmet.gltf: invalid glTF: /samplers/0/magFilter isn't a valid value, \
              /scenes/0/nodes/0 is an index out of range"
+        );
+    }
+
+    /// glTF allows an accessor with neither a buffer view nor a sparse
+    /// substitution, and a primitive without `POSITION`, which the `gltf`
+    /// crate's validation doesn't, so those are read. Its other rules
+    /// still apply, including that `POSITION` has bounds.
+    #[test]
+    fn rules_gltf_doesnt_have_are_left_out() {
+        let mut gltf = GltfBuilder::new();
+        gltf.push(
+            "accessors",
+            json!({ "count": 3, "componentType": 5126, "type": "VEC3" }),
+        );
+        gltf.push(
+            "meshes",
+            json!({ "primitives": [{ "attributes": { "NORMAL": 0 } }] }),
+        );
+        let file = read("helmet.gltf", &[("helmet.gltf", &gltf.gltf())])
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(file.document.accessors().len(), 1);
+
+        gltf.push(
+            "meshes",
+            json!({ "primitives": [{ "attributes": { "POSITION": 0 } }] }),
+        );
+        assert_eq!(
+            error("helmet.gltf", &[("helmet.gltf", &gltf.gltf())]),
+            "can't import helmet.gltf: invalid glTF: /meshes/1/primitives/0/attributes/POSITION/min is missing, /meshes/1/primitives/0/attributes/POSITION/max is missing"
         );
     }
 
