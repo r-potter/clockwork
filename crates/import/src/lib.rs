@@ -16,7 +16,10 @@ mod read;
 mod report;
 mod unused;
 
-use clockwork_assets::{AssetPath, Source};
+use std::io;
+use std::path::Path;
+
+use clockwork_assets::{AssetPath, DirectorySource, ReadError, Source};
 use clockwork_scene::{MaterialId, MeshId, Scene};
 
 pub use error::ImportError;
@@ -41,13 +44,70 @@ pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFea
 /// In debug builds, panics if the scene fails [`Scene::check`], which
 /// would be a bug in the importer.
 pub fn import(source: &dyn Source, path: &AssetPath) -> Result<ImportedScene, ImportError> {
-    let names = read::SceneNames::in_source(path);
+    import_named(source, path, &read::SceneNames::in_source(path))
+}
+
+/// Imports the scene in the file at `path`, reading it and the files it
+/// names through a [`DirectorySource`] rooted at `path`'s directory, so the
+/// directory the caller chose is never part of an asset path, and neither
+/// the case check nor [`AssetPath`]'s rules apply to it (R3). Errors name
+/// the scene by `path`.
+///
+/// # Errors
+///
+/// Returns an [`ImportError`] as [`import`] does. A file whose name isn't
+/// an asset path, or a path with no file name, can't be read. A URI that
+/// leaves `path`'s directory, such as `../textures/wood.png`, is invalid,
+/// and the error names the directory: to import such a scene, call
+/// [`import`] with a source rooted higher.
+///
+/// # Panics
+///
+/// In debug builds, panics if the scene fails [`Scene::check`], which
+/// would be a bug in the importer.
+pub fn import_file(path: &Path) -> Result<ImportedScene, ImportError> {
+    let asset = path.display().to_string();
+    let unreadable = |problem: String| ImportError::Read {
+        asset: asset.clone(),
+        error: ReadError {
+            location: asset.clone(),
+            error: io::Error::new(io::ErrorKind::InvalidInput, problem),
+        },
+    };
+    let name = path
+        .file_name()
+        .ok_or_else(|| unreadable("it isn't a file's path".to_owned()))?;
+    let name = name
+        .to_str()
+        .ok_or_else(|| unreadable("its name isn't UTF-8".to_owned()))?;
+    let scene = AssetPath::new(name)
+        .map_err(|error| unreadable(format!("its name isn't an asset path: {error}")))?;
+    // A bare file name's parent is empty, which names no directory.
+    let directory = match path.parent() {
+        Some(directory) if !directory.as_os_str().is_empty() => directory,
+        _ => Path::new("."),
+    };
+    let source = DirectorySource::new(directory);
+    let names = read::SceneNames {
+        asset,
+        root: directory.display().to_string(),
+    };
+    import_named(&source, &scene, &names)
+}
+
+/// Imports the scene at `path` from `source`, as [`import`] does, with
+/// errors naming the scene and its source's root as `names` says.
+fn import_named(
+    source: &dyn Source,
+    path: &AssetPath,
+    names: &read::SceneNames,
+) -> Result<ImportedScene, ImportError> {
     let read::GltfFile {
         document,
         buffers,
         mut report,
-    } = read::read_gltf(source, path, &names)?;
-    let mut hierarchy = nodes::convert_nodes(&document, &names, &mut report)?;
+    } = read::read_gltf(source, path, names)?;
+    let mut hierarchy = nodes::convert_nodes(&document, names, &mut report)?;
 
     // Each mesh the imported nodes use is converted once, in the order
     // they first use it. A mesh nothing uses adds nothing to the scene.
@@ -112,3 +172,93 @@ const _: () = {
     assert_send_sync::<ImportedScene>();
     assert_send_sync::<ImportError>();
 };
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use glam::Vec3;
+
+    use super::*;
+
+    /// The directory of the files the tests import.
+    fn testdata() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata")
+    }
+
+    /// A `.gltf` and its buffer, named with a space and percent-encoded in
+    /// its URI, import from a directory, and a `.glb` of the same document
+    /// imports the same scene (R3).
+    #[test]
+    fn files_import_from_their_directory() {
+        let gltf =
+            import_file(&testdata().join("quad.gltf")).unwrap_or_else(|error| panic!("{error}"));
+        let glb =
+            import_file(&testdata().join("quad.glb")).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(gltf, glb);
+        assert!(gltf.report.issues.is_empty(), "{:?}", gltf.report);
+        let submesh = &gltf.scene.meshes[0].submeshes[0];
+        assert_eq!(submesh.vertices.positions[2], Vec3::new(1.0, 1.0, 0.0));
+        assert_eq!(submesh.indices, [0, 1, 2, 0, 2, 3]);
+    }
+
+    /// A URI that leaves the scene's directory is an error naming the
+    /// directory, even if the file it names exists, and errors name the
+    /// scene by the path it was imported from (R3, R13).
+    #[test]
+    fn uris_cant_leave_the_scenes_directory() {
+        let directory = testdata().join("escapes");
+        let scene = directory.join("escapes.gltf");
+        let error = import_file(&scene).expect_err("the URI leaves the directory");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "can't import {}: /buffers/0 has a URI that leaves {}",
+                scene.display(),
+                directory.display()
+            )
+        );
+    }
+
+    /// A file that's missing, or whose name isn't an asset path, can't be
+    /// read, and the error names it as it was given.
+    #[test]
+    fn files_that_cant_be_read_are_errors() {
+        let missing = testdata().join("missing.gltf");
+        let error = import_file(&missing).expect_err("the file is missing");
+        let prefix = format!(
+            "can't import {}: can't read {}: ",
+            missing.display(),
+            missing.display()
+        );
+        assert!(error.to_string().starts_with(&prefix), "{error}");
+
+        let error = import_file(Path::new("nul.gltf")).expect_err("it's a device's name");
+        assert!(
+            error.to_string().starts_with(
+                "can't import nul.gltf: can't read nul.gltf: its name isn't an asset path: "
+            ),
+            "{error}"
+        );
+        let error = import_file(Path::new("/")).expect_err("it's a directory");
+        assert!(
+            error.to_string().ends_with(": it isn't a file's path"),
+            "{error}"
+        );
+    }
+
+    /// On Windows, a scene file named in another case than the file
+    /// system's is an error, as it would be on Linux.
+    #[cfg(windows)]
+    #[test]
+    fn file_names_are_case_checked() {
+        let scene = testdata().join("QUAD.gltf");
+        let error = import_file(&scene).expect_err("the case differs");
+        assert!(
+            error
+                .to_string()
+                .starts_with(&format!("can't import {}: ", scene.display())),
+            "{error}"
+        );
+    }
+}
