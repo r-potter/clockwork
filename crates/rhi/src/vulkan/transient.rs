@@ -34,7 +34,7 @@ use std::sync::{MutexGuard, PoisonError};
 
 use super::VulkanDevice;
 use super::buffers::BufferEntry;
-use super::destruction::Retired;
+use super::destruction::RetiredObject;
 use crate::transient::pool::ChunkPool;
 use crate::transient::{
     CHUNK_SIZE, ChunkSource, MAX_TRANSIENT_ALIGNMENT, RetiredChunks, TransientChunk,
@@ -235,7 +235,7 @@ unsafe impl ChunkSource for VulkanDevice {
         }
         // An idle frame ends no epoch.
         if !chunks.is_empty() || !large.is_empty() {
-            self.retire(Retired::TransientChunks { chunks, large });
+            self.retire(RetiredObject::TransientChunks { chunks, large });
         }
     }
 }

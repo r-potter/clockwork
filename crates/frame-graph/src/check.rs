@@ -405,7 +405,7 @@ impl<'a> Resource<'a> {
                 continue;
             }
             for earlier in 0..later {
-                if self.conflict(earlier, later) && !self.ordered(earlier, later) {
+                if self.conflicts(earlier, later) && !self.is_ordered(earlier, later) {
                     found.push(format!(
                         "{}: {} isn't ordered after {}",
                         self.name(),
@@ -468,7 +468,7 @@ impl<'a> Resource<'a> {
     /// Its accesses before the frame are the only ones what was written
     /// before the frame is visible to, so they conflict with a pass's use
     /// that has any other access, which needs that write made visible.
-    fn conflict(&self, earlier: usize, later: usize) -> bool {
+    fn conflicts(&self, earlier: usize, later: usize) -> bool {
         match (self.events[earlier].what, self.events[later].what) {
             (What::Use(User::Pass(_), _), What::Use(User::End, _)) => return true,
             (What::Use(User::Start, before), What::Use(User::Pass(_), set))
@@ -510,7 +510,7 @@ impl<'a> Resource<'a> {
     /// the accesses it's left in, would order it: after an earlier use
     /// within those accesses, and after a chain that reaches one of their
     /// stages.
-    fn ordered(&self, earlier: usize, later: usize) -> bool {
+    fn is_ordered(&self, earlier: usize, later: usize) -> bool {
         let first = self.events[earlier].what;
         let last = self.events[later].what;
         let start = if first.changes_layout() {

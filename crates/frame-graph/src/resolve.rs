@@ -66,7 +66,7 @@ pub(crate) enum EntryPoints {
 /// A resolved technique file: its description, and the programs to compile
 /// for it.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Resolved {
+pub(crate) struct ResolvedTechnique {
     /// The description.
     pub(crate) desc: GraphDesc,
     /// The programs, in the order they're written.
@@ -78,11 +78,14 @@ pub(crate) struct Resolved {
 /// # Errors
 ///
 /// Returns every mistake in the file, in the order they're written.
-pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec<FileError>> {
+pub(crate) fn resolve(
+    file: &TechniqueFile,
+    label: &str,
+) -> Result<ResolvedTechnique, Vec<FileError>> {
     let desc = GraphDesc::new(label);
     let output = desc.output();
     let mut resolver = Resolver {
-        resolved: Resolved {
+        resolved: ResolvedTechnique {
             desc,
             programs: Vec::new(),
         },
@@ -124,7 +127,7 @@ pub(crate) fn resolve(file: &TechniqueFile, label: &str) -> Result<Resolved, Vec
 /// What's resolved so far, and the mistakes found.
 struct Resolver {
     /// The description and programs resolved so far.
-    resolved: Resolved,
+    resolved: ResolvedTechnique,
     /// Every program the file declares, by name, with whether it's a
     /// compute program, or `None` if it has a mistake of its own, so a pass
     /// that uses it isn't reported for it too.
@@ -556,7 +559,7 @@ mod tests {
     use crate::technique_file::parse;
 
     /// Resolves `text`, which must parse.
-    pub(super) fn resolve_text(text: &str) -> Result<Resolved, Vec<FileError>> {
+    pub(super) fn resolve_text(text: &str) -> Result<ResolvedTechnique, Vec<FileError>> {
         resolve(&parse(text).expect("the file parses"), "test")
     }
 

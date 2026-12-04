@@ -34,7 +34,7 @@ use clockwork_rhi::{
 };
 
 use super::{FrameGraph, running};
-use crate::commands::{self, Bound, BoundBuffer, BoundTexture};
+use crate::commands::{self, BoundBuffer, BoundResources, BoundTexture};
 use crate::desc::{BufferKind, TextureKind};
 use crate::live::LiveResources;
 use crate::pass::{Binding, ComputeRecorder, PassDesc, PassKind};
@@ -124,7 +124,7 @@ pub(super) struct Recording {
     /// The RHI barriers at the end of the frame.
     end_barriers: Vec<Barrier>,
     /// The handles bound for the frame.
-    bound: Bound,
+    bound: BoundResources,
     /// The memory of each frame's lists, in the order they run, empty
     /// between frames, which `submit` reuses.
     ordered: Vec<&'static CommandList>,
@@ -147,7 +147,7 @@ impl Recording {
             start: CommandList::new(&format!("{label}: start of frame")),
             end: CommandList::new(&format!("{label}: end of frame")),
             end_barriers: Vec::new(),
-            bound: Bound {
+            bound: BoundResources {
                 textures: Vec::new(),
                 buffers: Vec::new(),
             },
@@ -596,7 +596,7 @@ fn record_pass<D>(
     pass_list: &mut PassList,
     index: usize,
     shared: &Shared<'_, D>,
-    bound: &Bound,
+    bound: &BoundResources,
 ) -> RhiResult<()> {
     let PassList {
         list,
@@ -752,7 +752,7 @@ fn record_with_recorder<D>(
 fn fill_push_data<D>(
     pass: &PassDesc,
     shared: &Shared<'_, D>,
-    bound: &Bound,
+    bound: &BoundResources,
     push_values: &mut Vec<Option<PushValue>>,
     push_data: &mut Vec<u8>,
 ) -> RhiResult<()> {
@@ -809,7 +809,7 @@ fn fill_push_data<D>(
 ///
 /// Panics, naming the pass, if it's sized by a mip of an import that the
 /// import's texture doesn't have.
-fn dispatch_groups<D>(pass: &PassDesc, shared: &Shared<'_, D>, bound: &Bound) -> [u32; 3] {
+fn dispatch_groups<D>(pass: &PassDesc, shared: &Shared<'_, D>, bound: &BoundResources) -> [u32; 3] {
     let size = pass
         .dispatch
         .expect("validation gives every pass the graph dispatches a size");
@@ -856,7 +856,7 @@ fn dispatch_groups<D>(pass: &PassDesc, shared: &Shared<'_, D>, bound: &Bound) ->
 fn render_pass_extent<D>(
     shared: &Shared<'_, D>,
     planned: &PlannedRenderPass,
-    bound: &Bound,
+    bound: &BoundResources,
 ) -> Extent2d {
     let (texture, mip) = planned
         .colour

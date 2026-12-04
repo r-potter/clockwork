@@ -13,7 +13,7 @@ pub use self::execute::{FinalBatch, Frame, Resource};
 use crate::ExecuteError;
 use crate::plans::Plans;
 #[cfg(test)]
-use crate::plans::Prepared;
+use crate::plans::PreparedPlan;
 use crate::timings::{FrameTimings, PassTimings};
 use crate::units::UNIT_COMMANDS;
 use crate::{CompileInputs, OutputDesc, QueueLayout, Schedule, Technique};
@@ -148,7 +148,7 @@ impl FrameGraph {
     ///
     /// Panics if no technique has been set.
     #[cfg(test)]
-    fn prepare(&mut self, output: &OutputDesc) -> Result<Prepared<'_>, ExecuteError> {
+    fn prepare(&mut self, output: &OutputDesc) -> Result<PreparedPlan<'_>, ExecuteError> {
         let inputs = self.compile_inputs(output);
         let technique = running(self.technique.as_ref(), &self.label);
         self.plans.prepare(technique, self.generation, &inputs)

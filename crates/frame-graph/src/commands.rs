@@ -33,7 +33,7 @@ use crate::render_passes::PlannedRenderPass;
 /// The RHI handles a frame binds for a plan's resources, by their indices
 /// in the description.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Bound {
+pub(crate) struct BoundResources {
     /// Each texture's, indexed by `TextureId`, or `None` for one the plan
     /// doesn't use.
     pub(crate) textures: Vec<Option<BoundTexture>>,
@@ -73,7 +73,11 @@ pub(crate) struct BoundBuffer {
 ///
 /// Panics if a barrier names a resource `bound` has no handle for, which
 /// is a bug in the executor.
-pub(crate) fn barriers(planned: &[PlannedBarrier], bound: &Bound, barriers: &mut Vec<Barrier>) {
+pub(crate) fn barriers(
+    planned: &[PlannedBarrier],
+    bound: &BoundResources,
+    barriers: &mut Vec<Barrier>,
+) {
     let from = |barrier: &PlannedBarrier, fresh: bool| {
         if barrier.from_last_frame && fresh {
             Access::None.into()
@@ -118,7 +122,7 @@ pub(crate) fn barriers(planned: &[PlannedBarrier], bound: &Bound, barriers: &mut
 /// which is a bug in the executor.
 pub(crate) fn fill_render_pass(
     planned: &PlannedRenderPass,
-    bound: &Bound,
+    bound: &BoundResources,
     render_pass: &mut RenderPassDesc,
 ) {
     let texture = |index: usize| {
@@ -158,7 +162,7 @@ mod tests {
     /// A frame's handles: texture 0 an import of one mip and two layers,
     /// texture 1 created for this frame, texture 2 kept from the last, and
     /// buffer 0 created for this frame.
-    fn bound() -> Bound {
+    fn bound() -> BoundResources {
         let texture = |index, mips, layers, fresh| {
             Some(BoundTexture {
                 texture: unissued_texture(index),
@@ -167,7 +171,7 @@ mod tests {
                 fresh,
             })
         };
-        Bound {
+        BoundResources {
             textures: vec![
                 texture(0, 1, 2, false),
                 texture(1, 4, 1, true),

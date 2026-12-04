@@ -59,7 +59,7 @@ pub(super) fn check_uses(
                     },
                 };
             }
-            if !check.dispatch() {
+            if !check.check_dispatch() {
                 mips = None;
             }
             let mut uses: Vec<_> = pass.uses.iter().map(|used| check.one(used)).collect();
@@ -111,7 +111,9 @@ pub(super) fn check_overlaps(
         }
         let together = parts
             .iter()
-            .filter(|&&(other, other_part, _)| other == texture && overlap(subresource, other_part))
+            .filter(|&&(other, other_part, _)| {
+                other == texture && overlaps(subresource, other_part)
+            })
             .fold(access, |access, &(_, _, other)| access | other);
         if together.layout().is_none() {
             reported.push(texture);
@@ -266,7 +268,7 @@ impl PassCheck<'_> {
     /// current mip of the texture the pass is repeated for. Returns whether
     /// a pass repeated for each mip can be expanded, which it can't if its
     /// size names a relative mip that can't be resolved.
-    fn dispatch(&mut self) -> bool {
+    fn check_dispatch(&mut self) -> bool {
         let pass = self.pass;
         let size = match (&pass.kind, pass.dispatch) {
             (PassKind::Compute(ComputeRecorder::Dispatch(_)), None) => {
@@ -458,10 +460,10 @@ impl PassCheck<'_> {
                     // it. A relative mip is always one mip, so it suits a
                     // storage view. The layout waits for the accesses to
                     // suit a texture, as it does for any use.
-                    let accesses_ok = self.accesses(&decl.name, true, used);
-                    self.role(&decl.name, used);
+                    let accesses_ok = self.check_accesses(&decl.name, true, used);
+                    self.check_role(&decl.name, used);
                     if accesses_ok {
-                        self.layout(&decl.name, None, used.access);
+                        self.check_layout(&decl.name, None, used.access);
                     }
                     return None;
                 };
@@ -481,8 +483,8 @@ impl PassCheck<'_> {
                 (decl.name.as_str(), Some(resolved))
             }
         };
-        let accesses_ok = self.accesses(name, texture.is_some(), used);
-        let role_ok = self.role(name, used);
+        let accesses_ok = self.check_accesses(name, texture.is_some(), used);
+        let role_ok = self.check_role(name, used);
         let resource = match (texture, &used.resource) {
             (Some(part), _) => {
                 let shape = self.shapes[part.texture.index()];
@@ -490,7 +492,8 @@ impl PassCheck<'_> {
                 // The layout is checked only once every access suits a
                 // texture, since one that doesn't gives it none, but it
                 // doesn't wait for the rest.
-                let laid_out = accesses_ok && self.layout(name, subresource.as_ref(), used.access);
+                let laid_out =
+                    accesses_ok && self.check_layout(name, subresource.as_ref(), used.access);
                 if !(role_ok && laid_out) {
                     return None;
                 }
@@ -510,7 +513,7 @@ impl PassCheck<'_> {
 
     /// Whether each access in `used` suits the resource `name`, a texture if
     /// `is_texture`, and the pass, reporting each that doesn't.
-    fn accesses(&mut self, name: &str, is_texture: bool, used: &Use) -> bool {
+    fn check_accesses(&mut self, name: &str, is_texture: bool, used: &Use) -> bool {
         let kind = &self.pass.kind;
         let attachment = matches!(used.role, UseRole::Colour(_) | UseRole::Depth(_));
         let mut ok = true;
@@ -549,7 +552,7 @@ impl PassCheck<'_> {
 
     /// Whether `used` was declared as what it does: with `read` only if it
     /// doesn't write, and with `write` only if it does.
-    fn role(&mut self, name: &str, used: &Use) -> bool {
+    fn check_role(&mut self, name: &str, used: &Use) -> bool {
         let writes = used.access.is_write();
         let access = used.access;
         match used.role {
@@ -623,7 +626,12 @@ impl PassCheck<'_> {
     /// a storage view has, reporting why not. The mips are checked only if
     /// `subresource` is known, since [`subresource`](Self::subresource)
     /// reported why it isn't.
-    fn layout(&mut self, name: &str, subresource: Option<&Subresource>, access: AccessSet) -> bool {
+    fn check_layout(
+        &mut self,
+        name: &str,
+        subresource: Option<&Subresource>,
+        access: AccessSet,
+    ) -> bool {
         match (access.layout(), subresource) {
             (None, _) => {
                 self.report(&format!(
@@ -645,7 +653,7 @@ impl PassCheck<'_> {
 }
 
 /// Whether two parts of a texture share a mip of a layer.
-pub(super) fn overlap(a: &Subresource, b: &Subresource) -> bool {
+pub(super) fn overlaps(a: &Subresource, b: &Subresource) -> bool {
     let ranges_meet = |a: &Range<u32>, b: &Range<u32>| a.start < b.end && b.start < a.end;
     ranges_meet(&a.mips, &b.mips) && ranges_meet(&a.layers, &b.layers)
 }

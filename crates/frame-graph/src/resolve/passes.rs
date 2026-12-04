@@ -297,7 +297,7 @@ impl Resolver {
             }
             (Kind::Fullscreen | Kind::Compute, None, Some(program)) => {
                 let compute = kind == Kind::Compute;
-                self.program_of(name, program, compute)
+                self.check_program(name, program, compute)
                     .then(|| Records::Program(program.as_ref().clone()))
             }
             (Kind::Compute, Some(_), Some(program)) => {
@@ -321,7 +321,7 @@ impl Resolver {
             // doesn't have, but the program is still checked, so a mistake in
             // it is reported now rather than once the recorder is removed.
             (Kind::Fullscreen, Some(_), Some(program)) => {
-                self.program_of(name, program, false);
+                self.check_program(name, program, false);
                 None
             }
             (Kind::Fullscreen, _, None) => {
@@ -341,7 +341,7 @@ impl Resolver {
     /// Whether `program`, which the pass `pass` records with, is one the
     /// file declares, and a compute program if `compute`, or a raster one
     /// if not, recording the mistake if it isn't.
-    fn program_of(&mut self, pass: &str, program: &Spanned<String>, compute: bool) -> bool {
+    fn check_program(&mut self, pass: &str, program: &Spanned<String>, compute: bool) -> bool {
         let declared = self.program_kinds.get(program.as_ref()).copied();
         let message = match declared {
             None => format!(

@@ -24,7 +24,7 @@ use crate::test_shaders;
 use crate::{
     Assets, Attachment, ComputeRecorder, Constant, DispatchSize, ExecuteError, Frame, FrameGraph,
     GraphDesc, ImportDesc, OUTPUT, OutputDesc, Recorders, Resource, ResourceUse, SamplerSettings,
-    Serial, TargetMip, Technique, TextureId, TextureSize, TransientTexture, WorkerPool,
+    SerialPool, TargetMip, Technique, TextureId, TextureSize, TransientTexture, WorkerPool,
 };
 
 /// The output's width and height, in texels.
@@ -53,7 +53,7 @@ struct Inputs {
     /// The uploader that made the uploads, kept until the frames finish.
     uploader: Option<Uploader>,
     /// The worker pool the frames record and translate on, or `None` for
-    /// [`Serial`].
+    /// [`SerialPool`].
     workers: Option<Box<dyn WorkerPool>>,
     /// How many commands a translation unit holds, or `None` for the
     /// default.
@@ -163,7 +163,7 @@ fn built<'a>(
 /// Loads the technique `file` from `assets`, for [`render_frames`].
 fn loaded(assets: Assets, file: &str) -> impl FnOnce(&Arc<dyn GpuResources>) -> Technique + '_ {
     move |resources| {
-        Technique::load(Path::new(file), &assets, resources, &Serial)
+        Technique::load(Path::new(file), &assets, resources, &SerialPool)
             .unwrap_or_else(|error| panic!("{file} doesn't load:\n{error}"))
     }
 }
@@ -283,7 +283,7 @@ fn render_frames(
     if let Some(unit_commands) = inputs.unit_commands {
         frame_graph.set_unit_commands(unit_commands);
     }
-    let workers: &dyn WorkerPool = inputs.workers.as_deref().unwrap_or(&Serial);
+    let workers: &dyn WorkerPool = inputs.workers.as_deref().unwrap_or(&SerialPool);
     frame_graph.set_technique(technique(&resources));
     let mut failed = None;
     let mut rendered = Rendered {
@@ -1332,7 +1332,7 @@ fn stripes() -> (GraphDesc, Recorders<()>, Vec<u8>) {
 }
 
 /// The same frame renders the same whether its passes are recorded and
-/// translated in turn on [`Serial`] or in parallel on a `rayon` pool, with
+/// translated in turn on [`SerialPool`] or in parallel on a `rayon` pool, with
 /// every list in a unit of its own there, so units are translated in
 /// parallel too.
 #[test]

@@ -40,7 +40,7 @@ pub(crate) struct Options {
 
 impl Options {
     /// Whether these options ask for the smoke runs.
-    fn smoke_runs(self) -> bool {
+    fn wants_smoke_runs(self) -> bool {
         self.gpu && !self.no_window
     }
 
@@ -241,7 +241,7 @@ pub(crate) fn steps(
         ],
     ));
     steps.push(tests);
-    if options.smoke_runs() {
+    if options.wants_smoke_runs() {
         steps.extend(
             smoke_runs
                 .iter()
@@ -321,7 +321,7 @@ pub(crate) fn run(root: &Path, options: Options) -> Result<()> {
         .as_ref()
         .map(VirtualDisplays::env)
         .unwrap_or_default();
-    let smoke_runs = if options.smoke_runs() {
+    let smoke_runs = if options.wants_smoke_runs() {
         window_systems::smoke_runs(platform, |name| {
             if displays.is_some() {
                 virtual_displays::is_set_in(&display_env, name)

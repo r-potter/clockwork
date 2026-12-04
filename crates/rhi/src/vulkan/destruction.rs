@@ -35,7 +35,7 @@ use crate::deferred::{DeferredQueue, Translation};
 
 /// A destroyed object waiting to be freed.
 #[derive(Debug)]
-pub(super) enum Retired {
+pub(super) enum RetiredObject {
     /// A buffer and its memory.
     Buffer(BufferEntry),
     /// A texture and its memory.
@@ -58,7 +58,7 @@ pub(super) enum Retired {
 impl VulkanDevice {
     /// Retires `object`, taken out of its table, to be freed once nothing
     /// translated before now can use it.
-    pub(super) fn retire(&self, object: Retired) {
+    pub(super) fn retire(&self, object: RetiredObject) {
         self.lock_deferred().retire(object);
     }
 
@@ -149,17 +149,17 @@ impl VulkanDevice {
     /// # Safety
     ///
     /// No submitted or translated work may still use it.
-    unsafe fn free_retired(&self, object: Retired) {
+    unsafe fn free_retired(&self, object: RetiredObject) {
         match object {
             // SAFETY: Guaranteed by the caller.
-            Retired::Buffer(entry) => unsafe { self.free_buffer(entry) },
+            RetiredObject::Buffer(entry) => unsafe { self.free_buffer(entry) },
             // SAFETY: Guaranteed by the caller.
-            Retired::Texture(entry) => unsafe { self.free_texture(entry) },
-            Retired::Sampler(entry) => self.free_sampler(entry),
+            RetiredObject::Texture(entry) => unsafe { self.free_texture(entry) },
+            RetiredObject::Sampler(entry) => self.free_sampler(entry),
             // SAFETY: Guaranteed by the caller.
-            Retired::Program(entry) => unsafe { self.free_program(entry) },
+            RetiredObject::Program(entry) => unsafe { self.free_program(entry) },
             // SAFETY: Guaranteed by the caller.
-            Retired::TransientChunks { chunks, large } => unsafe {
+            RetiredObject::TransientChunks { chunks, large } => unsafe {
                 self.recycle_transient_chunks(chunks, large);
             },
         }
@@ -167,7 +167,7 @@ impl VulkanDevice {
 
     /// Locks the deferred queue, recovering it if a panic poisoned it: no
     /// queue operation panics halfway through, so it's consistent.
-    pub(super) fn lock_deferred(&self) -> MutexGuard<'_, DeferredQueue<Retired>> {
+    pub(super) fn lock_deferred(&self) -> MutexGuard<'_, DeferredQueue<RetiredObject>> {
         self.deferred.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

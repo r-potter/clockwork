@@ -13,7 +13,7 @@ use crate::expand::ExpandedPass;
 
 /// The order the kept passes run in, and their groups.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Scheduled {
+pub(crate) struct ScheduledPasses {
     /// The kept passes, by their indices in the expanded passes, in the
     /// order they run.
     pub(crate) passes: Vec<usize>,
@@ -29,18 +29,18 @@ pub(crate) struct Scheduled {
 /// topological order of the dependency graph, since every dependency is
 /// on an earlier pass, and puts each in a group of its own, so its
 /// barriers are recorded before it, as they would be by hand.
-pub(crate) fn schedule(kind: Schedule, kept: &[bool]) -> Scheduled {
+pub(crate) fn schedule(kind: Schedule, kept: &[bool]) -> ScheduledPasses {
     match kind {
         Schedule::AsWritten => {
             let passes: Vec<_> = (0..kept.len()).filter(|&pass| kept[pass]).collect();
             let groups = (0..passes.len()).map(|place| place..place + 1).collect();
-            Scheduled { passes, groups }
+            ScheduledPasses { passes, groups }
         }
     }
 }
 
 #[cfg(test)]
-impl Scheduled {
+impl ScheduledPasses {
     /// Why this isn't a valid schedule of the passes `kept` keeps, of
     /// `passes`, whose dependency graph, reduced, is `dependencies`, if it
     /// isn't: each kept pass runs once, after every pass it depends on, and
@@ -135,7 +135,7 @@ pub(crate) fn layout_clash(first: &ExpandedPass, second: &ExpandedPass) -> Optio
     use crate::{ResourceUse, TextureUse};
 
     /// Whether two ranges share a mip or layer.
-    fn overlap(a: &Range<u32>, b: &Range<u32>) -> bool {
+    fn overlaps(a: &Range<u32>, b: &Range<u32>) -> bool {
         a.start < b.end && b.start < a.end
     }
     /// The part both `a` and `b` cover, or `None` if they're of different
@@ -143,8 +143,8 @@ pub(crate) fn layout_clash(first: &ExpandedPass, second: &ExpandedPass) -> Optio
     fn shared(a: &TextureUse, b: &TextureUse) -> Option<TextureUse> {
         let (a_part, b_part) = (&a.subresource, &b.subresource);
         let both = a.texture == b.texture
-            && overlap(&a_part.mips, &b_part.mips)
-            && overlap(&a_part.layers, &b_part.layers);
+            && overlaps(&a_part.mips, &b_part.mips)
+            && overlaps(&a_part.layers, &b_part.layers);
         both.then(|| TextureUse {
             texture: a.texture,
             subresource: Subresource {
@@ -208,7 +208,7 @@ mod tests {
     /// written.
     struct Compiled {
         /// Its schedule.
-        scheduled: Scheduled,
+        scheduled: ScheduledPasses,
         /// Its expanded passes.
         passes: Vec<ExpandedPass>,
         /// Its dependency graph, reduced.
@@ -240,7 +240,7 @@ mod tests {
             groups: Vec<Range<usize>>,
             kept: &[bool],
         ) -> Option<String> {
-            Scheduled { passes, groups }.mistake(&self.passes, &self.dependencies, kept)
+            ScheduledPasses { passes, groups }.mistake(&self.passes, &self.dependencies, kept)
         }
     }
 

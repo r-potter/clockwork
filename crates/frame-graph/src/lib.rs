@@ -98,4 +98,4 @@ pub use recorders::{PassContext, Recorders};
 pub use recording::{ComputeCommands, RasterCommands, TransferCommands};
 pub use technique::Technique;
 pub use timings::{PassTiming, PassTimings};
-pub use workers::{Serial, WorkerPool};
+pub use workers::{SerialPool, WorkerPool};

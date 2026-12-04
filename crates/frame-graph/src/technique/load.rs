@@ -20,7 +20,7 @@ use crate::assets::Assets;
 use crate::error::TechniqueError;
 use crate::pass::{ComputeRecorder, PassKind};
 use crate::programs::{CompiledProgram, Slangc};
-use crate::resolve::{Resolved, resolve};
+use crate::resolve::{ResolvedTechnique, resolve};
 use crate::technique_file::{self, FileError, TechniqueFile};
 use crate::{GraphDesc, WorkerPool, push_data};
 
@@ -61,7 +61,7 @@ impl Technique {
         let label = path
             .file_stem()
             .map_or_else(|| shown.clone(), |stem| stem.to_string_lossy().into_owned());
-        let Resolved { desc, programs } = resolve(&file, &label).map_err(located)?;
+        let ResolvedTechnique { desc, programs } = resolve(&file, &label).map_err(located)?;
 
         let slangc = Slangc::find().map_err(TechniqueError::Compiler)?;
         let compiling = Instant::now();
@@ -177,7 +177,7 @@ mod tests {
     use clockwork_rhi::{RhiError, ShaderStage};
 
     use super::*;
-    use crate::Serial;
+    use crate::SerialPool;
     use crate::fake_resources::FakeResources;
 
     /// The techniques in `tests/techniques/`, with their shaders.
@@ -202,7 +202,7 @@ mod tests {
     ) -> (Arc<FakeResources>, Result<Technique, TechniqueError>) {
         let fake = Arc::new(fake);
         let resources: Arc<dyn GpuResources> = fake.clone();
-        let loaded = Technique::load(Path::new(file), &assets(), &resources, &Serial);
+        let loaded = Technique::load(Path::new(file), &assets(), &resources, &SerialPool);
         (fake, loaded)
     }
 

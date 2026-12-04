@@ -16,7 +16,7 @@ use std::sync::{PoisonError, RwLockReadGuard, RwLockWriteGuard};
 use ash::vk;
 
 use super::VulkanDevice;
-use super::destruction::Retired;
+use super::destruction::RetiredObject;
 use super::error::error;
 use crate::handle::HandleTable;
 use crate::{Program, ProgramDesc, QueueKind, RhiResult, ShaderStage};
@@ -168,7 +168,7 @@ impl VulkanDevice {
     /// Panics if the handle is stale.
     pub(super) fn destroy_program_entry(&self, program: Program) {
         let (_, entry) = self.lock_programs_for_writing().remove(program.handle());
-        self.retire(Retired::Program(entry));
+        self.retire(RetiredObject::Program(entry));
     }
 
     /// Destroys the shader objects of a program taken out of the table.

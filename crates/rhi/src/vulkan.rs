@@ -65,7 +65,7 @@ use crate::handle::HandleTable;
 use acquire_semaphores::AcquireSemaphores;
 use buffers::BufferEntry;
 use descriptor_heaps::DescriptorHeaps;
-use destruction::Retired;
+use destruction::RetiredObject;
 use device::LogicalDevice;
 use device_selection::{Candidate, Selection};
 use error::{error, error_from_chain};
@@ -161,7 +161,7 @@ pub(crate) struct VulkanDevice {
     /// Destroyed buffers, textures, samplers and programs, until nothing
     /// translated before their destruction can use them (see
     /// [`destruction`]).
-    deferred: Mutex<DeferredQueue<Retired>>,
+    deferred: Mutex<DeferredQueue<RetiredObject>>,
     /// Every live buffer.
     buffers: RwLock<HandleTable<BufferEntry>>,
     /// Every live texture.

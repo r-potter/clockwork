@@ -171,7 +171,7 @@ mod gpu_tests {
     use std::path::Path;
 
     use clockwork_diagnostics::capture::TestSession;
-    use clockwork_frame_graph::{Assets, Frame, FrameGraph, OutputDesc, Serial, Technique};
+    use clockwork_frame_graph::{Assets, Frame, FrameGraph, OutputDesc, SerialPool, Technique};
     use clockwork_rhi::test_support::backend_options;
     use clockwork_rhi::{
         Barrier, CommandList, Extent2d, Extent3d, Format, GraphicsApi, SubmitDesc, TextureCopy,
@@ -200,7 +200,7 @@ mod gpu_tests {
         let graphics = Arc::clone(rhi.queue(QueueKind::Graphics));
         let mut triangle = Triangle::new(&*rhi).unwrap();
         let assets = Assets::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"));
-        let technique = Technique::load(Path::new(TECHNIQUE), &assets, &resources, &Serial)
+        let technique = Technique::load(Path::new(TECHNIQUE), &assets, &resources, &SerialPool)
             .unwrap_or_else(|error| panic!("the technique doesn't load:\n{error}"));
         let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
         let mut frame_graph = FrameGraph::new(Arc::clone(&resources), queues, "triangle");
@@ -250,7 +250,7 @@ mod gpu_tests {
                 },
                 &recorders(),
                 &triangle,
-                &Serial,
+                &SerialPool,
             )
             .expect("the frame executes");
         let mut commands = CommandList::new("read back");

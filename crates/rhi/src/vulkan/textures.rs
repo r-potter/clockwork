@@ -46,7 +46,7 @@ use std::sync::{Mutex, PoisonError, RwLockReadGuard, RwLockWriteGuard};
 use ash::vk;
 
 use super::VulkanDevice;
-use super::destruction::Retired;
+use super::destruction::RetiredObject;
 use super::error::{error, error_from_chain};
 use super::memory::{MemoryAllocation, MemoryRequest, Resource, image_memory_requirements};
 use crate::copy::CopiedTexture;
@@ -435,7 +435,7 @@ impl VulkanDevice {
             );
             textures.remove(texture.handle()).1
         };
-        self.retire(Retired::Texture(entry));
+        self.retire(RetiredObject::Texture(entry));
     }
 
     /// Adds a swapchain's `images`, of `format` and `extent`, to the table

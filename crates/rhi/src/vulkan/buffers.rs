@@ -27,7 +27,7 @@ use anyhow::anyhow;
 use ash::vk;
 
 use super::VulkanDevice;
-use super::destruction::Retired;
+use super::destruction::RetiredObject;
 use super::error::{error, error_from_chain};
 use super::memory::{
     MappedPointer, MemoryAllocation, MemoryRequest, Resource, buffer_memory_requirements,
@@ -198,7 +198,7 @@ impl VulkanDevice {
     /// Panics if the handle is stale.
     pub(super) fn destroy_buffer_entry(&self, buffer: Buffer) {
         let (_, entry) = self.lock_buffers_for_writing().remove(buffer.handle());
-        self.retire(Retired::Buffer(entry));
+        self.retire(RetiredObject::Buffer(entry));
     }
 
     /// The device address of `buffer`.
