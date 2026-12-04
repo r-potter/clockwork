@@ -1,11 +1,18 @@
 //! Reading a glTF file (design 0004, "Importing a glTF file"): the shell
-//! that reads the file through a [`Source`], parses it, and checks its
-//! extensions, leaving the rest of the import to work on bytes in memory.
+//! that reads the file and its buffers through a [`Source`], and checks
+//! its extensions, leaving the rest of the import to work on bytes in
+//! memory.
 
-use clockwork_assets::{AssetPath, Source};
+use std::borrow::Cow;
+
+use base64::Engine as _;
+use base64::alphabet;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+use clockwork_assets::{AssetPath, AssetPathProblem, Source};
 use gltf::json::mesh::Semantic;
 use gltf::json::validation::{self, Checked};
-use gltf::{Document, Gltf};
+use gltf::{Document, Gltf, buffer};
+use percent_encoding::percent_decode_str;
 
 use crate::{ImportError, ImportIssue, ImportReport, IssueKind};
 
@@ -15,11 +22,22 @@ use crate::{ImportError, ImportIssue, ImportReport, IssueKind};
 /// requires it. A test checks that each is enabled.
 const SUPPORTED_EXTENSIONS: &[&str] = &[];
 
-/// How errors name the scene being imported.
+/// Base64 as data URIs write it, with or without its padding, since writers
+/// differ.
+const DATA_URI_BASE64: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
+
+/// How errors name the scene being imported, and the root its URIs can't
+/// leave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SceneNames {
     /// Where the scene is, as [`ImportError::asset`] gives it.
     pub(crate) asset: String,
+    /// The root of the source it's read from, written to follow "leaves",
+    /// such as "the source's root".
+    pub(crate) root: String,
 }
 
 impl SceneNames {
@@ -28,30 +46,38 @@ impl SceneNames {
     pub(crate) fn in_source(path: &AssetPath) -> Self {
         Self {
             asset: path.to_string(),
+            root: "the source's root".to_owned(),
         }
     }
 }
 
-/// A glTF file read into memory: its validated document, its GLB binary
-/// chunk if it has one, and what reading it reported.
+/// A glTF file read into memory: its validated document, each of its
+/// buffers' bytes, and what reading it reported.
 #[derive(Debug)]
 pub(crate) struct GltfFile {
     /// The document, which passed the `gltf` crate's validation.
     pub(crate) document: Document,
-    /// The GLB's binary chunk, if the file is a GLB with one.
-    pub(crate) blob: Option<Vec<u8>>,
+    /// Each buffer's bytes, by index: at least as many as its `byteLength`
+    /// for a buffer a buffer view uses, and none for one nothing uses,
+    /// which isn't read.
+    pub(crate) buffers: Vec<Vec<u8>>,
     /// The extensions the file uses that aren't supported.
     pub(crate) report: ImportReport,
 }
 
 /// Reads and parses the `.gltf` or `.glb` file at `path` from `source`,
-/// and checks its extensions (R12). Errors name the scene with `names`.
+/// checks its extensions (R12), and reads the buffers its buffer views use
+/// (R3): from the GLB's binary chunk, from base64 data URIs, and from
+/// relative URIs, which are percent-decoded, without their query, and
+/// resolved against `path`. Errors name the scene with `names`.
 ///
 /// # Errors
 ///
 /// Returns an [`ImportError`] if `path`'s extension isn't `gltf` or `glb`,
-/// the file can't be read, it isn't valid glTF, or it requires an extension
-/// that isn't supported.
+/// the file or a buffer can't be read, the file isn't valid glTF, it
+/// requires an extension that isn't supported, or a buffer's URI has
+/// another scheme, leaves the root, or gives fewer bytes than the buffer's
+/// length.
 pub(crate) fn read_gltf(
     source: &dyn Source,
     path: &AssetPath,
@@ -72,8 +98,11 @@ pub(crate) fn read_gltf(
     })?;
     // Validation fails a file that requires an extension the `gltf` crate
     // doesn't know, so required extensions are checked first, to name them.
-    let Gltf { document, blob } = Gltf::from_slice_without_validation(&bytes)
+    let Gltf { document, mut blob } = Gltf::from_slice_without_validation(&bytes)
         .map_err(|error| parse_error(asset(), &error))?;
+    // The binary chunk was copied out, so the file's bytes aren't needed
+    // while the buffers are read.
+    drop(bytes);
     let root = document.into_json();
     if let Some(name) = root
         .extensions_required
@@ -107,11 +136,136 @@ pub(crate) fn read_gltf(
             });
         }
     }
+
+    // A buffer nothing uses adds nothing to the scene, so it isn't read,
+    // and one that can't be doesn't fail the import.
+    let mut is_used = vec![false; document.buffers().len()];
+    for view in document.views() {
+        is_used[view.buffer().index()] = true;
+    }
+    let mut buffers = Vec::with_capacity(is_used.len());
+    for buffer in document.buffers() {
+        buffers.push(if is_used[buffer.index()] {
+            read_buffer(source, path, names, &buffer, &mut blob)?
+        } else {
+            Vec::new()
+        });
+    }
     Ok(GltfFile {
         document,
-        blob,
+        buffers,
         report,
     })
+}
+
+/// Reads `buffer`'s bytes, for the file at `path`. If it's the first
+/// buffer, and has no URI, it takes the GLB's binary chunk from `blob`,
+/// rather than copying it.
+fn read_buffer(
+    source: &dyn Source,
+    path: &AssetPath,
+    names: &SceneNames,
+    buffer: &buffer::Buffer<'_>,
+    blob: &mut Option<Vec<u8>>,
+) -> Result<Vec<u8>, ImportError> {
+    let invalid = |problem: String| ImportError::Invalid {
+        asset: names.asset.clone(),
+        location: format!("/buffers/{}", buffer.index()),
+        problem,
+    };
+    let bytes = match buffer.source() {
+        // Only the first buffer can be the binary chunk.
+        buffer::Source::Bin if buffer.index() != 0 => {
+            return Err(invalid(
+                "has no URI, and only the first buffer can be the binary chunk".to_owned(),
+            ));
+        }
+        buffer::Source::Bin => blob
+            .take()
+            .ok_or_else(|| invalid("has no URI, and the file has no binary chunk".to_owned()))?,
+        buffer::Source::Uri(uri) => {
+            if let Some(data) = strip_data_scheme(uri) {
+                decode_data_uri(data).map_err(invalid)?
+            } else if let Some(scheme) = scheme(uri) {
+                return Err(invalid(format!(
+                    "has a URI with the scheme {scheme}, and only data URIs and relative ones can be \
+                     read"
+                )));
+            } else {
+                // A query means nothing to a file, and no asset's name has
+                // a `?`, so it's dropped. A `#` is kept: it's more likely
+                // an unencoded character of a file's name, as exporters
+                // write them, than a fragment, which a buffer has no use
+                // for.
+                let uri = uri.split_once('?').map_or(uri, |(uri, _)| uri);
+                let reference = percent_decode_str(uri).decode_utf8().map_err(|_| {
+                    invalid("has a URI that isn't UTF-8 once percent-decoded".to_owned())
+                })?;
+                let file = path.resolve(&reference).map_err(|error| {
+                    if error.problem() == AssetPathProblem::LeavesRoot {
+                        invalid(format!("has a URI that leaves {}", names.root))
+                    } else {
+                        invalid(format!(
+                            "has a URI that isn't a relative asset path: {error}"
+                        ))
+                    }
+                })?;
+                source.read(&file).map_err(|error| ImportError::Read {
+                    asset: names.asset.clone(),
+                    error,
+                })?
+            }
+        }
+    };
+    if bytes.len() < buffer.length() {
+        return Err(invalid(format!(
+            "is {} bytes long, but its data is {} bytes",
+            buffer.length(),
+            bytes.len()
+        )));
+    }
+    Ok(bytes)
+}
+
+/// What follows `data:` in `uri`, if it's a data URI. Schemes ignore case.
+fn strip_data_scheme(uri: &str) -> Option<&str> {
+    let (scheme, rest) = uri.split_at_checked(5)?;
+    scheme.eq_ignore_ascii_case("data:").then_some(rest)
+}
+
+/// The bytes of a data URI's `data`, the part after `data:`, which glTF
+/// writes as `[media type];base64,{base64}`. The base64 may be
+/// percent-encoded, as any URI's data may be (RFC 2397).
+fn decode_data_uri(data: &str) -> Result<Vec<u8>, String> {
+    let (header, encoded) = data
+        .split_once(',')
+        .ok_or_else(|| "has a data URI with no comma before its data".to_owned())?;
+    let is_base64 = header
+        .rsplit(';')
+        .next()
+        .is_some_and(|parameter| parameter.eq_ignore_ascii_case("base64"));
+    if !is_base64 {
+        return Err("has a data URI that isn't base64".to_owned());
+    }
+    let encoded: Cow<'_, [u8]> = percent_decode_str(encoded).into();
+    // The `base64` crate's messages are capitalised and end in a full stop,
+    // so they're left out (R13).
+    DATA_URI_BASE64
+        .decode(encoded)
+        .map_err(|_| "has a data URI whose base64 isn't valid".to_owned())
+}
+
+/// `uri`'s scheme, if it has one: letters, digits, `+`, `-` and `.`,
+/// starting with a letter, before a `:` (RFC 3986, section 3.1). A relative
+/// reference has none.
+fn scheme(uri: &str) -> Option<&str> {
+    let (scheme, _) = uri.split_once(':')?;
+    let mut chars = scheme.chars();
+    let is_scheme = chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    is_scheme.then_some(scheme)
 }
 
 /// The [`ImportError::Parse`] for the scene at `asset` that `error`
@@ -218,20 +372,19 @@ mod tests {
     #[test]
     fn gltf_and_glb_files_are_read() {
         let mut gltf = GltfBuilder::new();
-        gltf.chunk_buffer(b"chunk");
         gltf.push("nodes", json!({ "name": "Helmet" }));
-
         let file = read("helmet.GLTF", &[("helmet.GLTF", &gltf.gltf())])
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(file.document.nodes().len(), 1);
-        assert_eq!(file.blob, None);
         assert_eq!(file.report, ImportReport::default());
 
+        let buffer = gltf.chunk_buffer(b"chunk");
+        gltf.buffer_view(buffer, 5);
         let file = read("helmet.glb", &[("helmet.glb", &gltf.glb())])
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(file.document.nodes().len(), 1);
-        // The chunk is padded to four bytes.
-        assert_eq!(file.blob.as_deref(), Some(&b"chunk\0\0\0"[..]));
+        // The chunk is padded to four bytes, which its length leaves out.
+        assert_eq!(file.buffers, [b"chunk\0\0\0".to_vec()]);
     }
 
     /// A file that isn't `.gltf` or `.glb` isn't read, and one that can't be
@@ -354,5 +507,157 @@ mod tests {
                 "enable the gltf crate's {name} feature"
             );
         }
+    }
+
+    /// A buffer's bytes are read from a GLB's binary chunk, a data URI, or
+    /// a relative URI, percent-decoded and resolved against the scene, which
+    /// can reach up a directory if it stays in the root (R3). A relative
+    /// URI's query is dropped, and a `#` is kept as part of a file's name.
+    /// A data URI's base64 may be percent-encoded.
+    #[test]
+    fn buffers_are_read_from_each_place() {
+        let mut gltf = GltfBuilder::new();
+        let buffers = [
+            gltf.chunk_buffer(b"chunk"),
+            gltf.data_uri_buffer(b"embedded"),
+            gltf.uri_buffer("helmet%20mesh.bin", 4),
+            gltf.uri_buffer("../shared/./common.bin?version=2", 6),
+            gltf.uri_buffer("part#2.bin", 4),
+            gltf.uri_buffer("data:application/octet-stream;base64,bWU%3D", 2),
+        ];
+        for buffer in buffers {
+            gltf.buffer_view(buffer, 2);
+        }
+        let glb = gltf.glb();
+        let file = read(
+            "scenes/helmet.glb",
+            &[
+                ("scenes/helmet.glb", &glb),
+                ("scenes/helmet mesh.bin", b"mesh"),
+                ("shared/common.bin", b"common"),
+                ("scenes/part#2.bin", b"part"),
+            ],
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(file.buffers[0][..5], *b"chunk");
+        assert_eq!(
+            file.buffers[1..],
+            [&b"embedded"[..], b"mesh", b"common", b"part", b"me"]
+        );
+    }
+
+    /// A buffer no buffer view uses isn't read, so one that can't be
+    /// doesn't fail the import.
+    #[test]
+    fn unused_buffers_arent_read() {
+        let mut gltf = GltfBuilder::new();
+        gltf.uri_buffer("missing.bin", 4);
+        gltf.uri_buffer("https://example.com/old.bin", 4);
+        let used = gltf.data_uri_buffer(b"mesh");
+        gltf.buffer_view(used, 4);
+        let file = read("helmet.gltf", &[("helmet.gltf", &gltf.gltf())])
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(file.buffers, [vec![], vec![], b"mesh".to_vec()]);
+    }
+
+    /// A buffer that can't be read is an error at its JSON pointer, or
+    /// naming the file that's missing (R3, R13).
+    #[test]
+    fn buffers_that_cant_be_read_are_errors() {
+        let scene = "scenes/helmet.gltf";
+        let error_with = |uri: Option<&str>, length: usize| {
+            let mut gltf = GltfBuilder::new();
+            let buffer = match uri {
+                Some(uri) => gltf.uri_buffer(uri, length),
+                None => gltf.push("buffers", json!({ "byteLength": length })),
+            };
+            gltf.buffer_view(buffer, length);
+            let bytes = gltf.gltf();
+            error(scene, &[(scene, &bytes), ("scenes/mesh.bin", b"mesh")])
+        };
+        let cases = [
+            (
+                Some("../../mesh.bin"),
+                "/buffers/0 has a URI that leaves the source's root",
+            ),
+            (
+                Some("%2E%2E/%2E%2E/mesh.bin"),
+                "/buffers/0 has a URI that leaves the source's root",
+            ),
+            (
+                Some("https://example.com/mesh.bin"),
+                "/buffers/0 has a URI with the scheme https, and only data URIs and relative \
+                 ones can be read",
+            ),
+            (
+                Some("/mesh.bin"),
+                "/buffers/0 has a URI that isn't a relative asset path: invalid asset path \
+                 \"/mesh.bin\" relative to scenes/helmet.gltf: it's absolute",
+            ),
+            (
+                Some("%FF.bin"),
+                "/buffers/0 has a URI that isn't UTF-8 once percent-decoded",
+            ),
+            (
+                Some("data:text/plain,mesh"),
+                "/buffers/0 has a data URI that isn't base64",
+            ),
+            (
+                Some("data:;base64,!!"),
+                "/buffers/0 has a data URI whose base64 isn't valid",
+            ),
+            (
+                Some("data:base64"),
+                "/buffers/0 has a data URI with no comma before its data",
+            ),
+            (
+                Some("mesh.bin"),
+                "/buffers/0 is 5 bytes long, but its data is 4 bytes",
+            ),
+            (
+                None,
+                "/buffers/0 has no URI, and the file has no binary chunk",
+            ),
+        ];
+        for (uri, problem) in cases {
+            let length = if uri == Some("mesh.bin") { 5 } else { 4 };
+            assert_eq!(
+                error_with(uri, length),
+                format!("can't import {scene}: {problem}"),
+                "{uri:?}"
+            );
+        }
+        assert!(error_with(Some("missing.bin"), 4).starts_with(
+            "can't import scenes/helmet.gltf: can't read scenes/missing.bin in memory: "
+        ));
+    }
+
+    /// Only a GLB's first buffer can be its binary chunk.
+    #[test]
+    fn only_the_first_buffer_is_the_binary_chunk() {
+        let mut gltf = GltfBuilder::new();
+        let chunk = gltf.chunk_buffer(b"mesh");
+        let other = gltf.push("buffers", json!({ "byteLength": 4 }));
+        gltf.buffer_view(chunk, 4);
+        gltf.buffer_view(other, 4);
+        assert_eq!(
+            error("helmet.glb", &[("helmet.glb", &gltf.glb())]),
+            "can't import helmet.glb: /buffers/1 has no URI, and only the first buffer can be \
+             the binary chunk"
+        );
+    }
+
+    /// Schemes are found as RFC 3986 defines them, so a relative path with a
+    /// colon after a slash has none.
+    #[test]
+    fn schemes_are_found() {
+        assert_eq!(scheme("https://example.com"), Some("https"));
+        assert_eq!(scheme("svn+ssh:x"), Some("svn+ssh"));
+        assert_eq!(scheme("C:/mesh.bin"), Some("C"));
+        assert_eq!(scheme("mesh.bin"), None);
+        assert_eq!(scheme("meshes/a:b.bin"), None);
+        assert_eq!(scheme("1http:x"), None);
+        assert_eq!(strip_data_scheme("DATA:,x"), Some(",x"));
+        assert_eq!(strip_data_scheme("dat"), None);
     }
 }

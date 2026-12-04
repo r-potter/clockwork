@@ -11,10 +11,12 @@ workspace = true
 # slice, whose library's compile stays here, out of the engine's other
 # crates. They read through `clockwork-assets` and write `clockwork-scene`.
 [dependencies]
+base64.workspace = true
 clockwork-assets.workspace = true
 clockwork-scene.workspace = true
 glam.workspace = true
 gltf.workspace = true
+percent-encoding.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
