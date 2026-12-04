@@ -130,6 +130,22 @@ impl GltfBuilder {
         accessor
     }
 
+    /// Adds an accessor of `positions`, with the bounds glTF requires of
+    /// them, and returns its index.
+    pub(crate) fn positions(&mut self, positions: &[[f32; 3]]) -> usize {
+        let accessor = self.accessor(positions, 5126, "VEC3");
+        let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for position in positions {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(position[axis]);
+                max[axis] = max[axis].max(position[axis]);
+            }
+        }
+        self.root["accessors"][accessor]["min"] = json!(min);
+        self.root["accessors"][accessor]["max"] = json!(max);
+        accessor
+    }
+
     /// The document as a `.gltf` file's JSON. A binary chunk isn't written.
     pub(crate) fn gltf(&self) -> Vec<u8> {
         serde_json::to_vec(&self.root).expect("a JSON value can be written")

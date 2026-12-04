@@ -16,6 +16,8 @@ pub(crate) struct Hierarchy {
     pub(crate) nodes: Vec<Node>,
     /// The nodes with no parent, in the file's order.
     pub(crate) roots: Vec<NodeId>,
+    /// The index in the file of each imported node, by [`NodeId`].
+    pub(crate) gltf_indices: Vec<usize>,
 }
 
 /// Converts the hierarchy of `document`'s default scene, or its first if
@@ -161,6 +163,7 @@ pub(crate) fn convert_nodes(
     Ok(Hierarchy {
         nodes,
         roots: roots.into_iter().map(id).collect(),
+        gltf_indices: order,
     })
 }
 
