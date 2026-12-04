@@ -235,12 +235,6 @@ mod tests {
         accessor_problem(&accessor, kinds, &buffers)
     }
 
-    /// The index of the buffer view of the accessor at `index`.
-    fn view_of(gltf: &GltfBuilder, index: usize) -> usize {
-        let view = gltf.root_value("accessors", index)["bufferView"].as_u64();
-        usize::try_from(view.expect("it has a buffer view")).expect("it's small")
-    }
-
     /// An accessor of a type glTF allows, whose values fit its buffer view,
     /// can be read, and one of another type, or normalised when glTF
     /// requires it not to be or the other way around, can't.
@@ -304,7 +298,7 @@ mod tests {
 
         let mut gltf = GltfBuilder::new();
         let normals = gltf.accessor(&[[0.0_f32, 0.0, 1.0]; 2], FLOAT, "VEC3");
-        let view = view_of(&gltf, normals);
+        let view = gltf.view_of(normals);
         gltf.set_in("bufferViews", view, "byteStride", json!(4));
         assert_eq!(
             problem(&gltf, normals, FLOAT_VEC3).as_deref(),

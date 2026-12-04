@@ -56,6 +56,13 @@ impl GltfBuilder {
         &self.root[array][index]
     }
 
+    /// The index of the buffer view of the accessor at `accessor`, which
+    /// must have one.
+    pub(crate) fn view_of(&self, accessor: usize) -> usize {
+        let view = self.root_value("accessors", accessor)["bufferView"].as_u64();
+        usize::try_from(view.expect("it has a buffer view")).expect("it's small")
+    }
+
     /// Adds a buffer holding `bytes` in the GLB's binary chunk, which must
     /// be the first buffer, and returns its index.
     pub(crate) fn chunk_buffer(&mut self, bytes: &[u8]) -> usize {
@@ -127,6 +134,22 @@ impl GltfBuilder {
     ) -> usize {
         let accessor = self.accessor(values, component_type, kind);
         self.set_in("accessors", accessor, "normalized", json!(true));
+        accessor
+    }
+
+    /// Adds an accessor of `positions`, with the bounds glTF requires of
+    /// them, and returns its index.
+    pub(crate) fn positions(&mut self, positions: &[[f32; 3]]) -> usize {
+        let accessor = self.accessor(positions, 5126, "VEC3");
+        let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for position in positions {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(position[axis]);
+                max[axis] = max[axis].max(position[axis]);
+            }
+        }
+        self.root["accessors"][accessor]["min"] = json!(min);
+        self.root["accessors"][accessor]["max"] = json!(max);
         accessor
     }
 
