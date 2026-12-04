@@ -1,0 +1,19 @@
+[package]
+name = "clockwork-import"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The importers (design 0004, "Architecture"): glTF now, and USD in a later
+# slice, whose library's compile stays here, out of the engine's other
+# crates. They read through `clockwork-assets` and write `clockwork-scene`.
+[dependencies]
+clockwork-assets.workspace = true
+clockwork-scene.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+clockwork-diagnostics = { workspace = true, features = ["test-support"] }
