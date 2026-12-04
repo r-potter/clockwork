@@ -6,7 +6,10 @@ use std::fmt::{self, Write};
 
 use glam::{Quat, Vec3, Vec4};
 
-use crate::{Camera, ImageFormat, Light, LightKind, NodeId, Projection, Scene, Transform};
+use crate::{
+    Camera, Channel, ColorSpace, Filter, ImageFormat, Light, LightKind, Material, MipmapMode,
+    NodeId, Projection, Sampler, Scene, TextureInput, Transform, Wrap,
+};
 
 impl Scene {
     /// A summary for snapshots, one section each for the nodes, meshes,
@@ -15,7 +18,8 @@ impl Scene {
     ///   transform if it isn't the identity, and what it places;
     /// - each mesh has its submeshes' material, vertex and triangle counts,
     ///   attributes and bounds;
-    /// - each material has its name;
+    /// - each material has the inputs that differ from `UsdPreviewSurface`'s
+    ///   defaults, with the textures they read, by image index;
     /// - each image has its name, size and format.
     ///
     /// Numbers are rounded to four decimals, with no negative zero, so
@@ -108,7 +112,9 @@ impl Scene {
 
         writeln!(out, "materials:")?;
         for (index, material) in self.materials.iter().enumerate() {
-            writeln!(out, "  {index}{}", name(&material.name))?;
+            write!(out, "  {index}{}", name(&material.name))?;
+            write_material(out, material)?;
+            writeln!(out)?;
         }
 
         writeln!(out, "images:")?;
@@ -160,6 +166,140 @@ fn write_transform(out: &mut String, transform: &Transform) -> fmt::Result {
         vec3(transform.translation),
         quat(transform.rotation),
         vec3(transform.scale)
+    )
+}
+
+/// Writes each of `material`'s inputs that differs from
+/// `UsdPreviewSurface`'s defaults, after a colon, separated by commas.
+///
+/// A constant differs if it's written differently, to four decimals, so
+/// noise smaller than that doesn't add or remove an input. An input that
+/// reads a texture is written whatever its constant.
+fn write_material(out: &mut String, material: &Material) -> fmt::Result {
+    let default = Material::default();
+    let mut inputs: Vec<String> = Vec::new();
+    let mut add = |name: &str, value: Option<String>, texture: Option<&TextureInput>| {
+        let mut input = name.to_owned();
+        for part in value.into_iter().chain(texture.map(texture_input)) {
+            input.push(' ');
+            input.push_str(&part);
+        }
+        inputs.push(input);
+    };
+    /// Adds the input `$field` if its constant, written by `$value`, is
+    /// written differently from the default's, or it reads a texture.
+    macro_rules! input {
+        ($field:ident, $value:expr) => {
+            let value = $value(material.$field.value);
+            let texture = material.$field.texture.as_ref();
+            if value != $value(default.$field.value) || texture != default.$field.texture.as_ref() {
+                add(stringify!($field), Some(value), texture);
+            }
+        };
+    }
+    /// Adds the constant `$field`, which has no texture, if it's written
+    /// differently from the default's.
+    macro_rules! constant {
+        ($field:ident) => {
+            let value = number(material.$field);
+            if value != number(default.$field) {
+                add(stringify!($field), Some(value), None);
+            }
+        };
+    }
+    input!(diffuse_color, vec3);
+    input!(emissive_color, vec3);
+    if material.use_specular_workflow {
+        add("use_specular_workflow", Some("1".to_owned()), None);
+    }
+    input!(specular_color, vec3);
+    input!(metallic, number);
+    input!(roughness, number);
+    input!(clearcoat, number);
+    input!(clearcoat_roughness, number);
+    input!(opacity, number);
+    constant!(opacity_threshold);
+    constant!(ior);
+    if let Some(normal) = &material.normal {
+        add("normal", None, Some(normal));
+    }
+    input!(occlusion, number);
+    if !inputs.is_empty() {
+        write!(out, ": {}", inputs.join(", "))?;
+    }
+    Ok(())
+}
+
+/// The texture `texture`: its image and channel, then how it's read, where
+/// that isn't the usual way. The usual way, which an importer gives a
+/// glTF texture unless the file says otherwise, is a linear colour space,
+/// a scale of one and a bias of zero, the first UV set, no UV transform,
+/// and glTF's default sampler, [`Sampler::default`]. These aren't all
+/// `UsdUVTexture`'s defaults, whose colour space is `auto` and whose wrap
+/// modes are `useMetadata`. Scale and bias are compared as they're
+/// written, to four decimals.
+fn texture_input(texture: &TextureInput) -> String {
+    let channel = match texture.channel {
+        Channel::R => "r",
+        Channel::G => "g",
+        Channel::B => "b",
+        Channel::A => "a",
+        Channel::Rgb => "rgb",
+    };
+    let mut text = format!("image {} {channel}", texture.image.0);
+    if texture.color_space == ColorSpace::Srgb {
+        text.push_str(" srgb");
+    }
+    if vec4(texture.scale) != vec4(Vec4::ONE) {
+        text.push_str(&format!(" scale {}", vec4(texture.scale)));
+    }
+    if vec4(texture.bias) != vec4(Vec4::ZERO) {
+        text.push_str(&format!(" bias {}", vec4(texture.bias)));
+    }
+    if texture.uv_set != 0 {
+        text.push_str(&format!(" uv {}", texture.uv_set));
+    }
+    if let Some(transform) = &texture.transform {
+        text.push_str(&format!(
+            " uv transform offset ({}, {}) rotation {} scale ({}, {})",
+            number(transform.offset.x),
+            number(transform.offset.y),
+            number(transform.rotation),
+            number(transform.scale.x),
+            number(transform.scale.y)
+        ));
+    }
+    if texture.sampler != Sampler::default() {
+        text.push_str(&format!(" {}", sampler(&texture.sampler)));
+    }
+    text
+}
+
+/// The sampler `sampler`'s filters and wrap modes, with `-` for a filter
+/// left to the renderer.
+fn sampler(sampler: &Sampler) -> String {
+    let filter = |filter: Option<Filter>| match filter {
+        None => "-",
+        Some(Filter::Nearest) => "nearest",
+        Some(Filter::Linear) => "linear",
+    };
+    let mipmap = match sampler.mipmap_mode {
+        None => "-",
+        Some(MipmapMode::Disabled) => "none",
+        Some(MipmapMode::Nearest) => "nearest",
+        Some(MipmapMode::Linear) => "linear",
+    };
+    let wrap = |wrap: Wrap| match wrap {
+        Wrap::Repeat => "repeat",
+        Wrap::MirroredRepeat => "mirrored-repeat",
+        Wrap::ClampToEdge => "clamp",
+    };
+    format!(
+        "sampler mag {} min {} mip {mipmap} wrap {} {}",
+        filter(sampler.mag_filter),
+        filter(sampler.min_filter),
+        wrap(sampler.wrap_u),
+        wrap(sampler.wrap_v)
     )
 }
 
@@ -288,17 +428,56 @@ mod tests {
 
     use super::*;
     use crate::{
-        Aabb, CameraId, Image, LightId, Material, MaterialId, Mesh, MeshId, Node, Submesh, Vertices,
+        Aabb, CameraId, Image, ImageId, LightId, MaterialId, Mesh, MeshId, Node, Submesh,
+        UvTransform, Vertices,
     };
 
     /// A scene with a little of everything: a hierarchy with a transform,
-    /// a mesh of two submeshes, a named and an unnamed material, two
-    /// images, a camera and a light.
+    /// a mesh of two submeshes, a material that reads two images, an
+    /// unnamed default material, a camera and a light.
     fn scene() -> Scene {
-        let material = Material {
+        let texture = |image: u32, channel: Channel| TextureInput {
+            image: ImageId(image),
+            channel,
+            color_space: ColorSpace::Linear,
+            scale: Vec4::ONE,
+            bias: Vec4::ZERO,
+            uv_set: 0,
+            transform: None,
+            sampler: Sampler::default(),
+        };
+        let mut material = Material {
             name: Some("Wood".to_owned()),
             ..Material::default()
         };
+        material.diffuse_color.value = Vec3::new(0.8, 0.6, 0.4);
+        material.diffuse_color.texture = Some(TextureInput {
+            color_space: ColorSpace::Srgb,
+            transform: Some(UvTransform {
+                offset: Vec2::new(0.5, 0.25),
+                rotation: 0.125,
+                scale: Vec2::new(2.0, 3.0),
+            }),
+            uv_set: 1,
+            ..texture(0, Channel::Rgb)
+        });
+        material.roughness.value = 1.0;
+        material.roughness.texture = Some(TextureInput {
+            sampler: Sampler {
+                mag_filter: Some(Filter::Linear),
+                min_filter: Some(Filter::Linear),
+                mipmap_mode: Some(MipmapMode::Linear),
+                wrap_u: Wrap::ClampToEdge,
+                wrap_v: Wrap::MirroredRepeat,
+            },
+            ..texture(1, Channel::G)
+        });
+        material.normal = Some(TextureInput {
+            scale: Vec4::new(2.0, 2.0, 2.0, 1.0),
+            bias: Vec4::new(-1.0, -1.0, -1.0, 0.0),
+            uv_set: 1,
+            ..texture(1, Channel::Rgb)
+        });
         let submesh = |material: u32, count: usize| Submesh {
             vertices: Vertices {
                 positions: vec![Vec3::ZERO; count],
@@ -399,7 +578,7 @@ meshes:
     submesh 0: material 0, 3 vertices, 2 triangles, 1 UV set, bounds (-1.0000, 0.0000, -1.0000)..(1.0000, 2.0000, 1.0000)
     submesh 1: material 1, 6 vertices, 4 triangles, 1 UV set, tangents, colours, double-sided, bounds (-1.0000, 0.0000, -1.0000)..(1.0000, 2.0000, 1.0000)
 materials:
-  0 \"Wood\"
+  0 \"Wood\": diffuse_color (0.8000, 0.6000, 0.4000) image 0 rgb srgb uv 1 uv transform offset (0.5000, 0.2500) rotation 0.1250 scale (2.0000, 3.0000), roughness 1.0000 image 1 g sampler mag linear min linear mip linear wrap clamp mirrored-repeat, normal image 1 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) uv 1
   1
 images:
   0 \"wood.png\" 2x1 rgba8
@@ -553,5 +732,92 @@ bounds: unknown, since the scene isn't valid
         // With w zero, the next nonzero component decides.
         let half_turn = Quat::from_xyzw(0.0, -1.0, 0.0, 0.0);
         assert_eq!(canonical(half_turn), -half_turn);
+    }
+
+    /// Every input that `scene`'s material leaves at its default is written
+    /// when it isn't, and so are the channels and sampler modes that
+    /// `scene` doesn't use. An input whose constant is the default is still
+    /// written when it reads a texture.
+    #[test]
+    fn material_inputs_are_summarised() {
+        let texture = |image: u32, channel: Channel, sampler: Sampler| TextureInput {
+            image: ImageId(image),
+            channel,
+            color_space: ColorSpace::Linear,
+            scale: Vec4::ONE,
+            bias: Vec4::ZERO,
+            uv_set: 0,
+            transform: None,
+            sampler,
+        };
+        let mut material = Material {
+            use_specular_workflow: true,
+            opacity_threshold: 0.5,
+            ior: 1.33,
+            ..Material::default()
+        };
+        material.emissive_color.value = Vec3::new(1.0, 0.5, 0.0);
+        material.specular_color.value = Vec3::splat(0.04);
+        material.metallic.value = 1.0;
+        material.metallic.texture = Some(texture(
+            0,
+            Channel::B,
+            Sampler {
+                mag_filter: Some(Filter::Nearest),
+                mipmap_mode: Some(MipmapMode::Disabled),
+                wrap_v: Wrap::ClampToEdge,
+                ..Sampler::default()
+            },
+        ));
+        material.clearcoat.value = 0.5;
+        material.clearcoat_roughness.value = 0.1;
+        material.opacity.value = 0.5;
+        material.opacity.texture = Some(texture(0, Channel::A, Sampler::default()));
+        material.occlusion.texture = Some(texture(
+            1,
+            Channel::R,
+            Sampler {
+                min_filter: Some(Filter::Nearest),
+                mipmap_mode: Some(MipmapMode::Nearest),
+                ..Sampler::default()
+            },
+        ));
+        let mut text = String::new();
+        write_material(&mut text, &material).expect("writing to a string doesn't fail");
+        assert_eq!(
+            text,
+            ": emissive_color (1.0000, 0.5000, 0.0000), use_specular_workflow 1, \
+             specular_color (0.0400, 0.0400, 0.0400), \
+             metallic 1.0000 image 0 b sampler mag nearest min - mip none wrap repeat clamp, \
+             clearcoat 0.5000, clearcoat_roughness 0.1000, opacity 0.5000 image 0 a, \
+             opacity_threshold 0.5000, ior 1.3300, \
+             occlusion 1.0000 image 1 r sampler mag - min nearest mip nearest wrap repeat repeat"
+        );
+    }
+
+    /// Noise smaller than four decimals doesn't add an input, a texture's
+    /// scale or its bias.
+    #[test]
+    fn material_noise_is_ignored() {
+        let mut material = Material::default();
+        material.roughness.value += 1.0e-7;
+        material.ior += 1.0e-7;
+        material.diffuse_color.value += Vec3::splat(1.0e-7);
+        let mut text = String::new();
+        write_material(&mut text, &material).expect("writing to a string doesn't fail");
+        assert_eq!(text, "");
+
+        material.normal = Some(TextureInput {
+            image: ImageId(0),
+            channel: Channel::Rgb,
+            color_space: ColorSpace::Linear,
+            scale: Vec4::splat(1.0 + 1.0e-7),
+            bias: Vec4::splat(-1.0e-7),
+            uv_set: 0,
+            transform: None,
+            sampler: Sampler::default(),
+        });
+        write_material(&mut text, &material).expect("writing to a string doesn't fail");
+        assert_eq!(text, ": normal image 0 rgb");
     }
 }
