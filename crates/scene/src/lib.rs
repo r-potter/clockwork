@@ -11,6 +11,7 @@
 
 mod camera;
 mod check;
+mod describe;
 mod image;
 mod light;
 mod material;
