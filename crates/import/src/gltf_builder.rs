@@ -1,6 +1,8 @@
 //! `GltfBuilder` (design 0004, "Test plan"): glTF documents built in code
 //! for tests, written as `.gltf` JSON or as a `.glb`.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 /// A glTF document under construction, with the bytes of its GLB binary
@@ -52,6 +54,31 @@ impl GltfBuilder {
         );
         self.chunk = Some(bytes.to_vec());
         self.push("buffers", json!({ "byteLength": bytes.len() }))
+    }
+
+    /// Adds a buffer holding `bytes` in a base64 data URI, and returns its
+    /// index.
+    pub(crate) fn data_uri_buffer(&mut self, bytes: &[u8]) -> usize {
+        let uri = format!(
+            "data:application/octet-stream;base64,{}",
+            STANDARD.encode(bytes)
+        );
+        self.push("buffers", json!({ "byteLength": bytes.len(), "uri": uri }))
+    }
+
+    /// Adds a buffer of `length` bytes read from `uri`, and returns its
+    /// index.
+    pub(crate) fn uri_buffer(&mut self, uri: &str, length: usize) -> usize {
+        self.push("buffers", json!({ "byteLength": length, "uri": uri }))
+    }
+
+    /// Adds a buffer view of the first `length` bytes of `buffer`, and
+    /// returns its index.
+    pub(crate) fn buffer_view(&mut self, buffer: usize, length: usize) -> usize {
+        self.push(
+            "bufferViews",
+            json!({ "buffer": buffer, "byteLength": length }),
+        )
     }
 
     /// The document as a `.gltf` file's JSON. A binary chunk isn't written.

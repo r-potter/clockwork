@@ -43,6 +43,8 @@ edition = "2024"
 anyhow = "1.0.104"
 ash = "0.38.0"
 ash-window = "0.13.0"
+# Decoding glTF's data URIs (design 0004, "Importing a glTF file").
+base64 = "0.22.1"
 # `Pod` for the structures shaders read, such as the triangle's vertices and
 # push data (design 0002, "Data structures and layout").
 bytemuck = { version = "1.25.2", features = ["derive"] }
@@ -77,6 +79,8 @@ insta = "1.49.0"
 # For tests that log through the `log` crate, as dependencies such as
 # `sctk-adwaita` do.
 log = "0.4.34"
+# Decoding glTF's percent-encoded URIs (design 0004, R3).
+percent-encoding = "2.3.2"
 # Property tests: invariants checked over generated inputs, such as the TLSF
 # suballocator's against a model (design 0002).
 proptest = "1.12.0"
