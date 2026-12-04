@@ -5,6 +5,7 @@
 use clockwork_scene::{Aabb, Input, Material, MaterialId, Mesh, Submesh, Vertices};
 use glam::{Vec2, Vec3, Vec4};
 use gltf::Semantic;
+use gltf::accessor::{Accessor, Dimensions};
 use gltf::mesh::Mode;
 
 use crate::accessors::{COLOR, FLOAT_VEC3, INDEX, UV, accessor_problem};
@@ -176,6 +177,21 @@ fn convert_primitive(
             ));
         }
     }
+    // An accessor with no data is all zeros, as glTF defines it, so
+    // positions or indices with none draw nothing.
+    for (name, accessor) in [
+        ("POSITION", Some(position.clone())),
+        ("index accessor", primitive.indices()),
+    ] {
+        if let Some(accessor) = accessor
+            && is_all_zeros(&accessor)
+        {
+            return Err(format!(
+                "since its {name}, /accessors/{}, has no data, so it's all zeros and draws nothing",
+                accessor.index()
+            ));
+        }
+    }
     // Counted before anything's read. An accessor with only a sparse
     // substitution has a count no buffer view bounds, so the positions are
     // bounded by what 32-bit indices can reach, the other attributes by the
@@ -198,32 +214,43 @@ fn convert_primitive(
     let reader = primitive.reader(|buffer| buffers.get(buffer.index()).map(Vec::as_slice));
     let positions = values(
         "POSITION",
-        count,
+        &position,
+        Vec3::ZERO,
         reader.read_positions().map(|values| values.map(Vec3::from)),
     )?;
-    let normals = match normal {
-        Some(_) => values(
+    // A NORMAL with no data is all zeros, which aren't directions, so the
+    // primitive gets flat normals, as if it had none.
+    let normals = match &normal {
+        Some(normal) if !is_all_zeros(normal) => values(
             "NORMAL",
-            count,
+            normal,
+            Vec3::ZERO,
             reader.read_normals().map(|values| values.map(Vec3::from)),
         )?,
-        None => Vec::new(),
+        _ => Vec::new(),
     };
     let mut uvs = Vec::new();
-    for set in 0..uv_accessors.len() {
+    for (set, uv) in uv_accessors.iter().enumerate() {
         let set_index = u32::try_from(set).expect("it's small");
         uvs.push(values(
             &format!("TEXCOORD_{set}"),
-            count,
+            uv,
+            Vec2::ZERO,
             reader
                 .read_tex_coords(set_index)
                 .map(|values| values.into_f32().map(Vec2::from)),
         )?);
     }
-    let colors = match color {
-        Some(_) => Some(values(
+    let colors = match &color {
+        Some(color) => Some(values(
             "COLOR_0",
-            count,
+            color,
+            // An RGB colour's alpha is 1, even where it's all zeros.
+            if color.dimensions() == Dimensions::Vec3 {
+                Vec4::W
+            } else {
+                Vec4::ZERO
+            },
             reader
                 .read_colors(0)
                 .map(|values| values.into_rgba_f32().map(Vec4::from)),
@@ -233,7 +260,8 @@ fn convert_primitive(
     let indices: Vec<u32> = match primitive.indices() {
         Some(indices) => values(
             "index accessor",
-            indices.count(),
+            &indices,
+            0,
             reader.read_indices().map(|values| values.into_u32()),
         )?,
         None => sequential_indices(vertex_count),
@@ -297,26 +325,39 @@ fn convert_primitive(
     Ok((submesh, generated))
 }
 
-/// The values of the primitive's `name` accessor, which has `count` of
-/// them, as the reader gives them as `read`.
+/// Whether `accessor` has no data, neither a buffer view nor a sparse
+/// substitution, which glTF defines as all zeros, and which the `gltf`
+/// crate's reader doesn't read.
+fn is_all_zeros(accessor: &Accessor<'_>) -> bool {
+    accessor.view().is_none() && accessor.sparse().is_none()
+}
+
+/// The values of `accessor`, the primitive's `name`, which the reader gives
+/// as `read`, or `zero` for each if it has no data.
 ///
 /// # Errors
 ///
 /// Returns why the primitive is skipped if the reader can't read them,
 /// since their buffer view reaches past the end of its buffer, or if there
 /// isn't the memory to hold them.
-fn values<T>(
+fn values<T: Clone>(
     name: &str,
-    count: usize,
+    accessor: &Accessor<'_>,
+    zero: T,
     read: Option<impl Iterator<Item = T>>,
 ) -> Result<Vec<T>, String> {
-    let read =
-        read.ok_or_else(|| format!("since its {name} reaches past the end of its buffer"))?;
+    let count = accessor.count();
     let mut values = Vec::new();
     values
         .try_reserve_exact(count)
         .map_err(|_| format!("since there isn't the memory for its {name}'s {count} values"))?;
-    values.extend(read);
+    if is_all_zeros(accessor) {
+        values.resize(count, zero);
+    } else {
+        values.extend(
+            read.ok_or_else(|| format!("since its {name} reaches past the end of its buffer"))?,
+        );
+    }
     Ok(values)
 }
 
@@ -611,13 +652,58 @@ mod tests {
         );
     }
 
+    /// An attribute with neither a buffer view nor a sparse substitution
+    /// is all zeros, as glTF defines it, with an RGB colour's alpha 1 and
+    /// an RGBA colour's 0, but a NORMAL with no data gets flat normals,
+    /// since zeros aren't directions (R5, R6).
+    #[test]
+    fn attributes_with_no_data_are_zeros() {
+        let (mut gltf, position, normal) = quad();
+        let no_data = |gltf: &mut GltfBuilder, kind: &str| {
+            gltf.push(
+                "accessors",
+                json!({ "componentType": FLOAT, "count": 4, "type": kind }),
+            )
+        };
+        let no_normal = no_data(&mut gltf, "VEC3");
+        let uv = no_data(&mut gltf, "VEC2");
+        let rgb = no_data(&mut gltf, "VEC3");
+        let rgba = no_data(&mut gltf, "VEC4");
+        let imported = import_mesh(
+            &mut gltf,
+            json!([
+                {
+                    "attributes": {
+                        "POSITION": position, "NORMAL": no_normal, "TEXCOORD_0": uv, "COLOR_0": rgb,
+                    },
+                    "mode": 6,
+                },
+                {
+                    "attributes": { "POSITION": position, "NORMAL": normal, "COLOR_0": rgba },
+                    "mode": 6,
+                },
+            ]),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            issues(&imported),
+            ["/meshes/0/primitives/0: generated flat normals"]
+        );
+        let submeshes = &imported.scene.meshes[0].submeshes;
+        let vertices = &submeshes[0].vertices;
+        assert_eq!(vertices.normals, [Vec3::Z; 6]);
+        assert_eq!(vertices.uvs, [[Vec2::ZERO; 6]]);
+        assert_eq!(vertices.colors, Some(vec![Vec4::W; 6]));
+        assert_eq!(submeshes[1].vertices.colors, Some(vec![Vec4::ZERO; 4]));
+    }
+
     /// A primitive whose data can't make triangles is skipped and reported,
     /// including each accessor the `gltf` crate's reader would panic on
     /// (R5, R12).
     #[test]
     fn primitives_that_cant_be_read_are_skipped() {
         type Case = fn(&mut GltfBuilder, usize, usize) -> (Value, String);
-        let cases: [Case; 14] = [
+        let cases: [Case; 17] = [
             |gltf, position, normal| {
                 let indices = gltf.accessor(&[0_u16, 1, 4], UNSIGNED_SHORT, "SCALAR");
                 let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
@@ -752,6 +838,32 @@ mod tests {
                     1_u64 << 62
                 );
                 (primitive, reason)
+            },
+            |gltf, _, normal| {
+                let position = gltf.push(
+                    "accessors",
+                    json!({ "componentType": FLOAT, "count": 4, "type": "VEC3", "min": [0, 0, 0], "max": [0, 0, 0] }),
+                );
+                let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal } });
+                let reason = format!(
+                    "since its POSITION, /accessors/{position}, has no data, so it's all zeros and draws nothing"
+                );
+                (primitive, reason)
+            },
+            |gltf, position, normal| {
+                let indices = gltf.push(
+                    "accessors",
+                    json!({ "componentType": UNSIGNED_SHORT, "count": 3, "type": "SCALAR" }),
+                );
+                let primitive = json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "indices": indices });
+                let reason = format!(
+                    "since its index accessor, /accessors/{indices}, has no data, so it's all zeros and draws nothing"
+                );
+                (primitive, reason)
+            },
+            |_, _, normal| {
+                let primitive = json!({ "attributes": { "NORMAL": normal } });
+                (primitive, "since it has no POSITION".to_owned())
             },
         ];
         for case in cases {
