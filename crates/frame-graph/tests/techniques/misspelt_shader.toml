@@ -1,0 +1,14 @@
+# A program whose source differs from its file's case, which fails on
+# Windows as it would on Linux.
+
+[programs.tint]
+source = "Fill_colour.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[[passes]]
+name = "tint"
+kind = "fullscreen"
+program = "tint"
+colour = [{ texture = "output", load = "discard" }]
+bindings = [{ constant = "float4", value = [1, 0.5, 0.25, 1] }]

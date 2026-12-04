@@ -7,10 +7,10 @@
 //! whose push data doesn't match its program's at the pass's `program`.
 
 use std::ops::Range;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use clockwork_assets::AssetPath;
 use clockwork_rhi::{GpuResources, Program};
 use toml::Spanned;
 use tracing::info;
@@ -25,9 +25,14 @@ use crate::technique_file::{self, FileError, TechniqueFile};
 use crate::{GraphDesc, WorkerPool, push_data};
 
 impl Technique {
-    /// Loads the technique file at `path`, in `assets`, and compiles its
-    /// programs from `assets`' shaders, each in a job on `workers`. The
-    /// technique is labelled with the file's name, without its extension.
+    /// Loads the technique file at `path`, through `assets`' source, and
+    /// compiles its programs from `assets`' shaders, each in a job on
+    /// `workers`. The technique is labelled with the file's name, without
+    /// its extension. Mistakes are reported at their place in the file,
+    /// named by its full path if it's read from a directory, or else by its
+    /// asset path. Each program's source is checked in the shaders directory
+    /// before any is compiled, so on Windows one whose case differs from its
+    /// file's fails, as it would on Linux.
     ///
     /// # Errors
     ///
@@ -38,16 +43,16 @@ impl Technique {
     /// error if a program or a sampler can't be created, once what was
     /// created is destroyed.
     pub fn load(
-        path: &Path,
+        path: &AssetPath,
         assets: &Assets,
         resources: &Arc<dyn GpuResources>,
         workers: &dyn WorkerPool,
     ) -> Result<Self, TechniqueError> {
         let start = Instant::now();
-        let shown = assets.path(path).display().to_string();
-        let text = assets.read_text(path).map_err(|error| {
-            TechniqueError::Invalid(vec![format!("{shown}: can't be read ({error})")])
-        })?;
+        let shown = assets.location(path);
+        let text = assets
+            .read_text(path)
+            .map_err(|error| TechniqueError::Invalid(vec![format!("{error}")]))?;
         let located = |errors: Vec<FileError>| {
             TechniqueError::Invalid(
                 errors
@@ -58,15 +63,29 @@ impl Technique {
         };
 
         let file = technique_file::parse(&text).map_err(|error| located(vec![error]))?;
+        let name = path.file_name();
         let label = path
-            .file_stem()
-            .map_or_else(|| shown.clone(), |stem| stem.to_string_lossy().into_owned());
-        let ResolvedTechnique { desc, programs } = resolve(&file, &label).map_err(located)?;
+            .extension()
+            .map_or(name, |extension| &name[..name.len() - extension.len() - 1]);
+        let ResolvedTechnique { desc, programs } = resolve(&file, label).map_err(located)?;
+        let unread: Vec<FileError> = programs
+            .iter()
+            .filter_map(|program| {
+                let error = assets.check_shader(&program.source).err()?;
+                Some(FileError {
+                    span: program_span(&file, &program.name),
+                    message: format!("program {:?}: {error}", program.name),
+                })
+            })
+            .collect();
+        if !unread.is_empty() {
+            return Err(located(unread));
+        }
 
         let slangc = Slangc::find().map_err(TechniqueError::Compiler)?;
         let compiling = Instant::now();
         let compiled = slangc
-            .compile_all(workers, &assets.shaders(), &programs)
+            .compile_all(workers, assets.shaders(), &programs)
             .map_err(|errors| {
                 located(
                     errors
@@ -172,6 +191,7 @@ fn create(
 #[cfg(test)]
 mod tests {
     use std::ffi::CString;
+    use std::path::Path;
 
     use clockwork_rhi::test_support::unissued_program;
     use clockwork_rhi::{RhiError, ShaderStage};
@@ -202,21 +222,20 @@ mod tests {
     ) -> (Arc<FakeResources>, Result<Technique, TechniqueError>) {
         let fake = Arc::new(fake);
         let resources: Arc<dyn GpuResources> = fake.clone();
-        let loaded = Technique::load(Path::new(file), &assets(), &resources, &SerialPool);
+        let path = AssetPath::new(file).expect("the fixture's path is valid");
+        let loaded = Technique::load(&path, &assets(), &resources, &SerialPool);
         (fake, loaded)
     }
 
     /// The errors of a technique that fails to load, as `TechniqueError`
-    /// writes them, with the path of `file` among the fixtures as `$file`.
+    /// writes them, with the fixture `file`'s full path as `$file`.
     fn errors(file: &str) -> String {
         let (fake, loaded) = load(file);
         assert!(fake.programs().is_empty(), "no program is created");
         let error = loaded.expect_err("it fails to load");
         assert!(matches!(error, TechniqueError::Invalid(_)), "{error:?}");
-        error.to_string().replace(
-            &assets().path(Path::new(file)).display().to_string(),
-            "$file",
-        )
+        let shown = assets().location(&AssetPath::new(file).expect("the path is valid"));
+        error.to_string().replace(&shown, "$file")
     }
 
     /// A technique is labelled with its file's name, and its programs are
@@ -298,11 +317,25 @@ mod tests {
         );
     }
 
-    /// A file that can't be read is reported with why.
+    /// A file that can't be read is reported with where it was looked for,
+    /// and why.
     #[test]
     fn a_missing_file_is_reported() {
         let error = errors("missing.toml");
-        assert!(error.starts_with("$file: can't be read ("), "{error}");
+        assert!(error.starts_with("can't read $file: "), "{error}");
+    }
+
+    /// A program whose source isn't spelled as its file is, in case, is
+    /// reported at its name in `[programs]` on Windows and Linux, before any
+    /// program is compiled.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_misspelt_shader_is_reported() {
+        let error = errors("misspelt_shader.toml");
+        assert!(
+            error.starts_with("$file:4:11: program \"tint\": can't read "),
+            "{error}"
+        );
     }
 
     /// A program the RHI fails to create fails the load with the RHI's

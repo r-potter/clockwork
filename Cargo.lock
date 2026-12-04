@@ -427,6 +427,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "clap",
+ "clockwork-assets",
  "clockwork-diagnostics",
  "clockwork-frame-graph",
  "clockwork-rhi",
@@ -455,6 +456,7 @@ dependencies = [
 name = "clockwork-frame-graph"
 version = "0.1.0"
 dependencies = [
+ "clockwork-assets",
  "clockwork-diagnostics",
  "clockwork-rhi",
  "criterion",

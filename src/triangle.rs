@@ -170,6 +170,7 @@ mod gpu_tests {
 
     use std::path::Path;
 
+    use clockwork_assets::AssetPath;
     use clockwork_diagnostics::capture::TestSession;
     use clockwork_frame_graph::{Assets, Frame, FrameGraph, OutputDesc, SerialPool, Technique};
     use clockwork_rhi::test_support::backend_options;
@@ -200,7 +201,8 @@ mod gpu_tests {
         let graphics = Arc::clone(rhi.queue(QueueKind::Graphics));
         let mut triangle = Triangle::new(&*rhi).unwrap();
         let assets = Assets::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"));
-        let technique = Technique::load(Path::new(TECHNIQUE), &assets, &resources, &SerialPool)
+        let path = AssetPath::new(TECHNIQUE).expect("the technique's path is valid");
+        let technique = Technique::load(&path, &assets, &resources, &SerialPool)
             .unwrap_or_else(|error| panic!("the technique doesn't load:\n{error}"));
         let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
         let mut frame_graph = FrameGraph::new(Arc::clone(&resources), queues, "triangle");
