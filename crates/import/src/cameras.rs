@@ -9,6 +9,7 @@ use gltf::camera::Projection as GltfProjection;
 use gltf::json::camera::Type;
 use gltf::json::validation::Checked;
 
+use crate::error::require_in_range;
 use crate::{ImportIssue, ImportReport, IssueKind, SkippedFeature};
 
 /// A perspective camera's vertical aperture, in millimetres: the height of
@@ -109,14 +110,14 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
     let converted = match camera.projection() {
         GltfProjection::Perspective(perspective) => {
             let yfov = perspective.yfov();
-            check(
+            require_in_range(
                 "perspective/yfov",
                 yfov,
                 yfov > 0.0 && yfov < PI,
                 "above 0 and below π",
             )?;
             let znear = perspective.znear();
-            check(
+            require_in_range(
                 "perspective/znear",
                 znear,
                 znear > 0.0,
@@ -124,7 +125,7 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
             )?;
             let zfar = match perspective.zfar() {
                 Some(zfar) => {
-                    check(
+                    require_in_range(
                         "perspective/zfar",
                         zfar,
                         zfar > znear,
@@ -136,7 +137,7 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
             };
             let aspect = perspective.aspect_ratio();
             if let Some(aspect) = aspect {
-                check(
+                require_in_range(
                     "perspective/aspectRatio",
                     aspect,
                     aspect > 0.0,
@@ -158,18 +159,18 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
         }
         GltfProjection::Orthographic(orthographic) => {
             let xmag = orthographic.xmag();
-            check("orthographic/xmag", xmag, xmag > 0.0, "finite and above 0")?;
+            require_in_range("orthographic/xmag", xmag, xmag > 0.0, "finite and above 0")?;
             let ymag = orthographic.ymag();
-            check("orthographic/ymag", ymag, ymag > 0.0, "finite and above 0")?;
+            require_in_range("orthographic/ymag", ymag, ymag > 0.0, "finite and above 0")?;
             let znear = orthographic.znear();
-            check(
+            require_in_range(
                 "orthographic/znear",
                 znear,
                 znear >= 0.0,
                 "finite and at least 0",
             )?;
             let zfar = orthographic.zfar();
-            check(
+            require_in_range(
                 "orthographic/zfar",
                 zfar,
                 zfar > znear,
@@ -206,19 +207,6 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
              and aspect"
                 .to_owned(),
         )
-    }
-}
-
-/// Checks that `value`, at `path` within a camera, is finite and
-/// `is_in_range`, which `requirement` describes. Otherwise returns why the
-/// camera is skipped.
-fn check(path: &str, value: f32, is_in_range: bool, requirement: &str) -> Result<(), String> {
-    if value.is_finite() && is_in_range {
-        Ok(())
-    } else {
-        Err(format!(
-            "since its {path} is {value}, but must be {requirement}"
-        ))
     }
 }
 

@@ -108,6 +108,25 @@ impl Error for ImportError {
     }
 }
 
+/// Checks that `value`, at `path` within the object being converted, such
+/// as `perspective/yfov` within a camera, is finite and `is_in_range`,
+/// which `requirement` describes. Otherwise returns why the object is
+/// skipped, written to follow a comma.
+pub(crate) fn require_in_range(
+    path: &str,
+    value: f32,
+    is_in_range: bool,
+    requirement: &str,
+) -> Result<(), String> {
+    if value.is_finite() && is_in_range {
+        Ok(())
+    } else {
+        Err(format!(
+            "since its {path} is {value}, but must be {requirement}"
+        ))
+    }
+}
+
 /// `reason`, followed by a colon and a library's `detail` as a clause,
 /// with [`as_clause`], unless nothing's left of it.
 pub(crate) fn with_detail(reason: String, detail: &str) -> String {

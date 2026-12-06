@@ -24,6 +24,7 @@ use crate::{ImportError, ImportIssue, ImportReport, IssueKind};
 /// otherwise rejects a file that requires it. A test checks that each is
 /// enabled.
 const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "KHR_lights_punctual",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_texture_transform",
@@ -436,25 +437,50 @@ fn position_out_of_range(root: &gltf::json::Root) -> Option<String> {
 /// The JSON pointer of the `gltf` crate's `path`, such as
 /// `/meshes/0/primitives/1/attributes/POSITION` for
 /// `meshes[0].primitives[1].attributes["POSITION"]`. A value the path
-/// shows after ` = ` is dropped.
+/// shows after ` = ` is dropped, and an extension's name, which the path
+/// writes as a field in camel case, is written as in the file.
 fn json_pointer(path: &str) -> String {
     let path = path.split_once(" = ").map_or(path, |(path, _)| path);
     let mut pointer = String::new();
     let mut rest = path;
     while !rest.is_empty() {
         let (token, next) = if let Some(key) = rest.strip_prefix("[\"") {
-            key.split_once("\"]").unwrap_or((key, ""))
+            let (key, next) = key.split_once("\"]").unwrap_or((key, ""));
+            (key.to_owned(), next)
         } else if let Some(index) = rest.strip_prefix('[') {
-            index.split_once(']').unwrap_or((index, ""))
+            let (index, next) = index.split_once(']').unwrap_or((index, ""));
+            (index.to_owned(), next)
         } else {
             let field = rest.strip_prefix('.').unwrap_or(rest);
-            field.split_at(field.find(['.', '[']).unwrap_or(field.len()))
+            let (field, next) = field.split_at(field.find(['.', '[']).unwrap_or(field.len()));
+            (
+                extension_name(field).unwrap_or_else(|| field.to_owned()),
+                next,
+            )
         };
         pointer.push('/');
         pointer.push_str(&token.replace('~', "~0").replace('/', "~1"));
         rest = next;
     }
     pointer
+}
+
+/// The name in the file of the extension the `gltf` crate's path writes
+/// as `field`, in camel case, such as `KHR_lights_punctual` for
+/// `khrLightsPunctual`, or `None` if `field` doesn't name one.
+fn extension_name(field: &str) -> Option<String> {
+    let rest = field.strip_prefix("khr")?;
+    if !rest.starts_with(|first: char| first.is_ascii_uppercase()) {
+        return None;
+    }
+    let mut name = "KHR".to_owned();
+    for character in rest.chars() {
+        if character.is_ascii_uppercase() {
+            name.push('_');
+        }
+        name.push(character.to_ascii_lowercase());
+    }
+    Some(name)
 }
 
 #[cfg(test)]
@@ -597,7 +623,9 @@ mod tests {
     }
 
     /// The `gltf` crate's paths become JSON pointers, with `~` and `/`
-    /// escaped, and any value they show dropped.
+    /// escaped, any value they show dropped, and the extension names it
+    /// writes in camel case as the file writes them, while a key keeps its
+    /// own.
     #[test]
     fn paths_become_json_pointers() {
         assert_eq!(json_pointer("scenes[0].nodes[0]"), "/scenes/0/nodes/0");
@@ -610,6 +638,14 @@ mod tests {
             "/extensionsRequired/0"
         );
         assert_eq!(json_pointer("extras[\"a/b~c\"]"), "/extras/a~1b~0c");
+        assert_eq!(
+            json_pointer("nodes[0].extensions.khrLightsPunctual.light"),
+            "/nodes/0/extensions/KHR_lights_punctual/light"
+        );
+        assert_eq!(
+            json_pointer("extras[\"khrLightsPunctual\"]"),
+            "/extras/khrLightsPunctual"
+        );
         assert_eq!(json_pointer(""), "");
     }
 

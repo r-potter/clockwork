@@ -12,6 +12,7 @@ mod geometry;
 #[cfg(test)]
 mod gltf_builder;
 mod images;
+mod lights;
 mod materials;
 mod meshes;
 mod nodes;
@@ -32,9 +33,9 @@ pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFea
 /// Imports the scene at `path` from `source`, choosing the importer by its
 /// extension: `gltf` or `glb`.
 ///
-/// The scene's nodes, meshes, materials with their textures and images,
-/// and cameras are imported so far. Lights are imported as the slice that
-/// converts them lands (design 0004, "Implementation slices").
+/// The scene's nodes are imported, with their meshes and those meshes'
+/// materials, textures and images, their cameras, and their
+/// `KHR_lights_punctual` lights.
 ///
 /// # Errors
 ///
@@ -139,6 +140,7 @@ fn import_named(
     let textures = textures::SceneTextures::new(&document, images);
     let mut materials = materials::SceneMaterials::new(&document, textures);
     let mut cameras = cameras::SceneCameras::new(&document);
+    let mut lights = lights::SceneLights::new(&document);
     for (node, &index) in hierarchy.nodes.iter_mut().zip(&hierarchy.gltf_indices) {
         if gltf_nodes[index].weights().is_some() {
             report
@@ -147,6 +149,9 @@ fn import_named(
         }
         if let Some(camera) = gltf_nodes[index].camera() {
             node.camera = cameras.id(&camera, &mut report);
+        }
+        if let Some(light) = gltf_nodes[index].light() {
+            node.light = lights.id(&light, &mut report);
         }
         let Some(mesh) = gltf_nodes[index].mesh() else {
             continue;
@@ -172,7 +177,7 @@ fn import_named(
         materials,
         images,
         cameras: cameras.into_cameras(),
-        ..Scene::default()
+        lights: lights.into_lights(),
     };
     if cfg!(debug_assertions)
         && let Err(error) = scene.check()
