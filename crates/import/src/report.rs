@@ -192,6 +192,9 @@ impl fmt::Display for SkippedFeature {
 pub enum GeneratedData {
     /// Flat normals, for a primitive with none, as glTF requires.
     FlatNormals,
+    /// MikkTSpace tangents, for a normal-mapped primitive with none, as
+    /// glTF recommends.
+    Tangents,
 }
 
 impl fmt::Display for GeneratedData {
@@ -199,6 +202,7 @@ impl fmt::Display for GeneratedData {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::FlatNormals => write!(f, "flat normals"),
+            Self::Tangents => write!(f, "tangents"),
         }
     }
 }

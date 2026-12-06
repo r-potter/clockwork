@@ -4,7 +4,7 @@
 
 use std::ops::RangeInclusive;
 
-use clockwork_scene::{Channel, ColorSpace, Image, Input, Material, MaterialId};
+use clockwork_scene::{Channel, ColorSpace, Image, Input, Material, MaterialId, UvTransform};
 use glam::{Vec3, Vec4};
 use gltf::material::AlphaMode;
 
@@ -87,6 +87,18 @@ impl<'a> SceneMaterials<'a> {
     pub(crate) fn uv_sets(&self, id: MaterialId) -> &[TextureUvSet] {
         let index = usize::try_from(id.0).expect("a u32 fits in a usize");
         &self.uv_sets[index]
+    }
+
+    /// The UV set the normal texture of the material `id` reads, and the
+    /// transform it reads them through, if it has a normal texture, from
+    /// which a submesh's tangents are generated.
+    pub(crate) fn normal_uvs(&self, id: MaterialId) -> Option<(u32, Option<UvTransform>)> {
+        let index = usize::try_from(id.0).expect("a u32 fits in a usize");
+        let material = &self.materials[index];
+        material
+            .normal
+            .as_ref()
+            .map(|normal| (normal.uv_set, normal.transform))
     }
 
     /// The converted materials, by [`MaterialId`], and the images they
@@ -431,14 +443,15 @@ mod tests {
 
     use super::*;
     use crate::gltf_builder::GltfBuilder;
-    use crate::{ImportError, ImportedScene, import};
+    use crate::{GeneratedData, ImportError, ImportedScene, import};
 
     /// glTF's `componentType` for `FLOAT`.
     const FLOAT: u32 = 5126;
 
     /// Imports a document with `materials`, and a mesh with a triangle for
     /// each of `uses`, with UV sets 0 and 1, using the material it gives,
-    /// or none.
+    /// or none. The tangents generated for those with normal textures
+    /// aren't reported, since the meshes' tests check them.
     fn import_materials(materials: Value, uses: &[Option<usize>]) -> ImportedScene {
         import_materials_with(GltfBuilder::new(), materials, uses)
     }
@@ -451,7 +464,7 @@ mod tests {
     ) -> ImportedScene {
         let position = gltf.positions(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
         let normal = gltf.accessor(&[[0.0_f32, 0.0, 1.0]; 3], FLOAT, "VEC3");
-        let uv = gltf.accessor(&[[0.0_f32, 0.0]; 3], FLOAT, "VEC2");
+        let uv = gltf.accessor(&[[0.0_f32, 0.0], [1.0, 0.0], [0.0, 1.0]], FLOAT, "VEC2");
         let primitives: Vec<Value> = uses
             .iter()
             .map(|material| {
@@ -473,7 +486,14 @@ mod tests {
         let path = AssetPath::new("materials.gltf").expect("it's a valid path");
         let mut source = MemorySource::default();
         source.insert(path.clone(), gltf.gltf());
-        import(&source, &path).unwrap_or_else(|error| panic!("{error}"))
+        let mut imported = import(&source, &path).unwrap_or_else(|error| panic!("{error}"));
+        imported.report.issues.retain(|issue| {
+            issue.kind
+                != IssueKind::Generated {
+                    data: GeneratedData::Tangents,
+                }
+        });
+        imported
     }
 
     /// The one material `material` imports as.
@@ -834,7 +854,7 @@ mod tests {
         assert_eq!(
             issues[2],
             "/meshes/0/primitives/0: skipped material's normalTexture, since the submesh has no \
-             TEXCOORD_2, so the inputs that read it use their constants on this submesh"
+             TEXCOORD_2, so the submesh is shaded without its normal map, and has no tangents"
         );
     }
 

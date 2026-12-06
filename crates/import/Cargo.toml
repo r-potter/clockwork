@@ -12,6 +12,7 @@ workspace = true
 # crates. They read through `clockwork-assets` and write `clockwork-scene`.
 [dependencies]
 base64.workspace = true
+bevy_mikktspace.workspace = true
 clockwork-assets.workspace = true
 clockwork-scene.workspace = true
 glam.workspace = true
