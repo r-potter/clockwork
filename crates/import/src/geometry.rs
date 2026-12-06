@@ -2,12 +2,14 @@
 //! a glTF file"), which the glTF importer calls and which are tested
 //! without glTF: turning strips and fans into triangle lists, numbering
 //! the vertices of a primitive without indices, checking indices,
-//! generating flat normals, and unwelding and welding vertices.
+//! generating flat normals and tangents, and unwelding and welding
+//! vertices.
 
 use std::hash::{DefaultHasher, Hasher as _};
 
-use clockwork_scene::Vertices;
-use glam::Vec3;
+use bevy_mikktspace::TangentSpace;
+use clockwork_scene::{UvTransform, Vertices};
+use glam::{Vec2, Vec3};
 
 /// The indices `0..count`, for a primitive without indices, whose vertices
 /// are taken in order.
@@ -84,6 +86,128 @@ pub(crate) fn with_flat_normals(vertices: &Vertices, indices: &[u32]) -> (Vertic
         .flat_map(|triangle| [face_normal(triangle); 3])
         .collect();
     welded(&corners)
+}
+
+/// `vertices`, indexed by the triangle list `indices`, with MikkTSpace
+/// tangents generated from their normals and their UV set `uv_set`, as glTF
+/// recommends for a normal-mapped primitive without tangents. The UVs are
+/// read through `transform`, the normal texture's `KHR_texture_transform`,
+/// if it has one, so the tangents follow the image's axes as the texture
+/// is sampled, whether it's rotated, scaled unevenly or mirrored. The
+/// vertices keep their own UVs. MikkTSpace
+/// works on each triangle's corners, so the corners are [`unwelded`], given
+/// tangents, and [`welded`] again, so a vertex is split where the triangles
+/// that share it need different tangents.
+///
+/// Each tangent is unit length and orthogonal to its normal, with the
+/// bitangent's sign, ±1, in `w`. MikkTSpace gives no tangent to a corner of
+/// a triangle with no area or no UV area that no other triangle lends one
+/// to, and such a corner gets any direction orthogonal to its normal, since
+/// it covers no pixels or has no normal map to orient. Normals needn't be
+/// unit length, and one of zero length counts as +Y.
+///
+/// # Panics
+///
+/// Panics if an index is out of range of `vertices`' positions or of
+/// another attribute, if `vertices` has no normals or no UV set `uv_set`,
+/// if `indices` isn't a whole number of triangles, or if there are 2^32
+/// indices or more.
+pub(crate) fn with_tangents(
+    vertices: &Vertices,
+    indices: &[u32],
+    uv_set: usize,
+    transform: Option<&UvTransform>,
+) -> (Vertices, Vec<u32>) {
+    assert!(
+        indices.len().is_multiple_of(3),
+        "a triangle list's indices are three a triangle"
+    );
+    let mut corners = unwelded(vertices, indices);
+    let uvs: Vec<Vec2> = match transform {
+        Some(transform) => corners.uvs[uv_set]
+            .iter()
+            .map(|&uv| transformed(transform, uv))
+            .collect(),
+        None => corners.uvs[uv_set].clone(),
+    };
+    let mut geometry = Corners {
+        positions: &corners.positions,
+        normals: corners
+            .normals
+            .iter()
+            .map(|normal| normal.try_normalize().unwrap_or(Vec3::Y))
+            .collect(),
+        uvs: &uvs,
+        tangents: vec![None; indices.len()],
+    };
+    // The crate has no errors yet, but may add some, and the corners'
+    // tangents would then be made up as a degenerate corner's are.
+    if bevy_mikktspace::generate_tangents(&mut geometry).is_err() {
+        geometry.tangents.fill(None);
+    }
+    let tangents = geometry
+        .normals
+        .iter()
+        .zip(geometry.tangents)
+        .map(|(&normal, tangent)| {
+            let [x, y, z, w] = tangent.map_or([0.0; 4], |tangent| tangent.tangent_encoded());
+            // MikkTSpace's tangents are orthogonal to the normals it's
+            // given, but are made so again, so rounding can't undo it.
+            let direction = Vec3::new(x, y, z);
+            let direction = (direction - normal * normal.dot(direction))
+                .try_normalize()
+                .unwrap_or_else(|| normal.any_orthonormal_vector());
+            direction.extend(if w < 0.0 { -1.0 } else { 1.0 })
+        })
+        .collect();
+    corners.tangents = Some(tangents);
+    welded(&corners)
+}
+
+/// `uv` through `transform`, as `KHR_texture_transform` applies it: scaled,
+/// then rotated counter-clockwise, then offset.
+fn transformed(transform: &UvTransform, uv: Vec2) -> Vec2 {
+    let scaled = uv * transform.scale;
+    transform.offset + Vec2::from_angle(transform.rotation).rotate(scaled)
+}
+
+/// A triangle list's corners, three a triangle, as MikkTSpace reads them,
+/// and the tangents it writes.
+struct Corners<'a> {
+    /// Each corner's position.
+    positions: &'a [Vec3],
+    /// Each corner's normal, unit length.
+    normals: Vec<Vec3>,
+    /// Each corner's UVs in the set the tangents are generated from.
+    uvs: &'a [Vec2],
+    /// Each corner's tangent, once MikkTSpace gives it one.
+    tangents: Vec<Option<TangentSpace>>,
+}
+
+impl bevy_mikktspace::Geometry for Corners<'_> {
+    fn num_faces(&self) -> usize {
+        self.positions.len() / 3
+    }
+
+    fn num_vertices_of_face(&self, _face: usize) -> usize {
+        3
+    }
+
+    fn position(&self, face: usize, vert: usize) -> [f32; 3] {
+        self.positions[face * 3 + vert].to_array()
+    }
+
+    fn normal(&self, face: usize, vert: usize) -> [f32; 3] {
+        self.normals[face * 3 + vert].to_array()
+    }
+
+    fn tex_coord(&self, face: usize, vert: usize) -> [f32; 2] {
+        self.uvs[face * 3 + vert].to_array()
+    }
+
+    fn set_tangent(&mut self, tangent_space: Option<TangentSpace>, face: usize, vert: usize) {
+        self.tangents[face * 3 + vert] = tangent_space;
+    }
 }
 
 /// `vertices`, indexed by `indices`, as one vertex for each index, with the
@@ -326,6 +450,91 @@ mod tests {
         assert_eq!(flat.tangents, None);
     }
 
+    /// A quad's tangents point along its U axis, with the bitangent's sign
+    /// +1 where V runs along the normal crossed with the tangent, and -1
+    /// where its UVs are mirrored, and its corners stay welded.
+    #[test]
+    fn tangents_follow_the_uvs() {
+        let quad = |uvs: Vec<Vec2>| Vertices {
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y],
+            normals: vec![Vec3::Z; 4],
+            uvs: vec![uvs],
+            ..Vertices::default()
+        };
+        let indices = [0, 1, 2, 0, 2, 3];
+        let (tangent, tangent_indices) = with_tangents(
+            &quad(vec![Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y]),
+            &indices,
+            0,
+            None,
+        );
+        assert_eq!(tangent_indices, indices);
+        assert_eq!(
+            tangent.tangents,
+            Some(vec![Vec4::new(1.0, 0.0, 0.0, 1.0); 4])
+        );
+        // U runs along -X, so the tangent does, and the normal crossed with
+        // it is -Y, against V.
+        let (mirrored, _) = with_tangents(
+            &quad(vec![Vec2::X, Vec2::ZERO, Vec2::Y, Vec2::ONE]),
+            &indices,
+            0,
+            None,
+        );
+        assert_eq!(
+            mirrored.tangents,
+            Some(vec![Vec4::new(-1.0, 0.0, 0.0, -1.0); 4])
+        );
+    }
+
+    /// Tangents follow the UVs as the normal texture's transform gives
+    /// them: a quarter turn turns them, a negative U scale mirrors them,
+    /// and an offset leaves them as they are, while the vertices keep their
+    /// own UVs.
+    #[test]
+    fn tangents_follow_the_normal_textures_transform() {
+        let uvs = vec![Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y];
+        let quad = Vertices {
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y],
+            normals: vec![Vec3::Z; 4],
+            uvs: vec![uvs.clone()],
+            ..Vertices::default()
+        };
+        let indices = [0, 1, 2, 0, 2, 3];
+        let tangents = |offset: Vec2, rotation: f32, scale: Vec2| {
+            let transform = UvTransform {
+                offset,
+                rotation,
+                scale,
+            };
+            let (vertices, _) = with_tangents(&quad, &indices, 0, Some(&transform));
+            assert_eq!(vertices.uvs, std::slice::from_ref(&uvs));
+            vertices.tangents.expect("tangents were generated")
+        };
+        let is_near = |tangents: &[Vec4], expected: Vec4| {
+            tangents
+                .iter()
+                .all(|tangent| tangent.abs_diff_eq(expected, 1e-5))
+        };
+        // A quarter turn takes U to -V and V to U, so U runs along -Y, and
+        // V along +X, the normal crossed with -Y.
+        let turned = tangents(Vec2::ZERO, std::f32::consts::FRAC_PI_2, Vec2::ONE);
+        assert!(
+            is_near(&turned, Vec4::new(0.0, -1.0, 0.0, 1.0)),
+            "{turned:?}"
+        );
+        let mirrored = tangents(Vec2::ZERO, 0.0, Vec2::new(-1.0, 1.0));
+        assert!(
+            is_near(&mirrored, Vec4::new(-1.0, 0.0, 0.0, -1.0)),
+            "{mirrored:?}"
+        );
+        let offset = tangents(Vec2::new(0.25, 0.5), 0.0, Vec2::ONE);
+        assert!(
+            is_near(&offset, Vec4::new(1.0, 0.0, 0.0, 1.0)),
+            "{offset:?}"
+        );
+    }
+
     /// A triangle's normal doesn't depend on its size, however tiny or
     /// huge, and only one with no area, or with corners that aren't
     /// finite, gets +Y.
@@ -459,6 +668,53 @@ mod tests {
                         prop_assert!(normal.dot(edge).abs() <= 1e-3 * edge.length().max(1.0));
                     }
                 }
+            }
+        }
+
+        /// Generated tangents keep every triangle's corners, and are unit
+        /// length and orthogonal to their normals, with `w` of ±1, whatever
+        /// the triangles, normals and UVs, even degenerate ones (R6).
+        #[test]
+        fn tangents_are_unit_and_orthogonal(
+            corners in prop::collection::vec(
+                (
+                    prop::array::uniform3(-10.0_f32..10.0),
+                    prop::array::uniform3(-1.0_f32..1.0),
+                    prop::array::uniform2(-2.0_f32..2.0),
+                ),
+                3..30,
+            ),
+            degenerate in any::<bool>(),
+        ) {
+            let count = corners.len() / 3 * 3;
+            let mut vertices = Vertices {
+                positions: corners[..count].iter().map(|corner| Vec3::from(corner.0)).collect(),
+                normals: corners[..count].iter().map(|corner| Vec3::from(corner.1)).collect(),
+                uvs: vec![corners[..count].iter().map(|corner| Vec2::from(corner.2)).collect()],
+                ..Vertices::default()
+            };
+            if degenerate {
+                // A triangle with no area, one with no UV area, and a zero
+                // normal.
+                vertices.positions[..3].fill(Vec3::ONE);
+                let uv = vertices.uvs[0][count - 1];
+                vertices.uvs[0][count - 3..].fill(uv);
+                vertices.normals[count / 2] = Vec3::ZERO;
+            }
+            let indices: Vec<u32> = (0..count as u32).rev().collect();
+            let (tangent, tangent_indices) = with_tangents(&vertices, &indices, 0, None);
+            prop_assert_eq!(tangent_indices.len(), indices.len());
+            let tangent = unwelded(&tangent, &tangent_indices);
+            let corners = unwelded(&vertices, &indices);
+            prop_assert_eq!(&tangent.positions, &corners.positions);
+            prop_assert_eq!(&tangent.normals, &corners.normals);
+            prop_assert_eq!(&tangent.uvs, &corners.uvs);
+            let tangents = tangent.tangents.expect("tangents were generated");
+            for (normal, tangent) in corners.normals.iter().zip(&tangents) {
+                prop_assert!((tangent.truncate().length() - 1.0).abs() < 1e-4);
+                let normal = normal.try_normalize().unwrap_or(Vec3::Y);
+                prop_assert!(normal.dot(tangent.truncate()).abs() < 1e-4);
+                prop_assert!(tangent.w == 1.0 || tangent.w == -1.0);
             }
         }
 

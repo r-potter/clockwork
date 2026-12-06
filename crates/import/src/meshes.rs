@@ -2,7 +2,7 @@
 //! primitive as a [`Submesh`] of indexed triangles, converted with no I/O
 //! from the buffers already read.
 
-use clockwork_scene::{Aabb, MaterialId, Mesh, Submesh, Vertices};
+use clockwork_scene::{Aabb, MaterialId, Mesh, Submesh, UvTransform, Vertices};
 use glam::{Vec2, Vec3, Vec4};
 use gltf::Semantic;
 use gltf::accessor::{Accessor, Dimensions};
@@ -11,6 +11,7 @@ use gltf::mesh::Mode;
 use crate::accessors::{COLOR, FLOAT_VEC3, INDEX, UV, accessor_problem};
 use crate::geometry::{
     fan_to_list, first_index_out_of_range, sequential_indices, strip_to_list, with_flat_normals,
+    with_tangents,
 };
 use crate::materials::SceneMaterials;
 use crate::unused::STATIC_SCENES;
@@ -30,7 +31,10 @@ pub(crate) fn convert_mesh(
         .primitives()
         .filter_map(|primitive| {
             let location = format!("/meshes/{}/primitives/{}", mesh.index(), primitive.index());
-            let material = || materials.id(&primitive.material(), report);
+            let material = || {
+                let id = materials.id(&primitive.material(), report);
+                (id, materials.normal_uvs(id))
+            };
             match convert_primitive(&primitive, buffers, material) {
                 Ok((submesh, generated)) => {
                     let uv_sets = submesh.vertices.uvs.len();
@@ -44,10 +48,16 @@ pub(crate) fn convert_mesh(
                             let feature = SkippedFeature::MaterialTexture {
                                 path: path.to_owned(),
                             };
-                            let reason = format!(
-                                "since the submesh has no TEXCOORD_{uv_set}, so the inputs that \
-                                 read it use their constants on this submesh"
-                            );
+                            // A normal map has no constant to fall back on,
+                            // so the submesh is shaded without it.
+                            let effect = if path == "normalTexture" {
+                                "the submesh is shaded without its normal map, and has no \
+                                 tangents"
+                            } else {
+                                "the inputs that read it use their constants on this submesh"
+                            };
+                            let reason =
+                                format!("since the submesh has no TEXCOORD_{uv_set}, so {effect}");
                             (feature, reason)
                         });
                     for (feature, reason) in
@@ -59,9 +69,9 @@ pub(crate) fn convert_mesh(
                             kind: IssueKind::Skipped { feature, reason },
                         });
                     }
-                    if let Some(data) = generated {
+                    for data in generated {
                         report.issues.push(ImportIssue {
-                            location,
+                            location: location.clone(),
                             name: None,
                             kind: IssueKind::Generated { data },
                         });
@@ -102,7 +112,10 @@ fn unused_parts(primitive: &gltf::Primitive<'_>) -> Vec<(SkippedFeature, String)
                 Semantic::TexCoords(_) => format!(
                     "since there's no TEXCOORD_{uv_sets}, and glTF numbers UV sets without gaps"
                 ),
-                Semantic::Tangents => "since no submesh is normal-mapped yet".to_owned(),
+                Semantic::Tangents => {
+                    "since a file's tangents aren't kept yet, and are generated where a normal map needs them"
+                        .to_owned()
+                }
                 Semantic::Colors(_) => "since only COLOR_0 is used".to_owned(),
                 Semantic::Joints(_) | Semantic::Weights(_) => {
                     "since skins aren't imported".to_owned()
@@ -132,9 +145,14 @@ fn uv_set_accessors<'a>(primitive: &gltf::Primitive<'a>) -> Vec<gltf::Accessor<'
 }
 
 /// Converts `primitive` to a submesh of indexed triangles (R5), with flat
-/// normals if it has none (R6), which are returned as generated. Its
-/// material's ID is asked of `material` only once it's converted, so a
-/// skipped primitive's material isn't converted.
+/// normals if it has none, and MikkTSpace tangents if its material has a
+/// normal texture (R6), which are returned as generated, in order. A
+/// submesh without the UV set the normal texture reads gets no tangents,
+/// and [`convert_mesh`] reports the normal texture as skipped for it, as it
+/// does any texture read at a UV set the submesh lacks. Its material's ID,
+/// and the UV set and transform of its normal texture, if any, are asked
+/// of `material` only once it's converted, so a skipped primitive's
+/// material isn't converted.
 ///
 /// # Errors
 ///
@@ -146,8 +164,8 @@ fn uv_set_accessors<'a>(primitive: &gltf::Primitive<'a>) -> Vec<gltf::Accessor<'
 fn convert_primitive(
     primitive: &gltf::Primitive<'_>,
     buffers: &[Vec<u8>],
-    material: impl FnOnce() -> MaterialId,
-) -> Result<(Submesh, Option<GeneratedData>), String> {
+    material: impl FnOnce() -> (MaterialId, Option<(u32, Option<UvTransform>)>),
+) -> Result<(Submesh, Vec<GeneratedData>), String> {
     let mode = primitive.mode();
     if !matches!(
         mode,
@@ -315,16 +333,27 @@ fn convert_primitive(
         uvs,
         colors,
     };
-    let (vertices, indices, generated) = if vertices.normals.is_empty() {
-        let (vertices, indices) = with_flat_normals(&vertices, &indices);
-        (vertices, indices, Some(GeneratedData::FlatNormals))
-    } else {
-        (vertices, indices, None)
-    };
+    let (material, normal_uvs) = material();
+    let mut generated = Vec::new();
+    let (mut vertices, mut indices) = (vertices, indices);
+    if vertices.normals.is_empty() {
+        (vertices, indices) = with_flat_normals(&vertices, &indices);
+        generated.push(GeneratedData::FlatNormals);
+    }
+    // A submesh without the normal texture's UV set is shaded without it,
+    // so it needs no tangents.
+    let normal_uvs = normal_uvs.and_then(|(set, transform)| {
+        let set = usize::try_from(set).ok()?;
+        (set < vertices.uvs.len()).then_some((set, transform))
+    });
+    if let Some((set, transform)) = normal_uvs {
+        (vertices, indices) = with_tangents(&vertices, &indices, set, transform.as_ref());
+        generated.push(GeneratedData::Tangents);
+    }
     let submesh = Submesh {
         vertices,
         indices,
-        material: material(),
+        material,
         double_sided: primitive.material().double_sided(),
         bounds,
     };
@@ -590,7 +619,9 @@ mod tests {
             issues(&imported),
             [
                 format!("{location} attribute _BATCHID, since the engine doesn't use it"),
-                format!("{location} attribute TANGENT, since no submesh is normal-mapped yet"),
+                format!(
+                    "{location} attribute TANGENT, since a file's tangents aren't kept yet, and are generated where a normal map needs them"
+                ),
                 format!("{location} attribute COLOR_1, since only COLOR_0 is used"),
                 format!(
                     "{location} attribute TEXCOORD_3, since there's no TEXCOORD_2, and glTF numbers UV sets without gaps"
@@ -660,6 +691,105 @@ mod tests {
         assert_eq!(
             issues(&imported),
             ["/meshes/0/primitives/0: generated flat normals"]
+        );
+    }
+
+    /// A submesh whose material's normal texture can't be read is shaded
+    /// without it, so it gets no tangents, whether or not it has the UV set
+    /// the texture reads, and only the image is reported (R6, R8).
+    #[test]
+    fn unreadable_normal_textures_give_no_tangents() {
+        let (mut gltf, position, normal) = quad();
+        let uv = gltf.accessor(&[[0.0_f32, 0.0]; 4], FLOAT, "VEC2");
+        let image = gltf.push("images", json!({ "uri": "missing.png" }));
+        let texture = gltf.texture(image);
+        gltf.push(
+            "materials",
+            json!({ "normalTexture": { "index": texture, "texCoord": 1 } }),
+        );
+        let imported = import_mesh(
+            &mut gltf,
+            json!([
+                {
+                    "attributes": {
+                        "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv, "TEXCOORD_1": uv,
+                    },
+                    "material": 0,
+                    "mode": 6,
+                },
+                {
+                    "attributes": { "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv },
+                    "material": 0,
+                    "mode": 6,
+                },
+            ]),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let submeshes = &imported.scene.meshes[0].submeshes;
+        assert_eq!(submeshes[0].vertices.tangents, None);
+        assert_eq!(submeshes[1].vertices.tangents, None);
+        assert_eq!(imported.scene.materials[0].normal, None);
+        assert_eq!(
+            issues(&imported),
+            [
+                "/images/0: skipped image, since missing.png in memory can't be read: entity not found"
+            ]
+        );
+    }
+
+    /// A submesh whose material has a normal texture gets MikkTSpace
+    /// tangents from the UV set the texture reads, after flat normals if it
+    /// has no normals, and both are reported as generated. One without that
+    /// UV set gets none, and the normal texture is reported as skipped for
+    /// it, though the material keeps it. A submesh whose material has no
+    /// normal texture gets no tangents (R6).
+    #[test]
+    fn normal_mapped_submeshes_get_tangents() {
+        let (mut gltf, position, normal) = quad();
+        let uv = gltf.accessor(
+            &[[0.0_f32, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            FLOAT,
+            "VEC2",
+        );
+        let image = gltf.white_image();
+        let texture = gltf.texture(image);
+        gltf.push(
+            "materials",
+            json!({ "normalTexture": { "index": texture, "texCoord": 1 } }),
+        );
+        let with_uvs = json!({ "TEXCOORD_0": uv, "TEXCOORD_1": uv, "POSITION": position });
+        let imported = import_mesh(
+            &mut gltf,
+            json!([
+                { "attributes": with_uvs, "material": 0, "mode": 6 },
+                {
+                    "attributes": { "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv },
+                    "material": 0,
+                    "mode": 6,
+                },
+                { "attributes": { "POSITION": position, "NORMAL": normal }, "mode": 6 },
+            ]),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let submeshes = &imported.scene.meshes[0].submeshes;
+        assert_eq!(submeshes[0].vertices.normals, [Vec3::Z; 4]);
+        assert_eq!(
+            submeshes[0].vertices.tangents,
+            Some(vec![Vec4::new(1.0, 0.0, 0.0, 1.0); 4])
+        );
+        assert_eq!(submeshes[0].indices, [0, 1, 2, 1, 3, 2]);
+        assert_eq!(submeshes[1].vertices.tangents, None);
+        assert_eq!(submeshes[2].vertices.tangents, None);
+        assert!(imported.scene.materials[0].normal.is_some());
+        assert_eq!(
+            issues(&imported),
+            [
+                "/meshes/0/primitives/0: generated flat normals",
+                "/meshes/0/primitives/0: generated tangents",
+                "/meshes/0/primitives/1: skipped material's normalTexture, since the submesh has \
+                 no TEXCOORD_1, so the submesh is shaded without its normal map, and has no \
+                 tangents",
+            ]
         );
     }
 

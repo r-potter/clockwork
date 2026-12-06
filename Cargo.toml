@@ -45,6 +45,10 @@ ash = "0.38.0"
 ash-window = "0.13.0"
 # Decoding glTF's data URIs (design 0004, "Importing a glTF file").
 base64 = "0.22.1"
+# MikkTSpace tangents for normal-mapped submeshes (design 0004, "Importing a
+# glTF file"): a safe port of the reference implementation, with no
+# dependencies, where the `mikktspace` crate needs an old nalgebra or glam.
+bevy_mikktspace = "1.0.0"
 # `Pod` for the structures shaders read, such as the triangle's vertices and
 # push data (design 0002, "Data structures and layout").
 bytemuck = { version = "1.25.2", features = ["derive"] }
