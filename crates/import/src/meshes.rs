@@ -33,7 +33,26 @@ pub(crate) fn convert_mesh(
             let material = || materials.id(&primitive.material(), report);
             match convert_primitive(&primitive, buffers, material) {
                 Ok((submesh, generated)) => {
-                    for (feature, reason) in unused_parts(&primitive) {
+                    let uv_sets = submesh.vertices.uvs.len();
+                    let missing_uv_sets = materials
+                        .uv_sets(submesh.material)
+                        .iter()
+                        .filter(|&&(_, uv_set)| {
+                            usize::try_from(uv_set).is_ok_and(|set| set >= uv_sets)
+                        })
+                        .map(|&(path, uv_set)| {
+                            let feature = SkippedFeature::MaterialTexture {
+                                path: path.to_owned(),
+                            };
+                            let reason = format!(
+                                "since the submesh has no TEXCOORD_{uv_set}, so the inputs that \
+                                 read it use their constants on this submesh"
+                            );
+                            (feature, reason)
+                        });
+                    for (feature, reason) in
+                        unused_parts(&primitive).into_iter().chain(missing_uv_sets)
+                    {
                         report.issues.push(ImportIssue {
                             location: location.clone(),
                             name: None,
@@ -97,57 +116,7 @@ fn unused_parts(primitive: &gltf::Primitive<'_>) -> Vec<(SkippedFeature, String)
     if primitive.morph_targets().next().is_some() {
         parts.push((SkippedFeature::MorphTargets, STATIC_SCENES.to_owned()));
     }
-    parts.extend(textures_without_uvs(primitive, uv_sets));
     parts
-}
-
-/// The textures `primitive`'s material reads at a UV set beyond the
-/// `uv_sets` its submesh has, each with why, written to follow a comma.
-/// The material may be shared with submeshes that have the UV set, so it's
-/// unchanged, and the inputs read their constants on this submesh alone.
-fn textures_without_uvs(
-    primitive: &gltf::Primitive<'_>,
-    uv_sets: u32,
-) -> Vec<(SkippedFeature, String)> {
-    let material = primitive.material();
-    let pbr = material.pbr_metallic_roughness();
-    let textures = [
-        (
-            "pbrMetallicRoughness/baseColorTexture",
-            pbr.base_color_texture().map(|info| info.tex_coord()),
-        ),
-        (
-            "pbrMetallicRoughness/metallicRoughnessTexture",
-            pbr.metallic_roughness_texture()
-                .map(|info| info.tex_coord()),
-        ),
-        (
-            "normalTexture",
-            material.normal_texture().map(|info| info.tex_coord()),
-        ),
-        (
-            "occlusionTexture",
-            material.occlusion_texture().map(|info| info.tex_coord()),
-        ),
-        (
-            "emissiveTexture",
-            material.emissive_texture().map(|info| info.tex_coord()),
-        ),
-    ];
-    textures
-        .into_iter()
-        .filter_map(|(path, uv_set)| {
-            let uv_set = uv_set.filter(|&uv_set| uv_set >= uv_sets)?;
-            let feature = SkippedFeature::MaterialTexture {
-                path: path.to_owned(),
-            };
-            let reason = format!(
-                "since the submesh has no TEXCOORD_{uv_set}, so the inputs that read it use \
-                 their constants on this submesh"
-            );
-            Some((feature, reason))
-        })
-        .collect()
 }
 
 /// The accessors of the UV sets `primitive`'s submesh keeps: `TEXCOORD_0`

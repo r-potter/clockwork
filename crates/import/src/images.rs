@@ -11,7 +11,7 @@ use clockwork_scene::{Image, ImageFormat, ImageId};
 use image::error::ImageError;
 use image::{DynamicImage, ImageReader, Limits};
 
-use crate::error::as_clause;
+use crate::error::with_detail;
 use crate::read::{UriTarget, decode_data_uri};
 use crate::{ImportIssue, ImportReport, IssueKind, SkippedFeature};
 
@@ -145,15 +145,6 @@ impl<'a> SceneImages<'a> {
                     view.index()
                 )
             })
-    }
-}
-
-/// `reason`, followed by a colon and a library's `detail` as a clause,
-/// with [`as_clause`], unless nothing's left of it.
-fn with_detail(reason: String, detail: &str) -> String {
-    match as_clause(detail) {
-        Some(detail) => format!("{reason}: {detail}"),
-        None => reason,
     }
 }
 

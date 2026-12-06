@@ -72,6 +72,7 @@ glam = { version = "0.34.1", features = ["bytemuck"] }
 gltf = { version = "1.4.1", default-features = false, features = [
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
+    "KHR_texture_transform",
     "allow_empty_texture",
     "extensions",
     "extras",

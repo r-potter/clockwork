@@ -108,6 +108,15 @@ impl Error for ImportError {
     }
 }
 
+/// `reason`, followed by a colon and a library's `detail` as a clause,
+/// with [`as_clause`], unless nothing's left of it.
+pub(crate) fn with_detail(reason: String, detail: &str) -> String {
+    match as_clause(detail) {
+        Some(detail) => format!("{reason}: {detail}"),
+        None => reason,
+    }
+}
+
 /// A library's `message` as a clause to follow a colon in the importer's
 /// own message, as R13 writes them: without its trailing punctuation, and
 /// with its first letter lowercase, unless it starts an acronym, such as

@@ -154,6 +154,9 @@ pub enum SkippedFeature {
         /// `pbrMetallicRoughness/baseColorTexture`.
         path: String,
     },
+    /// A texture info's `KHR_texture_transform`, such as one with a value
+    /// that isn't finite, so the texture is read without it.
+    TextureTransform,
     /// A material's value, such as a factor outside the range glTF gives
     /// it, so glTF's default is used in its place.
     MaterialValue {
@@ -178,6 +181,7 @@ impl fmt::Display for SkippedFeature {
             Self::Texture => write!(f, "texture"),
             Self::TextureSource { extension } => write!(f, "{extension} source"),
             Self::MaterialTexture { path } => write!(f, "material's {path}"),
+            Self::TextureTransform => write!(f, "texture transform"),
             Self::MaterialValue { name } => write!(f, "{name}"),
         }
     }

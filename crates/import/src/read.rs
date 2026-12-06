@@ -14,13 +14,19 @@ use gltf::json::validation::{self, Checked};
 use gltf::{Document, Gltf, buffer, image};
 use percent_encoding::percent_decode_str;
 
+use crate::error::with_detail;
+use crate::textures::invalid_transform;
 use crate::{ImportError, ImportIssue, ImportReport, IssueKind};
 
 /// The extensions the importer supports. Each PR that maps one adds it
 /// here and enables its feature of the `gltf` crate, whose validation
 /// otherwise rejects a file that requires it. A test checks that each is
 /// enabled.
-const SUPPORTED_EXTENSIONS: &[&str] = &["KHR_materials_emissive_strength", "KHR_materials_ior"];
+const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "KHR_materials_emissive_strength",
+    "KHR_materials_ior",
+    "KHR_texture_transform",
+];
 
 /// Base64 as data URIs write it, with or without its padding, since writers
 /// differ.
@@ -126,6 +132,12 @@ pub(crate) fn read_gltf(
         });
     }
     let document = validated(root).map_err(|error| parse_error(asset(), &error))?;
+    if let Some((pointer, error)) = invalid_transform(&document) {
+        return Err(ImportError::Parse {
+            asset: asset(),
+            message: with_detail(format!("invalid glTF: {pointer} isn't valid"), &error),
+        });
+    }
 
     let mut report = ImportReport::default();
     let mut reported: Vec<&str> = Vec::new();

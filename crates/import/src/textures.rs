@@ -1,11 +1,13 @@
 //! Textures (design 0004, "Mapping glTF materials", R8): the image each
 //! glTF texture reads, and the [`TextureInput`] a material's input reads it
-//! through, with its sampler.
+//! through, with its sampler and `KHR_texture_transform`.
 
 use clockwork_scene::{
-    Channel, ColorSpace, Filter, Image, ImageId, MipmapMode, Sampler, TextureInput, Wrap,
+    Channel, ColorSpace, Filter, Image, ImageId, MipmapMode, Sampler, TextureInput, UvTransform,
+    Wrap,
 };
-use glam::Vec4;
+use glam::{Vec2, Vec4};
+use gltf::json::extensions::texture::TextureTransform;
 use gltf::texture::{MagFilter, MinFilter, WrappingMode};
 
 use crate::images::SceneImages;
@@ -35,27 +37,27 @@ impl<'a> SceneTextures<'a> {
         }
     }
 
-    /// How a material's input reads `texture`: its image, read through its
-    /// sampler at the UV set `uv_set`, as `read` says, or `None` if it has
-    /// no image that can be read, so the input uses its constant. What
-    /// finding the image reports goes in `report`, once for each texture.
+    /// How a material's input reads the texture `reference` names: its
+    /// image, read through its sampler at the reference's UV set and
+    /// transform, as `read` says, or `None` if it has no image that can be
+    /// read, so the input uses its constant. What finding the image reports
+    /// goes in `report`, once for each texture.
     pub(crate) fn input(
         &mut self,
-        texture: &gltf::Texture<'_>,
-        uv_set: u32,
+        reference: &TextureRef<'_>,
         read: TextureRead,
         report: &mut ImportReport,
     ) -> Option<TextureInput> {
-        let image = self.image(texture, report)?;
+        let image = self.image(&reference.texture, report)?;
         Some(TextureInput {
             image,
             channel: read.channel,
             color_space: read.color_space,
             scale: read.scale,
             bias: read.bias,
-            uv_set,
-            transform: None,
-            sampler: sampler(&texture.sampler()),
+            uv_set: reference.uv_set,
+            transform: reference.transform,
+            sampler: sampler(&reference.texture.sampler()),
         })
     }
 
@@ -119,6 +121,171 @@ impl<'a> SceneTextures<'a> {
         self.image_ids[texture.index()] = Some(id);
         id
     }
+}
+
+/// The extension that transforms a texture's UVs, which every kind of
+/// texture info may have.
+pub(crate) const TEXTURE_TRANSFORM: &str = "KHR_texture_transform";
+
+/// A material's reference to a texture: the texture, and the UV set and
+/// transform it's read at.
+#[derive(Debug, Clone)]
+pub(crate) struct TextureRef<'a> {
+    /// The texture.
+    pub(crate) texture: gltf::Texture<'a>,
+    /// The UV set it's read at: its texture info's, or its transform's,
+    /// which overrides it.
+    pub(crate) uv_set: u32,
+    /// The transform applied to the UVs, if any.
+    pub(crate) transform: Option<UvTransform>,
+}
+
+impl<'a> TextureRef<'a> {
+    /// The reference `info`, the texture info at the JSON pointer
+    /// `location`, makes. A transform with a value that isn't finite is
+    /// reported in `report`, and the texture read without it.
+    pub(crate) fn from_info(
+        info: &gltf::texture::Info<'a>,
+        location: &str,
+        report: &mut ImportReport,
+    ) -> Self {
+        let transform = info.texture_transform().map(|transform| TransformValues {
+            offset: transform.offset(),
+            rotation: transform.rotation(),
+            scale: transform.scale(),
+            tex_coord: transform.tex_coord(),
+        });
+        Self::new(
+            info.texture(),
+            info.tex_coord(),
+            transform,
+            location,
+            report,
+        )
+    }
+
+    /// The reference a normal or occlusion texture info at the JSON
+    /// pointer `location` makes, to `texture` at the UV set `tex_coord`,
+    /// with `extension`, its `KHR_texture_transform` as JSON, if it has
+    /// one. The `gltf` crate reads the extension only for other texture
+    /// infos, so it's read here, as [`transform`] reads it when the file is
+    /// read, which rejects a file with one that isn't valid. A transform
+    /// with a value that isn't finite is reported in `report`, and the
+    /// texture read without it.
+    pub(crate) fn from_extension(
+        texture: gltf::Texture<'a>,
+        tex_coord: u32,
+        extension: Option<&gltf::json::Value>,
+        location: &str,
+        report: &mut ImportReport,
+    ) -> Self {
+        let transform = extension.map(|value| {
+            let transform = self::transform(value).expect("the file was read, so it's valid");
+            TransformValues {
+                offset: transform.offset.0,
+                rotation: transform.rotation.0,
+                scale: transform.scale.0,
+                tex_coord: transform.tex_coord,
+            }
+        });
+        Self::new(texture, tex_coord, transform, location, report)
+    }
+
+    /// The reference to `texture` at the UV set `tex_coord`, through
+    /// `transform`'s values, if it has a transform. A transform with a
+    /// value that isn't finite is reported, at `location`'s extension, and
+    /// the texture read without it, at `tex_coord`.
+    fn new(
+        texture: gltf::Texture<'a>,
+        tex_coord: u32,
+        transform: Option<TransformValues>,
+        location: &str,
+        report: &mut ImportReport,
+    ) -> Self {
+        let transform = transform.filter(|values| {
+            let is_finite = values
+                .offset
+                .iter()
+                .chain(&values.scale)
+                .all(|value| value.is_finite())
+                && values.rotation.is_finite();
+            if !is_finite {
+                report.issues.push(ImportIssue {
+                    location: format!("{location}/extensions/{TEXTURE_TRANSFORM}"),
+                    name: None,
+                    kind: IssueKind::Skipped {
+                        feature: SkippedFeature::TextureTransform,
+                        reason: "since a value isn't finite".to_owned(),
+                    },
+                });
+            }
+            is_finite
+        });
+        Self {
+            texture,
+            uv_set: transform
+                .and_then(|transform| transform.tex_coord)
+                .unwrap_or(tex_coord),
+            transform: transform.map(|transform| UvTransform {
+                offset: Vec2::from(transform.offset),
+                rotation: transform.rotation,
+                scale: Vec2::from(transform.scale),
+            }),
+        }
+    }
+}
+
+/// `value`, a normal or occlusion texture info's `KHR_texture_transform`,
+/// which the `gltf` crate doesn't parse, as the crate parses the
+/// extension in other texture infos.
+///
+/// # Errors
+///
+/// Returns why `value` isn't a valid transform.
+fn transform(value: &gltf::json::Value) -> Result<TextureTransform, String> {
+    gltf::json::deserialize::from_value(value.clone()).map_err(|error| error.to_string())
+}
+
+/// The JSON pointer of the first normal or occlusion texture info in
+/// `document` whose `KHR_texture_transform` isn't valid, with why, if
+/// any. The `gltf` crate rejects a file with such a transform in any other
+/// texture info, so these are checked as it checks those.
+pub(crate) fn invalid_transform(document: &gltf::Document) -> Option<(String, String)> {
+    document.materials().find_map(|material| {
+        let index = material.index()?;
+        let infos = [
+            (
+                "normalTexture",
+                material
+                    .normal_texture()
+                    .and_then(|info| info.extension_value(TEXTURE_TRANSFORM).cloned()),
+            ),
+            (
+                "occlusionTexture",
+                material
+                    .occlusion_texture()
+                    .and_then(|info| info.extension_value(TEXTURE_TRANSFORM).cloned()),
+            ),
+        ];
+        infos.into_iter().find_map(|(path, value)| {
+            let error = transform(&value?).err()?;
+            let pointer = format!("/materials/{index}/{path}/extensions/{TEXTURE_TRANSFORM}");
+            Some((pointer, error))
+        })
+    })
+}
+
+/// A `KHR_texture_transform`'s values, as the file gives them.
+#[derive(Debug, Clone, Copy)]
+struct TransformValues {
+    /// The UVs' offset.
+    offset: [f32; 2],
+    /// The UVs' rotation, in radians, counter-clockwise.
+    rotation: f32,
+    /// The UVs' scale.
+    scale: [f32; 2],
+    /// The UV set read in place of the texture info's, if any.
+    tex_coord: Option<u32>,
 }
 
 /// How an input reads its texture's image, as "Mapping glTF materials"'
