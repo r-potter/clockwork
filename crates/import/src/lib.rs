@@ -209,7 +209,7 @@ const _: () = {
 mod tests {
     use std::path::PathBuf;
 
-    use clockwork_scene::ImageFormat;
+    use clockwork_scene::{ImageFormat, LightKind};
     use glam::{Vec2, Vec3};
 
     use super::*;
@@ -222,7 +222,8 @@ mod tests {
     /// A `.gltf`, with its buffer and its PNG, each named with a space and
     /// percent-encoded in its URI, imports from a directory, and a `.glb`
     /// of the same document, with the PNG in its binary chunk, imports the
-    /// same scene (R3, R8).
+    /// same scene, with its camera and its sun, placed as the file says (R3,
+    /// R4, R8, R9, R10).
     #[test]
     fn files_import_from_their_directory() {
         let gltf =
@@ -251,6 +252,105 @@ mod tests {
                 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255
             ]
         );
+
+        let [quad, camera_node, sun_node] = &gltf.scene.nodes[..] else {
+            panic!("the quad, its camera and the sun are the nodes");
+        };
+        assert_eq!((quad.camera, quad.light), (None, None));
+        // The camera is in front of the quad's centre, looking down -Z at
+        // it, with the field of view and clipping range the file gives.
+        assert_eq!(camera_node.transform.translation, Vec3::new(0.5, 0.5, 2.0));
+        let camera = &gltf.scene.cameras[camera_node.camera.expect("it's the camera").0 as usize];
+        assert_eq!(camera.name.as_deref(), Some("View"));
+        assert_eq!(camera.aspect, Some(1.5));
+        assert_eq!(camera.clipping_range, (0.1, 100.0));
+        let yfov = 2.0 * (camera.vertical_aperture / (2.0 * camera.focal_length)).atan();
+        assert!((yfov - 0.8).abs() < 1e-6, "{yfov} isn't 0.8");
+        // The sun is tilted 45° down about X, so it lights the quad's
+        // front, which faces +Z, at daylight's illuminance.
+        let direction = sun_node.transform.rotation * Vec3::NEG_Z;
+        assert!(
+            direction.abs_diff_eq(Vec3::new(0.0, -1.0, -1.0).normalize(), 1e-6),
+            "{direction} isn't down and forward"
+        );
+        let sun = &gltf.scene.lights[sun_node.light.expect("it's the sun").0 as usize];
+        assert_eq!(sun.color, Vec3::new(1.0, 0.95, 0.9));
+        assert_eq!(
+            sun.kind,
+            LightKind::Directional {
+                illuminance: 100_000.0
+            }
+        );
+    }
+
+    /// `quad.glb` is what [`quad_glb`] builds from `quad.gltf`, so the two
+    /// can't drift apart. If it isn't, regenerate it with
+    /// `cargo test -p clockwork-import -- --ignored write_quad_glb`.
+    #[test]
+    fn quad_glb_is_built_from_quad_gltf() {
+        let committed = std::fs::read(testdata().join("quad.glb")).expect("quad.glb can be read");
+        assert!(
+            committed == quad_glb(),
+            "quad.glb is out of date: run \
+             `cargo test -p clockwork-import -- --ignored write_quad_glb`"
+        );
+    }
+
+    /// Writes `quad.glb`, as [`quad_glb`] builds it, after a change to
+    /// `quad.gltf` or the files it reads.
+    #[test]
+    #[ignore = "it rewrites testdata, so it's run by hand"]
+    fn write_quad_glb() {
+        std::fs::write(testdata().join("quad.glb"), quad_glb()).expect("quad.glb can be written");
+    }
+
+    /// `quad.gltf` as a `.glb`: the same document, with its buffer's bytes
+    /// in the binary chunk, followed by its PNG, which the image reads
+    /// through a buffer view of its own.
+    fn quad_glb() -> Vec<u8> {
+        let read = |name: &str| {
+            std::fs::read(testdata().join(name))
+                .unwrap_or_else(|error| panic!("can't read {name}: {error}"))
+        };
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&read("quad.gltf")).expect("quad.gltf is JSON");
+        let mut binary = read("quad data.bin");
+        let png = read("quad colours.png");
+        let png_offset = binary.len();
+        binary.extend_from_slice(&png);
+        binary.resize(binary.len().next_multiple_of(4), 0);
+
+        document["buffers"] = serde_json::json!([{ "byteLength": binary.len() }]);
+        let views = document["bufferViews"]
+            .as_array_mut()
+            .expect("quad.gltf has buffer views");
+        views.push(serde_json::json!({
+            "buffer": 0,
+            "byteOffset": png_offset,
+            "byteLength": png.len(),
+        }));
+        let png_view = views.len() - 1;
+        let image = &mut document["images"][0];
+        *image = serde_json::json!({
+            "name": image["name"].clone(),
+            "bufferView": png_view,
+            "mimeType": "image/png",
+        });
+
+        let mut json = serde_json::to_vec(&document).expect("the document can be written");
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut glb = Vec::new();
+        let length = 12 + 8 + json.len() + 8 + binary.len();
+        for word in [0x4654_6C67, 2, length] {
+            glb.extend_from_slice(&u32::try_from(word).expect("it fits").to_le_bytes());
+        }
+        for (kind, chunk) in [(b"JSON", &json), (b"BIN\0", &binary)] {
+            let chunk_length = u32::try_from(chunk.len()).expect("it fits");
+            glb.extend_from_slice(&chunk_length.to_le_bytes());
+            glb.extend_from_slice(kind);
+            glb.extend_from_slice(chunk);
+        }
+        glb
     }
 
     /// A URI that leaves the scene's directory is an error naming the
