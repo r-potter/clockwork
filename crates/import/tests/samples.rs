@@ -6,45 +6,19 @@
 //! check --samples` runs them, as CI does. Run without the models, they fail,
 //! saying how to fetch them, rather than passing.
 
+#[path = "samples/sample_path.rs"]
+mod sample_path;
+
 mod sample_tests {
     //! One test for each model, each snapshotting what [`summary`] writes.
 
     use std::fmt::Write as _;
-    use std::path::{Path, PathBuf};
 
     use clockwork_diagnostics::capture::TestSession;
     use clockwork_import::import_file;
     use insta::assert_snapshot;
 
-    /// Where `cargo xtask samples` puts the models: `target/samples/` in the
-    /// workspace.
-    fn samples() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .expect("the crate is in crates/ in the workspace")
-            .join("target")
-            .join("samples")
-    }
-
-    /// The `.gltf` file of `model`'s `glTF` form, the one fetched.
-    ///
-    /// # Panics
-    ///
-    /// Panics, saying how to fetch them, if the samples aren't fetched.
-    fn model(model: &str) -> PathBuf {
-        let path = samples()
-            .join("Models")
-            .join(model)
-            .join("glTF")
-            .join(format!("{model}.gltf"));
-        assert!(
-            path.is_file(),
-            "{} is missing. Run `cargo xtask samples` to fetch the glTF samples.",
-            path.display()
-        );
-        path
-    }
+    use crate::sample_path::sample;
 
     /// What's snapshotted for `model`: its imported scene's summary, from
     /// `Scene::describe`, then each issue in its import report, in order.
@@ -53,7 +27,7 @@ mod sample_tests {
     ///
     /// Panics if the model isn't fetched, or doesn't import.
     fn summary(model: &str) -> String {
-        let path = self::model(model);
+        let path = sample(model);
         let imported = import_file(&path)
             .unwrap_or_else(|error| panic!("{} didn't import: {error}", path.display()));
         let mut summary = imported.scene.describe();

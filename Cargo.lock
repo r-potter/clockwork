@@ -519,6 +519,7 @@ dependencies = [
  "clockwork-assets",
  "clockwork-diagnostics",
  "clockwork-scene",
+ "criterion",
  "glam",
  "gltf",
  "image",
