@@ -8,7 +8,7 @@ use gltf::Semantic;
 use gltf::accessor::{Accessor, Dimensions};
 use gltf::mesh::Mode;
 
-use crate::accessors::{COLOR, FLOAT_VEC3, INDEX, UV, accessor_problem};
+use crate::accessors::{COLOR, FLOAT_VEC3, FLOAT_VEC4, INDEX, UV, accessor_problem};
 use crate::geometry::{
     fan_to_list, first_index_out_of_range, sequential_indices, strip_to_list, with_flat_normals,
     with_tangents,
@@ -36,7 +36,11 @@ pub(crate) fn convert_mesh(
                 (id, materials.normal_uvs(id))
             };
             match convert_primitive(&primitive, buffers, material) {
-                Ok((submesh, generated)) => {
+                Ok(ConvertedPrimitive {
+                    submesh,
+                    generated,
+                    skipped,
+                }) => {
                     let uv_sets = submesh.vertices.uvs.len();
                     let missing_uv_sets = materials
                         .uv_sets(submesh.material)
@@ -60,9 +64,11 @@ pub(crate) fn convert_mesh(
                                 format!("since the submesh has no TEXCOORD_{uv_set}, so {effect}");
                             (feature, reason)
                         });
-                    for (feature, reason) in
-                        unused_parts(&primitive).into_iter().chain(missing_uv_sets)
-                    {
+                    let skipped = unused_parts(&primitive)
+                        .into_iter()
+                        .chain(missing_uv_sets)
+                        .chain(skipped);
+                    for (feature, reason) in skipped {
                         report.issues.push(ImportIssue {
                             location: location.clone(),
                             name: None,
@@ -100,22 +106,22 @@ pub(crate) fn convert_mesh(
 
 /// The parts of `primitive` that its submesh leaves out, each with why,
 /// written to follow a comma: the attributes the engine doesn't use, and
-/// its morph targets.
+/// its morph targets. Whether its `TANGENT` is used depends on its
+/// material, so [`convert_primitive`] reports it.
 fn unused_parts(primitive: &gltf::Primitive<'_>) -> Vec<(SkippedFeature, String)> {
     let uv_sets = u32::try_from(uv_set_accessors(primitive).len()).expect("it's small");
     let mut parts: Vec<(SkippedFeature, String)> = primitive
         .attributes()
         .filter_map(|(semantic, _)| {
             let reason = match &semantic {
-                Semantic::Positions | Semantic::Normals | Semantic::Colors(0) => return None,
+                Semantic::Positions
+                | Semantic::Normals
+                | Semantic::Tangents
+                | Semantic::Colors(0) => return None,
                 Semantic::TexCoords(set) if *set < uv_sets => return None,
                 Semantic::TexCoords(_) => format!(
                     "since there's no TEXCOORD_{uv_sets}, and glTF numbers UV sets without gaps"
                 ),
-                Semantic::Tangents => {
-                    "since a file's tangents aren't kept yet, and are generated where a normal map needs them"
-                        .to_owned()
-                }
                 Semantic::Colors(_) => "since only COLOR_0 is used".to_owned(),
                 Semantic::Joints(_) | Semantic::Weights(_) => {
                     "since skins aren't imported".to_owned()
@@ -144,12 +150,26 @@ fn uv_set_accessors<'a>(primitive: &gltf::Primitive<'a>) -> Vec<gltf::Accessor<'
     accessors
 }
 
+/// A primitive converted to a submesh, with what converting it generated
+/// and left out.
+struct ConvertedPrimitive {
+    /// The submesh.
+    submesh: Submesh,
+    /// What was generated, in order.
+    generated: Vec<GeneratedData>,
+    /// What was left out of the submesh, each with why, written to follow
+    /// a comma.
+    skipped: Vec<(SkippedFeature, String)>,
+}
+
 /// Converts `primitive` to a submesh of indexed triangles (R5), with flat
-/// normals if it has none, and MikkTSpace tangents if its material has a
-/// normal texture (R6), which are returned as generated, in order. A
-/// submesh without the UV set the normal texture reads gets no tangents,
-/// and [`convert_mesh`] reports the normal texture as skipped for it, as it
-/// does any texture read at a UV set the submesh lacks. Its material's ID,
+/// normals if it has none (R6), which are returned as generated. If its
+/// material has a normal texture, the submesh keeps the primitive's
+/// tangents, or gets MikkTSpace tangents, returned as generated, if it has
+/// none it can keep (R6). A `TANGENT` the submesh doesn't keep is returned
+/// as skipped. A submesh without the UV set the normal texture reads gets
+/// no tangents, and [`convert_mesh`] reports the normal texture as skipped
+/// for it, as it does any texture read at a UV set the submesh lacks. Its material's ID,
 /// and the UV set and transform of its normal texture, if any, are asked
 /// of `material` only once it's converted, so a skipped primitive's
 /// material isn't converted.
@@ -165,7 +185,7 @@ fn convert_primitive(
     primitive: &gltf::Primitive<'_>,
     buffers: &[Vec<u8>],
     material: impl FnOnce() -> (MaterialId, Option<(u32, Option<UvTransform>)>),
-) -> Result<(Submesh, Vec<GeneratedData>), String> {
+) -> Result<ConvertedPrimitive, String> {
     let mode = primitive.mode();
     if !matches!(
         mode,
@@ -326,27 +346,55 @@ fn convert_primitive(
         return Err("since a COLOR_0 isn't finite".to_owned());
     }
 
+    let (material, normal_uvs) = material();
+    let mut generated = Vec::new();
+    let mut skipped = Vec::new();
+    // A submesh without the normal texture's UV set is shaded without it,
+    // so it needs no tangents.
+    let has_normal_texture = normal_uvs.is_some();
+    let normal_uvs = normal_uvs.and_then(|(set, transform)| {
+        let set = usize::try_from(set).ok()?;
+        (set < uvs.len()).then_some((set, transform))
+    });
+    let tangent_feature = || SkippedFeature::Attribute {
+        name: "TANGENT".to_owned(),
+    };
+    let mut tangents = None;
+    if let Some(tangent) = primitive.get(&Semantic::Tangents) {
+        if normal_uvs.is_some() {
+            let read = || reader.read_tangents().map(|values| values.map(Vec4::from));
+            match file_tangents(&tangent, !normals.is_empty(), count, buffers, read) {
+                Ok(values) => tangents = Some(values),
+                Err(reason) => skipped.push((
+                    tangent_feature(),
+                    format!("{reason}, so tangents are generated"),
+                )),
+            }
+        } else {
+            let reason = if has_normal_texture {
+                "since its material's normal map isn't used on this submesh"
+            } else {
+                "since its material has no normal map to use it with"
+            };
+            skipped.push((tangent_feature(), reason.to_owned()));
+        }
+    }
+
     let vertices = Vertices {
         positions,
         normals,
-        tangents: None,
+        tangents,
         uvs,
         colors,
     };
-    let (material, normal_uvs) = material();
-    let mut generated = Vec::new();
     let (mut vertices, mut indices) = (vertices, indices);
     if vertices.normals.is_empty() {
         (vertices, indices) = with_flat_normals(&vertices, &indices);
         generated.push(GeneratedData::FlatNormals);
     }
-    // A submesh without the normal texture's UV set is shaded without it,
-    // so it needs no tangents.
-    let normal_uvs = normal_uvs.and_then(|(set, transform)| {
-        let set = usize::try_from(set).ok()?;
-        (set < vertices.uvs.len()).then_some((set, transform))
-    });
-    if let Some((set, transform)) = normal_uvs {
+    if let Some((set, transform)) = normal_uvs
+        && vertices.tangents.is_none()
+    {
         (vertices, indices) = with_tangents(&vertices, &indices, set, transform.as_ref());
         generated.push(GeneratedData::Tangents);
     }
@@ -357,8 +405,79 @@ fn convert_primitive(
         double_sided: primitive.material().double_sided(),
         bounds,
     };
-    Ok((submesh, generated))
+    Ok(ConvertedPrimitive {
+        submesh,
+        generated,
+        skipped,
+    })
 }
+
+/// The values of a primitive's `TANGENT`, `accessor`, which the reader
+/// gives as `read`, if the submesh can keep them: the primitive must have
+/// normals, as glTF says to ignore tangents without them, and the values
+/// must be readable, `count` of them, as the primitive has vertices,
+/// finite, with a direction, and with a `w` of ±1, as glTF requires. Each
+/// `w` is made exactly ±1, and the directions are kept as they are.
+///
+/// # Errors
+///
+/// Returns why they're skipped, written to follow a comma.
+fn file_tangents<I: Iterator<Item = Vec4>>(
+    accessor: &Accessor<'_>,
+    has_normals: bool,
+    count: usize,
+    buffers: &[Vec<u8>],
+    read: impl FnOnce() -> Option<I>,
+) -> Result<Vec<Vec4>, String> {
+    if !has_normals {
+        return Err(
+            "since the primitive has no NORMAL, and glTF says to ignore TANGENT without one"
+                .to_owned(),
+        );
+    }
+    let index = accessor.index();
+    if is_all_zeros(accessor) {
+        return Err(format!(
+            "since /accessors/{index} has no data, so it's all zeros, which aren't directions"
+        ));
+    }
+    if let Some(problem) = accessor_problem(accessor, FLOAT_VEC4, buffers) {
+        return Err(format!("since /accessors/{index} {problem}"));
+    }
+    if accessor.count() != count {
+        return Err(format!(
+            "since it has {} values, but POSITION has {count}",
+            accessor.count()
+        ));
+    }
+    let tangents = values("TANGENT", accessor, Vec4::ZERO, read())?;
+    if !tangents.iter().all(|tangent| tangent.is_finite()) {
+        return Err("since a value isn't finite".to_owned());
+    }
+    // A zero direction or a `w` of 0 leaves a normal map with no tangent or
+    // no bitangent to shade with. A `w` a rounding away from ±1 is taken as
+    // its sign, so the renderer can rely on ±1.
+    if tangents
+        .iter()
+        .any(|tangent| tangent.truncate() == Vec3::ZERO)
+    {
+        return Err("since a tangent has no direction".to_owned());
+    }
+    if tangents
+        .iter()
+        .any(|tangent| (tangent.w.abs() - 1.0).abs() > W_TOLERANCE)
+    {
+        return Err("since a w isn't ±1, as glTF requires".to_owned());
+    }
+    Ok(tangents
+        .into_iter()
+        .map(|tangent| tangent.with_w(tangent.w.signum()))
+        .collect())
+}
+
+/// How far a file's tangent's `w` may be from ±1, as a writer's rounding
+/// might put it, and still be taken as its sign.
+const W_TOLERANCE: f32 = 1e-3;
 
 /// Whether `accessor` has no data, neither a buffer view nor a sparse
 /// substitution, which glTF defines as all zeros, and which the `gltf`
@@ -619,9 +738,6 @@ mod tests {
             issues(&imported),
             [
                 format!("{location} attribute _BATCHID, since the engine doesn't use it"),
-                format!(
-                    "{location} attribute TANGENT, since a file's tangents aren't kept yet, and are generated where a normal map needs them"
-                ),
                 format!("{location} attribute COLOR_1, since only COLOR_0 is used"),
                 format!(
                     "{location} attribute TEXCOORD_3, since there's no TEXCOORD_2, and glTF numbers UV sets without gaps"
@@ -629,6 +745,9 @@ mod tests {
                 format!("{location} attribute JOINTS_0, since skins aren't imported"),
                 format!("{location} attribute WEIGHTS_0, since skins aren't imported"),
                 format!("{location} morph targets, since scenes are static until the ECS"),
+                format!(
+                    "{location} attribute TANGENT, since its material has no normal map to use it with"
+                ),
             ]
         );
     }
@@ -789,6 +908,122 @@ mod tests {
                 "/meshes/0/primitives/1: skipped material's normalTexture, since the submesh has \
                  no TEXCOORD_1, so the submesh is shaded without its normal map, and has no \
                  tangents",
+            ]
+        );
+    }
+
+    /// A normal-mapped submesh keeps its primitive's tangents, with each
+    /// `w` a rounding away from ±1 made ±1. A `TANGENT` it can't keep,
+    /// since the primitive has no normals, or it has no data, can't be
+    /// read, has the wrong count, isn't finite, has a tangent with no
+    /// direction, or has a `w` that isn't ±1, is reported as skipped, and
+    /// tangents are generated in its place. One whose normal texture is
+    /// skipped doesn't keep its `TANGENT` either (R6).
+    #[test]
+    fn file_tangents_are_kept() {
+        let (mut gltf, position, normal) = quad();
+        let uv = gltf.accessor(
+            &[[0.0_f32, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            FLOAT,
+            "VEC2",
+        );
+        let file = [0.0_f32, 1.0, 0.0, -1.0];
+        let tangent = gltf.accessor(&[file; 4], FLOAT, "VEC4");
+        let no_data = gltf.push(
+            "accessors",
+            json!({ "componentType": FLOAT, "count": 4, "type": "VEC4" }),
+        );
+        let vec3 = gltf.accessor(&[[0.0_f32, 1.0, 0.0]; 4], FLOAT, "VEC3");
+        let three = gltf.accessor(&[file; 3], FLOAT, "VEC4");
+        let infinite = gltf.accessor(&[[f32::INFINITY, 0.0, 0.0, 1.0]; 4], FLOAT, "VEC4");
+        let no_direction = gltf.accessor(&[[0.0_f32, 0.0, 0.0, 1.0]; 4], FLOAT, "VEC4");
+        let zero_w = gltf.accessor(&[[0.0_f32, 1.0, 0.0, 0.0]; 4], FLOAT, "VEC4");
+        let rounded = gltf.accessor(&[[0.0_f32, 1.0, 0.0, -0.9999]; 4], FLOAT, "VEC4");
+        let image = gltf.white_image();
+        let texture = gltf.texture(image);
+        gltf.push(
+            "materials",
+            json!({ "normalTexture": { "index": texture } }),
+        );
+        gltf.push(
+            "materials",
+            json!({ "normalTexture": { "index": texture, "texCoord": 1 } }),
+        );
+        let primitive = |tangent: usize, has_normals: bool, material: usize| {
+            let mut attributes =
+                json!({ "POSITION": position, "TEXCOORD_0": uv, "TANGENT": tangent });
+            if has_normals {
+                attributes["NORMAL"] = json!(normal);
+            }
+            json!({ "attributes": attributes, "material": material, "mode": 6 })
+        };
+        let imported = import_mesh(
+            &mut gltf,
+            json!([
+                primitive(tangent, true, 0),
+                primitive(tangent, false, 0),
+                primitive(no_data, true, 0),
+                primitive(vec3, true, 0),
+                primitive(three, true, 0),
+                primitive(infinite, true, 0),
+                primitive(tangent, true, 1),
+                primitive(no_direction, true, 0),
+                primitive(zero_w, true, 0),
+                primitive(rounded, true, 0),
+            ]),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let submeshes = &imported.scene.meshes[0].submeshes;
+        assert_eq!(
+            submeshes[0].vertices.tangents,
+            Some(vec![Vec4::from(file); 4])
+        );
+        let generated = Some(vec![Vec4::new(1.0, 0.0, 0.0, 1.0); 4]);
+        for submesh in &submeshes[1..6] {
+            assert_eq!(submesh.vertices.tangents, generated);
+        }
+        assert_eq!(submeshes[6].vertices.tangents, None);
+        for submesh in &submeshes[7..9] {
+            assert_eq!(submesh.vertices.tangents, generated);
+        }
+        assert_eq!(
+            submeshes[9].vertices.tangents,
+            Some(vec![Vec4::from(file); 4])
+        );
+        let skipped = "skipped attribute TANGENT, since";
+        let generated = "so tangents are generated";
+        assert_eq!(
+            issues(&imported),
+            [
+                format!(
+                    "/meshes/0/primitives/1: {skipped} the primitive has no NORMAL, and glTF says to ignore TANGENT without one, {generated}"
+                ),
+                "/meshes/0/primitives/1: generated flat normals".to_owned(),
+                "/meshes/0/primitives/1: generated tangents".to_owned(),
+                format!(
+                    "/meshes/0/primitives/2: {skipped} /accessors/{no_data} has no data, so it's all zeros, which aren't directions, {generated}"
+                ),
+                "/meshes/0/primitives/2: generated tangents".to_owned(),
+                format!(
+                    "/meshes/0/primitives/3: {skipped} /accessors/{vec3} is FLOAT VEC3, which glTF doesn't allow there, {generated}"
+                ),
+                "/meshes/0/primitives/3: generated tangents".to_owned(),
+                format!(
+                    "/meshes/0/primitives/4: {skipped} it has 3 values, but POSITION has 4, {generated}"
+                ),
+                "/meshes/0/primitives/4: generated tangents".to_owned(),
+                format!("/meshes/0/primitives/5: {skipped} a value isn't finite, {generated}"),
+                "/meshes/0/primitives/5: generated tangents".to_owned(),
+                "/meshes/0/primitives/6: skipped material's normalTexture, since the submesh has no TEXCOORD_1, so the submesh is shaded without its normal map, and has no tangents".to_owned(),
+                format!(
+                    "/meshes/0/primitives/6: {skipped} its material's normal map isn't used on this submesh"
+                ),
+                format!("/meshes/0/primitives/7: {skipped} a tangent has no direction, {generated}"),
+                "/meshes/0/primitives/7: generated tangents".to_owned(),
+                format!(
+                    "/meshes/0/primitives/8: {skipped} a w isn't ±1, as glTF requires, {generated}"
+                ),
+                "/meshes/0/primitives/8: generated tangents".to_owned(),
             ]
         );
     }
