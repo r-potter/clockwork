@@ -1,0 +1,20 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"NormalTangentMirrorTest\")"
+---
+nodes:
+  0 "NormalTangentTest_low" mesh 0
+meshes:
+  0 "NormalTangentTest_low"
+    submesh 0: material 0, 2770 vertices, 5240 triangles, 1 UV set, tangents, double-sided, bounds (-1.4246, -1.2000, -0.0100)..(1.4139, 1.0468, 0.0805)
+materials:
+  0 "Material": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000), occlusion 1.0000 image 1 r
+images:
+  0 "NormalTangentMirrorTest_BaseColor.png" 2048x2048 rgba8
+  1 "NormalTangentMirrorTest_OcclusionRoughnessMetallic.png" 2048x2048 rgba8
+  2 "NormalTangentMirrorTest_Normal.png" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-1.4246, -1.2000, -0.0100)..(1.4139, 1.0468, 0.0805)
+report:
+  (empty)

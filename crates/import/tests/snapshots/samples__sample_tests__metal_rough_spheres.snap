@@ -1,0 +1,32 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"MetalRoughSpheres\")"
+---
+nodes:
+  0 at (0.0000, 0.0000, 0.0000) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (0.4000, 0.4000, 0.4000)
+    1 mesh 0
+    2 mesh 1
+    3 mesh 2
+    4 mesh 3
+    5 mesh 4
+meshes:
+  0 "Spheres"
+    submesh 0: material 0, 36590 vertices, 71696 triangles, 1 UV set, bounds (-12.1866, -1.0000, -12.3594)..(11.8747, 9.0000, 10.9699)
+  1 "Spheres.001"
+    submesh 0: material 0, 62664 vertices, 122880 triangles, 1 UV set, bounds (5.0000, -1.0000, -7.0000)..(10.0000, 9.0000, 10.0000)
+  2 "Spheres.002"
+    submesh 0: material 0, 62664 vertices, 122880 triangles, 1 UV set, bounds (-1.0000, -1.0000, -7.0000)..(4.0000, 9.0000, 10.0000)
+  3 "Spheres.003"
+    submesh 0: material 0, 62664 vertices, 122880 triangles, 1 UV set, bounds (-7.0000, -1.0000, -7.0000)..(-2.0000, 9.0000, 10.0000)
+  4 "Spheres.004"
+    submesh 0: material 0, 31332 vertices, 61440 triangles, 1 UV set, bounds (-10.0000, -1.0000, -7.0000)..(-8.0000, 9.0000, 10.0000)
+materials:
+  0: diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min nearest mip linear wrap clamp clamp, metallic 1.0000 image 1 b sampler mag linear min nearest mip linear wrap clamp clamp, roughness 1.0000 image 1 g sampler mag linear min nearest mip linear wrap clamp clamp
+images:
+  0 "Spheres_BaseColor.png" 1024x1024 rgba8
+  1 "Spheres_MetalRough.png" 1024x1024 rgba8
+cameras:
+lights:
+bounds: (-4.8746, -4.9438, -3.6000)..(4.7499, 4.3880, 0.4000)
+report:
+  (empty)

@@ -1,0 +1,21 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"NormalTangentTest\")"
+---
+nodes:
+  0
+    1 mesh 0
+meshes:
+  0 "NormalTangentTest_low"
+    submesh 0: material 0, 3983 vertices, 7774 triangles, 1 UV set, tangents, double-sided, bounds (-1.1100, -1.2000, -0.0100)..(1.1100, 0.9500, 0.0805)
+materials:
+  0: diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min nearest mip linear wrap repeat repeat, metallic 1.0000 image 1 b sampler mag linear min nearest mip linear wrap repeat repeat, roughness 1.0000 image 1 g sampler mag linear min nearest mip linear wrap repeat repeat, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min nearest mip linear wrap repeat repeat, occlusion 1.0000 image 1 r sampler mag linear min nearest mip linear wrap repeat repeat
+images:
+  0 "NormalTangentTest_BaseColor.png" 2048x2048 rgba8
+  1 "NormalTangentTest_OcclusionRoughnessMetallic.png" 2048x2048 rgba8
+  2 "NormalTangentTest_Normal.png" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-1.1100, -1.2000, -0.0100)..(1.1100, 0.9500, 0.0805)
+report:
+  /meshes/0/primitives/0: generated tangents
