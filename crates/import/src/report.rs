@@ -136,6 +136,24 @@ pub enum SkippedFeature {
     /// An image, such as one no imported material reads, or one that can't
     /// be decoded, so textures that read it use their inputs' constants.
     Image,
+    /// A texture with no source the importer can read, so the inputs that
+    /// read it use their constants.
+    Texture,
+    /// A texture's source in an extension the importer doesn't support,
+    /// such as `KHR_texture_basisu`, in place of which its core source is
+    /// read.
+    TextureSource {
+        /// The extension's name.
+        extension: String,
+    },
+    /// A material's texture, on one submesh, such as one read at a UV set
+    /// the submesh doesn't have, so the inputs that read it use their
+    /// constants on that submesh.
+    MaterialTexture {
+        /// The texture info's path within the material, such as
+        /// `pbrMetallicRoughness/baseColorTexture`.
+        path: String,
+    },
     /// A material's value, such as a factor outside the range glTF gives
     /// it, so glTF's default is used in its place.
     MaterialValue {
@@ -157,6 +175,9 @@ impl fmt::Display for SkippedFeature {
             Self::Scene => write!(f, "scene"),
             Self::Transform => write!(f, "transform"),
             Self::Image => write!(f, "image"),
+            Self::Texture => write!(f, "texture"),
+            Self::TextureSource { extension } => write!(f, "{extension} source"),
+            Self::MaterialTexture { path } => write!(f, "material's {path}"),
             Self::MaterialValue { name } => write!(f, "{name}"),
         }
     }
