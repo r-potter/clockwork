@@ -11,6 +11,7 @@
 mod check;
 mod lavapipe;
 mod prerequisites;
+mod samples;
 #[path = "../../crates/rhi/build/slangc.rs"]
 mod slangc;
 mod virtual_displays;
@@ -59,6 +60,10 @@ enum Command {
     /// Linux: build lavapipe, Mesa's CPU Vulkan driver, from the pinned
     /// commit, in target/lavapipe/. Does nothing if it's already built.
     Lavapipe,
+    /// Fetch the Khronos glTF sample models the importer is tested against,
+    /// from the pinned commit, into target/samples/. Does nothing if they're
+    /// already fetched.
+    Samples,
 }
 
 /// Runs the task named on the command line.
@@ -84,6 +89,7 @@ fn main() -> Result<()> {
             },
         ),
         Command::Lavapipe => lavapipe::build(&workspace_root()),
+        Command::Samples => samples::fetch(&workspace_root()),
     }
 }
 
@@ -215,6 +221,14 @@ mod tests {
     fn lavapipe_parses() {
         let cli = Cli::try_parse_from(["xtask", "lavapipe"]).unwrap();
         assert_eq!(cli.command, Command::Lavapipe);
+    }
+
+    /// `cargo xtask samples` selects fetching the samples, which takes no
+    /// options.
+    #[test]
+    fn samples_parses() {
+        let cli = Cli::try_parse_from(["xtask", "samples"]).unwrap();
+        assert_eq!(cli.command, Command::Samples);
     }
 
     /// A task is required: running with none is an error, not a silent pass.

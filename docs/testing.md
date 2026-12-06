@@ -164,6 +164,19 @@ The pin is `PIN` in `xtask/src/lavapipe.rs`: a full commit hash, its date, and, 
 
 `cargo xtask` is an alias (in `.cargo/config.toml`) for running the `xtask` crate, the repository's developer tooling. The repository is a Cargo workspace of the engine's crates, the `clockwork` application at its root, and `xtask` (ADR 0006). Every package but `xtask` is a default member, so plain `cargo build`, `cargo run` and `cargo test` act on the whole engine, and `cargo test -p clockwork-gpu-memory` on one crate.
 
+### Samples
+
+The glTF importer is tested against models from Khronos' [`glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets) repository (R14 in [design 0004](design/0004-importers.md)). They have licences of their own, so they're fetched rather than checked in.
+
+`cargo xtask samples` fetches them from a pinned commit, the same way in CI and locally:
+1. It fetches the pinned commit alone, without the repository's history, and with only each listed model's `glTF` form, its plain JSON with separate buffers and images, and its licence. That's about 75 MB, most of it Sponza and DamagedHelmet. It needs Git 2.35 or later, for `git sparse-checkout set --no-cone`.
+2. It checks out the files byte for byte, whatever Git's line-ending settings, so they're the same on Windows as on Linux.
+3. It checks every model is there, removes Git's own files, and leaves the models in `target/samples/Models/<model>/glTF/`.
+
+Running it again does nothing, unless the pin or the list of models has changed since, in which case it fetches them again from scratch. `cargo clean` removes them. The pin and the models are `COMMIT` and `MODELS` in `xtask/src/samples.rs`.
+
+To move the pin, choose a commit on the repository's `main` branch, run `cargo xtask samples`, and review every snapshot that changes as you would a change to the importer.
+
 ### Lints
 
 `Cargo.toml` sets these lints for the whole workspace (R13, and ADR 0006):
