@@ -1,0 +1,18 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"BoxInterleaved\")"
+---
+nodes:
+  0 at (0.0000, 0.0000, 0.0000) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000)
+    1 mesh 0
+meshes:
+  0 "Mesh"
+    submesh 0: material 0, 24 vertices, 12 triangles, 0 UV sets, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+materials:
+  0: diffuse_color (0.8000, 0.0000, 0.0000), metallic 1.0000, roughness 1.0000
+images:
+cameras:
+lights:
+bounds: (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+report:
+  (empty)

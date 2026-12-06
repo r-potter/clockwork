@@ -1,0 +1,19 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"BoxTextured\")"
+---
+nodes:
+  0 at (0.0000, 0.0000, 0.0000) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000)
+    1 mesh 0
+meshes:
+  0 "Mesh"
+    submesh 0: material 0, 24 vertices, 12 triangles, 1 UV set, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+materials:
+  0 "Texture": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min nearest mip linear wrap repeat repeat, roughness 1.0000
+images:
+  0 "CesiumLogoFlat.png" 256x256 rgba8
+cameras:
+lights:
+bounds: (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+report:
+  (empty)

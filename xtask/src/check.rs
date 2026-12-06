@@ -19,7 +19,7 @@ use xshell::Shell;
 use crate::slangc::Platform;
 use crate::virtual_displays::{self, VirtualDisplays};
 use crate::window_systems::{self, SmokeRun, WindowSystem};
-use crate::{lavapipe, prerequisites};
+use crate::{lavapipe, prerequisites, samples};
 
 /// What `cargo xtask check` was asked to check.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -36,6 +36,9 @@ pub(crate) struct Options {
     /// lavapipe alone, requiring the capabilities it has rather than all of
     /// them.
     pub lavapipe: bool,
+    /// Also run the `sample_tests`, on the glTF samples `cargo xtask
+    /// samples` fetches.
+    pub samples: bool,
 }
 
 impl Options {
@@ -241,6 +244,23 @@ pub(crate) fn steps(
         ],
     ));
     steps.push(tests);
+    if options.samples {
+        // The sample tests are ignored, since they need the samples
+        // fetched, so they're asked for by name. The name matches any test
+        // whose path contains it, such as a `gpu_tests::downsample_tests`
+        // module's, so without `--gpu`, GPU tests are skipped as above.
+        let mut args = vec![
+            "test",
+            "--workspace",
+            "--",
+            "--include-ignored",
+            "sample_tests",
+        ];
+        if !options.gpu {
+            args.extend(["--skip", "gpu_tests"]);
+        }
+        steps.push(Step::cargo("sample tests", &args));
+    }
     if options.wants_smoke_runs() {
         steps.extend(
             smoke_runs
@@ -286,7 +306,8 @@ fn default_members(metadata: &str) -> Result<Vec<String>> {
 /// # Errors
 ///
 /// Returns an error if the options don't apply to this platform, if the
-/// virtual displays don't start, if a window system has no display for its
+/// virtual displays don't start, if `--samples` asks for samples that
+/// aren't fetched, if a window system has no display for its
 /// smoke run, if a prerequisite is missing, or if any check fails, naming the
 /// check.
 pub(crate) fn run(root: &Path, options: Options) -> Result<()> {
@@ -309,6 +330,11 @@ pub(crate) fn run(root: &Path, options: Options) -> Result<()> {
     } else {
         None
     };
+    // Checked first too, so that missing samples fail at once, not after
+    // the build and the other tests.
+    if options.samples {
+        samples::check_fetched(&root.join("target"))?;
+    }
     // Started and decided first, so that a missing display fails at once,
     // not after the tests. The virtual displays are stopped when `displays`
     // is dropped, on return.
@@ -373,6 +399,7 @@ mod tests {
         no_window: false,
         virtual_displays: false,
         lavapipe: false,
+        samples: false,
     };
 
     /// `--gpu --no-window`.
@@ -381,6 +408,7 @@ mod tests {
         no_window: true,
         virtual_displays: false,
         lavapipe: false,
+        samples: false,
     };
 
     /// `--gpu --lavapipe`.
@@ -718,6 +746,59 @@ mod tests {
         assert_ne!(missing, METADATA);
         assert!(default_members(&missing).is_err());
         assert!(default_members("not JSON").is_err());
+    }
+
+    /// `--samples` runs the ignored sample tests, by their modules' name,
+    /// after the other tests, and only those.
+    #[test]
+    fn samples_run_after_the_other_tests() {
+        let options = Options {
+            samples: true,
+            ..Options::default()
+        };
+        let names = names_for(options);
+        assert_eq!(
+            names[names.len() - 2..],
+            ["tests without a GPU", "sample tests"]
+        );
+        let args = step_for(options, "sample tests").args;
+        assert_eq!(args[0], "test");
+        // GPU tests whose names happen to contain the filter are skipped,
+        // as in the other tests without `--gpu`.
+        assert!(ends_with(
+            &args,
+            &[
+                "--",
+                "--include-ignored",
+                "sample_tests",
+                "--skip",
+                "gpu_tests"
+            ]
+        ));
+        assert!(!names_for(Options::default()).contains(&"sample tests".to_owned()));
+    }
+
+    /// With `--gpu --samples`, the sample tests run before the smoke runs,
+    /// which come last, and GPU tests aren't skipped from them.
+    #[test]
+    fn samples_run_before_the_smoke_runs() {
+        let options = Options {
+            samples: true,
+            ..GPU
+        };
+        let names = names_for(options);
+        let samples = names
+            .iter()
+            .position(|name| name == "sample tests")
+            .unwrap();
+        assert_eq!(names[samples - 1], "tests, including GPU tests");
+        // With a GPU, GPU tests that match the filter may run.
+        let args = step_for(options, "sample tests").args;
+        assert!(
+            ends_with(&args, &["--include-ignored", "sample_tests"]),
+            "{args:?}"
+        );
+        assert!(names[samples + 1].starts_with("smoke run"), "{names:?}");
     }
 
     /// `--virtual-displays` is for Linux only.

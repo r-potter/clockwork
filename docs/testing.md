@@ -61,7 +61,8 @@ If none has it, the build fails with a message naming all three. Changing `SLANG
 5. **Each crate on its own:** `cargo check --package <crate>`, then the same with `--all-targets`, for the engine's crates and the application (the workspace's default members). A workspace build turns on, for each dependency, every feature any crate asks for, so a crate can build there and fail on its own, as in `cargo test --package <crate>`. Dev-dependencies' features apply only to builds with tests, hence the build without them first. Fix a failure by asking for the feature in the crate that needs it, or on the workspace dependency.
 6. **Benchmarks that need no GPU, once:** `cargo test` with each by name (`--bench allocator --bench compile`), which runs each benchmark once, untimed, in debug, so one whose setup stops working fails the check (see "Benchmarks" below).
 7. **Tests that need no GPU:** `cargo test --workspace -- --skip gpu_tests`. With `--gpu`, every tier instead (see "GPU tests" below).
-8. **Smoke runs**, with `--gpu` only: the application in a window under each window system (see "Smoke runs" below).
+8. **Sample tests**, with `--samples` only: `cargo test --workspace -- --include-ignored sample_tests --skip gpu_tests`, without `--skip gpu_tests` with `--gpu` (see "Samples" below).
+9. **Smoke runs**, with `--gpu` only: the application in a window under each window system (see "Smoke runs" below).
 
 Options:
 
@@ -71,6 +72,7 @@ Options:
 | `--no-window` | With `--gpu`: leave out the smoke runs, on purpose, for example over SSH. |
 | `--virtual-displays` | Linux, with `--gpu`: run the smoke runs on virtual displays, so they work with no desktop session (see "Virtual displays" below). |
 | `--lavapipe` | Linux, with `--gpu`: run the GPU tests and smoke runs on the pinned lavapipe alone, requiring only the capabilities it has (see "Lavapipe" below). This is how CI runs them. |
+| `--samples` | Run the sample tests too, on the glTF samples `cargo xtask samples` fetches (see "Samples" below). If they aren't fetched, the check fails at once, saying so. |
 
 Run `cargo xtask check --gpu` before asking for review on a machine with a GPU, in a desktop session, and say in the review which machine and window systems it passed on.
 
@@ -174,6 +176,21 @@ The glTF importer is tested against models from Khronos' [`glTF-Sample-Assets`](
 3. It checks every model is there, removes Git's own files, and leaves the models in `target/samples/Models/<model>/glTF/`.
 
 Running it again does nothing, unless the pin or the list of models has changed since, in which case it fetches them again from scratch. `cargo clean` removes them. The pin and the models are `COMMIT` and `MODELS` in `xtask/src/samples.rs`.
+
+#### Sample tests
+
+The tests that import the samples are in modules named `sample_tests`, so far in `crates/import/tests/samples.rs`. Each imports one model and checks a [snapshot](#snapshot-tests) of its scene, from `Scene::describe`, and of its import report. Review a changed one as you would any snapshot: it's what the importer now makes of a real file.
+
+Each is `#[ignore = "needs cargo xtask samples"]`, so plain `cargo test`, and `cargo xtask check` without `--samples`, list them as ignored and pass on a checkout without the samples. `cargo xtask check --samples` runs them. To run them yourself:
+
+```
+cargo xtask samples
+cargo test -p clockwork-import --test samples -- --include-ignored sample_tests
+```
+
+Run without the samples, they fail, saying how to fetch them, rather than passing. Add a test for a new model to the `sample_tests!` list in `samples.rs`, and the model to `MODELS` in `xtask/src/samples.rs`.
+
+#### Moving the samples' pin
 
 To move the pin, choose a commit on the repository's `main` branch, run `cargo xtask samples`, and review every snapshot that changes as you would a change to the importer.
 

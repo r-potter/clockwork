@@ -522,6 +522,7 @@ dependencies = [
  "glam",
  "gltf",
  "image",
+ "insta",
  "percent-encoding",
  "proptest",
  "serde_json",

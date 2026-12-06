@@ -123,6 +123,20 @@ fn is_fetched(layout: &Layout) -> bool {
     fs::read_to_string(layout.stamp()).is_ok_and(|contents| contents == stamp_contents())
 }
 
+/// Checks that [`fetch`] has fetched the current models into the Cargo
+/// target directory `target_dir`, for `--samples`.
+///
+/// # Errors
+///
+/// Returns an error, saying to run `cargo xtask samples`, if they aren't
+/// there, or are from another commit, or another list of models.
+pub(crate) fn check_fetched(target_dir: &Path) -> Result<()> {
+    if !is_fetched(&Layout::new(target_dir)) {
+        bail!("the glTF samples at {COMMIT} aren't fetched. Run `cargo xtask samples` first.");
+    }
+    Ok(())
+}
+
 /// Fetches the models at [`COMMIT`] into the workspace at `root`, unless
 /// they're already fetched.
 ///
@@ -273,5 +287,13 @@ mod tests {
         for model in MODELS {
             assert!(stamp.lines().any(|line| line == *model), "{stamp}");
         }
+    }
+
+    /// Without a stamp, the samples aren't fetched, and `--samples` fails
+    /// at once, saying how to fetch them.
+    #[test]
+    fn missing_samples_say_how_to_fetch_them() {
+        let err = check_fetched(Path::new("no such directory")).unwrap_err();
+        assert!(err.to_string().contains("cargo xtask samples"), "{err}");
     }
 }
