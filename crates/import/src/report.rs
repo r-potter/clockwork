@@ -163,6 +163,9 @@ pub enum SkippedFeature {
         /// The value's name in the file, such as `metallicFactor`.
         name: String,
     },
+    /// A camera, such as one with a value outside the range glTF gives
+    /// it, so the nodes that place it have none.
+    Camera,
 }
 
 impl fmt::Display for SkippedFeature {
@@ -183,6 +186,7 @@ impl fmt::Display for SkippedFeature {
             Self::MaterialTexture { path } => write!(f, "material's {path}"),
             Self::TextureTransform => write!(f, "texture transform"),
             Self::MaterialValue { name } => write!(f, "{name}"),
+            Self::Camera => write!(f, "camera"),
         }
     }
 }

@@ -26,7 +26,7 @@ pub(crate) struct Hierarchy {
 /// a file with no scene is reported. Only the imported hierarchy is
 /// checked, so a skipped part of the file can't fail the import. Nodes
 /// have no meshes, cameras or lights yet: they're added as those are
-/// imported.
+/// converted.
 ///
 /// # Errors
 ///
