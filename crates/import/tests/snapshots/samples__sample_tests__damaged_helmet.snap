@@ -1,0 +1,22 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"DamagedHelmet\")"
+---
+nodes:
+  0 "node_damagedHelmet_-6514" at (0.0000, 0.0000, 0.0000) rotated (0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) mesh 0
+meshes:
+  0 "mesh_helmet_LP_13930damagedHelmet"
+    submesh 0: material 0, 14556 vertices, 15452 triangles, 1 UV set, tangents, bounds (-0.9475, -1.1872, -0.9010)..(0.9425, 0.8128, 0.9010)
+materials:
+  0 "Material_MR": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, emissive_color (1.0000, 1.0000, 1.0000) image 4 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000), occlusion 1.0000 image 3 r
+images:
+  0 "Default_albedo.jpg" 2048x2048 rgba8
+  1 "Default_metalRoughness.jpg" 2048x2048 rgba8
+  2 "Default_normal.jpg" 2048x2048 rgba8
+  3 "Default_AO.jpg" 2048x2048 rgba8
+  4 "Default_emissive.jpg" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-0.9475, -0.9010, -1.1872)..(0.9425, 0.9010, 0.8128)
+report:
+  /meshes/0/primitives/0: generated tangents

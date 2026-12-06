@@ -1,0 +1,42 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"LightsPunctualLamp\")"
+---
+nodes:
+  0 mesh 0
+  1 mesh 1
+  2 mesh 2
+  3 "Point_Orientation" at (0.0462, 0.9078, 0.0067) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) light 0
+  4 "Point.002_Orientation" at (0.1755, -0.7642, -0.0057) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) light 1
+  5 "Point.001_Orientation" at (0.1376, 2.0670, -1.1790) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) light 2
+  6 "Point.003_Orientation" at (0.0443, 0.2544, -1.2090) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) light 3
+  7 "Point.004_Orientation" at (0.2920, 1.0324, 1.5589) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) light 4
+meshes:
+  0
+    submesh 0: material 0, 3212 vertices, 4070 triangles, 1 UV set, tangents, double-sided, bounds (-0.1227, 0.0130, -0.3239)..(0.8150, 1.8746, 0.3230)
+  1
+    submesh 0: material 1, 18 vertices, 14 triangles, 1 UV set, tangents, double-sided, bounds (0.0988, 0.0111, -0.0413)..(0.3159, 0.0118, 0.1745)
+  2
+    submesh 0: material 2, 1325 vertices, 1916 triangles, 1 UV set, tangents, double-sided, bounds (-0.3120, 0.9798, -0.3619)..(0.4034, 1.4182, 0.3597)
+materials:
+  0: diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag - min - mip - wrap clamp clamp, emissive_color (1.0000, 1.0000, 1.0000) image 3 rgb srgb sampler mag - min - mip - wrap clamp clamp, metallic 1.0000 image 1 b sampler mag - min - mip - wrap clamp clamp, roughness 1.0000 image 1 g sampler mag - min - mip - wrap clamp clamp, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag - min - mip - wrap clamp clamp
+  1: diffuse_color (1.0000, 1.0000, 1.0000) image 4 rgb srgb sampler mag - min - mip - wrap clamp clamp, opacity 1.0000 image 4 a srgb sampler mag - min - mip - wrap clamp clamp, normal image 5 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag - min - mip - wrap clamp clamp
+  2: diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag - min - mip - wrap clamp clamp, emissive_color (1.0000, 1.0000, 1.0000) image 3 rgb srgb sampler mag - min - mip - wrap clamp clamp, metallic 1.0000 image 1 b sampler mag - min - mip - wrap clamp clamp, roughness 1.0000 image 1 g sampler mag - min - mip - wrap clamp clamp, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag - min - mip - wrap clamp clamp
+images:
+  0 "material0_basecolor.jpeg" 2048x2048 rgba8
+  1 "material0_metallic_roughness.jpeg" 2048x2048 rgba8
+  2 "material0_normal.png" 2048x2048 rgba8
+  3 "material0_emissive.jpeg" 2048x2048 rgba8
+  4 "material1_basecolor.png" 512x512 rgba8
+  5 "material1_normal.png" 512x512 rgba8
+cameras:
+lights:
+  0 "Point": point 15.0000 cd, range unlimited, colour (1.0000, 0.6319, 0.2391)
+  1 "Point.002": point 1.5000 cd, range unlimited, colour (1.0000, 1.0000, 1.0000)
+  2 "Point.003": point 80.0000 cd, range unlimited, colour (0.2122, 0.5906, 0.5583)
+  3 "Point.001": point 80.0000 cd, range unlimited, colour (0.2122, 0.5906, 0.5583)
+  4 "Point.004": point 180.0000 cd, range unlimited, colour (1.0000, 0.6278, 0.5012)
+bounds: (-0.3120, 0.0111, -0.3619)..(0.8150, 1.8746, 0.3597)
+report:
+  /extensionsUsed: KHR_materials_transmission isn't supported, so what it adds is left out
+  /images/6: skipped image, since no imported material's texture reads it

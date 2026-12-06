@@ -1,0 +1,59 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"OrientationTest\")"
+---
+nodes:
+  0 "ArrowZ2" at (0.0000, 0.0000, -5.0000) rotated (0.0000, 0.0000, -0.1478, 0.9890) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 "TargetZ2" mesh 1
+  2 "TargetY2" mesh 2
+  3 "ArrowY2" at (0.0000, -5.0000, 0.0000) rotated (0.0000, -0.1045, 0.0000, 0.9945) scaled (1.0000, 1.0000, 1.0000) mesh 3
+  4 "ArrowX2" at (-5.0000, 0.0000, 0.0000) rotated (0.0436, 0.0000, 0.0000, 0.9990) scaled (1.0000, 1.0000, 1.0000) mesh 4
+  5 "TargetX2" mesh 5
+  6 "TargetZ1" mesh 6
+  7 "ArrowZ1" at (0.0000, 0.0000, 5.0000) rotated (0.0000, 0.0000, 0.1305, 0.9914) scaled (1.0000, 1.0000, 1.0000) mesh 7
+  8 "TargetX1" mesh 8
+  9 "ArrowX1" at (5.0000, 0.0000, 0.0000) rotated (-0.3007, 0.0000, 0.0000, 0.9537) scaled (1.0000, 1.0000, 1.0000) mesh 9
+  10 "TargetY1" mesh 10
+  11 "ArrowY1" at (0.0000, 5.0000, 0.0000) rotated (0.0000, -0.5736, 0.0000, 0.8192) scaled (1.0000, 1.0000, 1.0000) mesh 11
+  12 "BaseCube" mesh 12
+meshes:
+  0 "ArrowMeshZ2"
+    submesh 0: material 0, 78 vertices, 38 triangles, 0 UV sets, bounds (-0.7158, -1.0000, -0.3307)..(0.7158, 3.0000, 0.3307)
+  1 "TargetMeshZ2"
+    submesh 0: material 0, 50 vertices, 26 triangles, 0 UV sets, bounds (0.8097, 2.8717, -5.3307)..(1.4936, 3.9211, -4.6693)
+  2 "TargetMeshY2"
+    submesh 0: material 1, 50 vertices, 26 triangles, 0 UV sets, bounds (-1.1686, -5.3307, 2.9373)..(-0.4691, -4.6693, 3.9916)
+  3 "ArrowMeshY2"
+    submesh 0: material 1, 78 vertices, 38 triangles, 0 UV sets, bounds (-0.7158, -0.3307, -1.0000)..(0.7158, 0.3307, 3.0000)
+  4 "ArrowMeshX2"
+    submesh 0: material 2, 78 vertices, 38 triangles, 0 UV sets, bounds (-0.3307, -1.0000, -0.7158)..(0.3307, 3.0000, 0.7158)
+  5 "TargetMeshX2"
+    submesh 0: material 2, 54 vertices, 26 triangles, 0 UV sets, bounds (-5.3307, 2.9914, -0.0124)..(-4.6693, 4.0392, 0.7000)
+  6 "TargetMeshZ1"
+    submesh 0: material 3, 52 vertices, 26 triangles, 0 UV sets, bounds (-1.3649, 2.9006, 4.6693)..(-0.6741, 3.9530, 5.3307)
+  7 "ArrowMeshZ1"
+    submesh 0: material 3, 74 vertices, 38 triangles, 0 UV sets, bounds (-0.7158, -1.0000, -0.3307)..(0.7158, 3.0000, 0.3307)
+  8 "TargetMeshX1"
+    submesh 0: material 4, 54 vertices, 26 triangles, 0 UV sets, bounds (4.6693, 2.4596, -2.5533)..(5.3307, 3.4326, -1.7226)
+  9 "ArrowMeshX1"
+    submesh 0: material 4, 78 vertices, 38 triangles, 0 UV sets, bounds (-0.3307, -1.0000, -0.7158)..(0.3307, 3.0000, 0.7158)
+  10 "TargetMeshY1"
+    submesh 0: material 5, 52 vertices, 26 triangles, 0 UV sets, bounds (2.8218, 4.6693, -1.6833)..(3.8645, 5.3307, -1.0113)
+  11 "ArrowMeshY1"
+    submesh 0: material 5, 78 vertices, 38 triangles, 0 UV sets, bounds (-0.7158, -0.3307, -3.0000)..(0.7158, 0.3307, 1.0000)
+  12 "BaseCubeMesh"
+    submesh 0: material 6, 272 vertices, 140 triangles, 0 UV sets, bounds (-5.0000, -5.0000, -5.0000)..(5.0000, 5.0000, 5.0000)
+materials:
+  0 "MatZ2": diffuse_color (0.8000, 0.8000, 0.0000), metallic 0.4000, roughness 0.2000
+  1 "MatY2": diffuse_color (0.8000, 0.0000, 0.8000), metallic 0.4000, roughness 0.2000
+  2 "MatX2": diffuse_color (0.0000, 0.8000, 0.8000), metallic 0.4000, roughness 0.2000
+  3 "MatZ1": diffuse_color (0.0000, 0.0000, 0.8000), metallic 0.4000, roughness 0.2000
+  4 "MatX1": diffuse_color (0.8000, 0.0000, 0.0000), metallic 0.4000, roughness 0.2000
+  5 "MatY1": diffuse_color (0.0000, 0.8000, 0.0000), metallic 0.4000, roughness 0.2000
+  6 "BaseMaterial": diffuse_color (0.3402, 0.6781, 1.0000), metallic 1.0000
+images:
+cameras:
+lights:
+bounds: (-5.3307, -5.3307, -5.3307)..(5.3307, 5.3307, 5.3307)
+report:
+  (empty)

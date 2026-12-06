@@ -1,0 +1,212 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"Sponza\")"
+---
+nodes:
+  0 at (0.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (0.0080, 0.0080, 0.0080) mesh 0
+meshes:
+  0
+    submesh 0: material 0, 3175 vertices, 3640 triangles, 1 UV set, tangents, double-sided, bounds (449.5629, 85.3714, 152.0907)..(540.9965, 210.9434, 244.8980)
+    submesh 1: material 1, 533 vertices, 468 triangles, 1 UV set, tangents, double-sided, bounds (-277.3556, 46.0815, -252.9986)..(-209.1302, 73.1236, -189.0428)
+    submesh 2: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (-271.2546, -0.1401, -250.7770)..(-219.3237, 56.1995, -198.7880)
+    submesh 3: material 3, 753 vertices, 1362 triangles, 1 UV set, tangents, bounds (-1424.6638, 493.0472, -163.3865)..(-1401.6799, 758.5531, 85.7051)
+    submesh 4: material 4, 128 vertices, 108 triangles, 1 UV set, tangents, bounds (-1045.7410, 221.4877, -310.1346)..(914.8008, 495.6896, 238.6795)
+    submesh 5: material 5, 560 vertices, 280 triangles, 1 UV set, tangents, bounds (-1048.3080, 492.9888, -318.1060)..(917.6837, 507.8032, 243.5581)
+    submesh 6: material 6, 1864 vertices, 2332 triangles, 1 UV set, tangents, bounds (-1429.4524, 215.8036, -645.1483)..(1302.2017, 383.9880, 574.9027)
+    submesh 7: material 7, 1708 vertices, 1456 triangles, 1 UV set, tangents, bounds (-658.5948, -2.4607, -316.8692)..(528.9411, 220.9971, 244.5701)
+    submesh 8: material 5, 3192 vertices, 2896 triangles, 1 UV set, tangents, bounds (-1041.2290, 211.3955, -305.5379)..(912.8481, 410.4053, 233.3264)
+    submesh 9: material 8, 16 vertices, 16 triangles, 1 UV set, tangents, bounds (-1432.2244, 415.5303, -645.4310)..(1302.2209, 415.5303, 574.1852)
+    submesh 10: material 6, 1864 vertices, 2332 triangles, 1 UV set, tangents, bounds (-1429.4524, 694.4673, -645.1483)..(1302.2017, 862.6516, 574.9027)
+    submesh 11: material 5, 1172 vertices, 1096 triangles, 1 UV set, tangents, bounds (-1029.1833, 695.7373, -241.1190)..(897.2501, 820.1328, 171.4547)
+    submesh 12: material 9, 6368 vertices, 3680 triangles, 1 UV set, tangents, bounds (-1046.2920, 507.1398, -315.4476)..(917.5026, 695.3228, 243.3501)
+    submesh 13: material 4, 216 vertices, 204 triangles, 1 UV set, tangents, bounds (-1002.3635, 693.7668, -259.3258)..(868.6472, 921.7285, 185.9673)
+    submesh 14: material 6, 212 vertices, 204 triangles, 1 UV set, tangents, bounds (-1022.5669, 693.7668, -295.4941)..(892.6568, 921.7285, 225.2953)
+    submesh 15: material 4, 138 vertices, 148 triangles, 1 UV set, tangents, bounds (-1002.3765, 921.7285, -253.5486)..(868.5942, 1296.7107, 181.2987)
+    submesh 16: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (478.4944, 1215.9016, -263.6248)..(535.9614, 1273.4875, -243.1332)
+    submesh 17: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (489.5545, 1226.9846, -271.4642)..(524.9012, 1262.4043, -255.9671)
+    submesh 18: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (108.3681, 1215.9016, -263.6248)..(165.8351, 1273.4875, -243.1332)
+    submesh 19: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (119.4282, 1226.9846, -271.4642)..(154.7749, 1262.4043, -255.9671)
+    submesh 20: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (-293.3323, 1215.9016, -263.6248)..(-235.8653, 1273.4875, -243.1332)
+    submesh 21: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (-282.2722, 1226.9846, -271.4642)..(-246.9255, 1262.4043, -255.9671)
+    submesh 22: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (-663.5581, 1215.9016, -263.6248)..(-606.0911, 1273.4875, -243.1332)
+    submesh 23: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (-652.4979, 1226.9846, -271.4642)..(-617.1514, 1262.4043, -255.9671)
+    submesh 24: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (-1012.6072, 1217.4253, -63.7050)..(-992.1155, 1275.0112, -6.2381)
+    submesh 25: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (-1020.4465, 1228.5083, -52.6450)..(-1004.9495, 1263.9280, -17.2983)
+    submesh 26: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (478.4944, 1215.9016, 169.4370)..(535.9614, 1273.4875, 189.9285)
+    submesh 27: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (489.5545, 1226.9846, 182.2709)..(524.9012, 1262.4043, 197.7680)
+    submesh 28: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (108.3681, 1215.9016, 169.4370)..(165.8351, 1273.4875, 189.9285)
+    submesh 29: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (119.4282, 1226.9846, 182.2709)..(154.7749, 1262.4043, 197.7680)
+    submesh 30: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (-293.3323, 1215.9016, 169.4370)..(-235.8653, 1273.4875, 189.9285)
+    submesh 31: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (-282.2722, 1226.9846, 182.2709)..(-246.9255, 1262.4043, 197.7679)
+    submesh 32: material 5, 126 vertices, 160 triangles, 1 UV set, tangents, bounds (-663.5581, 1215.9016, 169.4370)..(-606.0911, 1273.4875, 189.9285)
+    submesh 33: material 6, 122 vertices, 112 triangles, 1 UV set, tangents, bounds (-652.4980, 1226.9846, 182.2709)..(-617.1514, 1262.4043, 197.7679)
+    submesh 34: material 5, 880 vertices, 440 triangles, 1 UV set, tangents, bounds (-1030.0540, 921.7285, -274.7777)..(721.8198, 1014.4711, 202.7871)
+    submesh 35: material 4, 56 vertices, 32 triangles, 1 UV set, tangents, bounds (-1086.4229, 907.7441, -408.1468)..(997.5962, 1314.4902, 318.9008)
+    submesh 36: material 5, 560 vertices, 280 triangles, 1 UV set, tangents, bounds (-1048.3080, 915.4514, -318.1060)..(917.6837, 930.2659, 243.5581)
+    submesh 37: material 4, 66 vertices, 54 triangles, 1 UV set, tangents, bounds (-1431.2000, -2.6201, -644.3114)..(1302.2208, 867.3871, 574.7062)
+    submesh 38: material 10, 314 vertices, 242 triangles, 1 UV set, tangents, bounds (-509.6833, -2.1349, 554.2698)..(41.1111, 289.3175, 605.0136)
+    submesh 39: material 4, 48 vertices, 24 triangles, 1 UV set, tangents, bounds (-509.6835, 119.8051, 573.1039)..(-357.1276, 289.3175, 583.6721)
+    submesh 40: material 10, 98 vertices, 82 triangles, 1 UV set, tangents, bounds (231.5654, 119.8051, 573.1040)..(384.1212, 289.3176, 589.7529)
+    submesh 41: material 4, 48 vertices, 24 triangles, 1 UV set, tangents, bounds (231.5654, 119.8051, 573.1040)..(384.1213, 289.3176, 583.6722)
+    submesh 42: material 10, 688 vertices, 556 triangles, 1 UV set, tangents, bounds (-140.4469, -2.2155, -651.5385)..(1315.5244, 716.8506, 42.5920)
+    submesh 43: material 4, 92 vertices, 50 triangles, 1 UV set, tangents, bounds (-1431.8987, 415.4614, -641.6024)..(1302.1907, 424.4659, 575.3004)
+    submesh 44: material 9, 5904 vertices, 3408 triangles, 1 UV set, tangents, bounds (-1430.3052, 182.6523, -646.9679)..(1303.2720, 695.3227, 575.7255)
+    submesh 45: material 4, 92 vertices, 50 triangles, 1 UV set, tangents, bounds (-1428.5198, -3.3794, -644.3114)..(1302.1906, 5.6251, 574.0297)
+    submesh 46: material 8, 7 vertices, 5 triangles, 1 UV set, tangents, bounds (-1428.5198, -2.5062, -644.3114)..(1302.1906, -2.5062, 574.0297)
+    submesh 47: material 7, 1824 vertices, 1360 triangles, 1 UV set, tangents, bounds (-1057.2202, -2.4607, -316.8692)..(925.6038, 220.9971, 246.6149)
+    submesh 48: material 5, 3764 vertices, 3736 triangles, 1 UV set, tangents, bounds (-1052.8757, 413.9111, -317.2693)..(921.9355, 823.3442, 245.8142)
+    submesh 49: material 11, 23038 vertices, 23208 triangles, 1 UV set, tangents, bounds (-1037.6516, 506.6332, -309.7055)..(907.4069, 699.6118, 234.7734)
+    submesh 50: material 12, 36 vertices, 18 triangles, 1 UV set, bounds (-119.4073, 256.7310, 568.6584)..(-8.2629, 348.1974, 575.5052)
+    submesh 51: material 4, 120 vertices, 64 triangles, 1 UV set, tangents, bounds (-1086.4229, 907.7441, -408.1468)..(997.5962, 1330.7693, 318.9008)
+    submesh 52: material 13, 3952 vertices, 5456 triangles, 1 UV set, tangents, bounds (-628.6536, 828.8109, -270.8304)..(503.1986, 886.1390, 199.3907)
+    submesh 53: material 0, 20987 vertices, 27796 triangles, 1 UV set, tangents, double-sided, bounds (-680.2642, -28.0496, -341.1362)..(551.2264, 225.1021, 266.4423)
+    submesh 54: material 14, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (-783.7942, 339.4430, 157.1643)..(-453.8621, 520.5939, 252.2858)
+    submesh 55: material 15, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (-415.1880, 339.4430, 157.1642)..(-85.2560, 520.5939, 252.2857)
+    submesh 56: material 16, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (-46.5819, 339.4430, 157.1642)..(283.3502, 520.5939, 252.2856)
+    submesh 57: material 14, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (322.0242, 339.4430, 157.1641)..(651.9562, 520.5939, 252.2856)
+    submesh 58: material 15, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (318.9197, 339.4430, -324.5262)..(648.8517, 520.5939, -229.4048)
+    submesh 59: material 14, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (-49.6864, 339.4430, -324.5262)..(280.2456, 520.5939, -229.4048)
+    submesh 60: material 16, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (-418.2926, 339.4430, -324.5262)..(-88.3605, 520.5939, -229.4048)
+    submesh 61: material 15, 3260 vertices, 5504 triangles, 1 UV set, tangents, bounds (-786.8987, 339.4430, -324.5262)..(-456.9666, 520.5939, -229.4048)
+    submesh 62: material 13, 8340 vertices, 11040 triangles, 1 UV set, tangents, bounds (-958.6978, 274.9596, -289.7036)..(830.2939, 294.1140, 209.1150)
+    submesh 63: material 17, 2615 vertices, 4864 triangles, 1 UV set, tangents, bounds (-204.9374, 0.1305, 188.9018)..(82.3598, 283.0153, 213.4825)
+    submesh 64: material 18, 2509 vertices, 4608 triangles, 1 UV set, tangents, bounds (-577.6202, -0.3089, 182.9043)..(-290.5770, 283.6810, 208.2124)
+    submesh 65: material 19, 2615 vertices, 4864 triangles, 1 UV set, tangents, bounds (-946.2379, 0.1305, 188.9018)..(-658.9407, 283.0153, 213.4825)
+    submesh 66: material 18, 2615 vertices, 4864 triangles, 1 UV set, tangents, bounds (-946.2379, 0.1305, -289.2569)..(-658.9407, 283.0153, -264.6762)
+    submesh 67: material 19, 2509 vertices, 4608 triangles, 1 UV set, tangents, bounds (160.9905, -0.3089, 182.9043)..(448.0338, 283.6810, 208.2124)
+    submesh 68: material 18, 2615 vertices, 4864 triangles, 1 UV set, tangents, bounds (532.8768, 0.1305, 188.9018)..(820.1740, 283.0153, 213.4825)
+    submesh 69: material 17, 2509 vertices, 4608 triangles, 1 UV set, tangents, bounds (-577.6202, -0.3089, -295.2544)..(-290.5770, 283.6810, -269.9463)
+    submesh 70: material 19, 2615 vertices, 4864 triangles, 1 UV set, tangents, bounds (-204.9374, 0.1305, -289.2569)..(82.3598, 283.0153, -264.6762)
+    submesh 71: material 18, 2509 vertices, 4608 triangles, 1 UV set, tangents, bounds (160.9905, -0.3089, -295.2544)..(448.0338, 283.6810, -269.9463)
+    submesh 72: material 17, 2615 vertices, 4864 triangles, 1 UV set, tangents, bounds (532.8768, 0.1305, -289.2569)..(820.1740, 283.0153, -264.6762)
+    submesh 73: material 20, 16 vertices, 8 triangles, 1 UV set, tangents, double-sided, bounds (461.9030, 133.7213, -221.4872)..(513.3057, 214.3549, -217.9138)
+    submesh 74: material 21, 2957 vertices, 4957 triangles, 1 UV set, tangents, bounds (452.6522, 98.6729, -246.8345)..(522.6115, 216.9513, -194.3250)
+    submesh 75: material 20, 16 vertices, 8 triangles, 1 UV set, tangents, double-sided, bounds (-644.9331, 133.7213, -221.4872)..(-593.5303, 214.3549, -217.9138)
+    submesh 76: material 21, 2957 vertices, 4957 triangles, 1 UV set, tangents, bounds (-654.1838, 98.6729, -246.8345)..(-584.2246, 216.9513, -194.3250)
+    submesh 77: material 20, 16 vertices, 8 triangles, 1 UV set, tangents, double-sided, bounds (-644.8781, 133.7213, 141.5550)..(-593.4753, 214.3549, 145.1284)
+    submesh 78: material 21, 2957 vertices, 4957 triangles, 1 UV set, tangents, bounds (-654.1838, 98.6729, 117.9662)..(-584.2244, 216.9513, 170.4758)
+    submesh 79: material 20, 16 vertices, 8 triangles, 1 UV set, tangents, double-sided, bounds (461.9580, 133.7213, 141.5548)..(513.3608, 214.3549, 145.1283)
+    submesh 80: material 21, 2957 vertices, 4957 triangles, 1 UV set, tangents, bounds (452.6523, 98.6729, 117.9660)..(522.6116, 216.9513, 170.4756)
+    submesh 81: material 1, 533 vertices, 468 triangles, 1 UV set, tangents, double-sided, bounds (-992.9604, 46.0815, -261.8365)..(-929.0048, 73.1236, -193.6112)
+    submesh 82: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (-990.7389, -0.1401, -251.6431)..(-938.7499, 56.1995, -199.7122)
+    submesh 83: material 1, 533 vertices, 468 triangles, 1 UV set, tangents, double-sided, bounds (-992.9604, 42.3191, 115.0579)..(-929.0048, 69.3612, 183.2832)
+    submesh 84: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (-990.7389, -3.9025, 125.2513)..(-938.7499, 52.4371, 177.1822)
+    submesh 85: material 1, 533 vertices, 468 triangles, 1 UV set, tangents, double-sided, bounds (-277.3556, 42.3191, 123.8958)..(-209.1302, 69.3612, 187.8516)
+    submesh 86: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (-271.2546, -3.9025, 126.1174)..(-219.3237, 52.4371, 178.1064)
+    submesh 87: material 1, 450 vertices, 400 triangles, 1 UV set, tangents, double-sided, bounds (91.8070, 43.8723, 126.1538)..(147.3344, 67.0677, 183.3375)
+    submesh 88: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (92.7551, -4.0307, 127.3799)..(144.7441, 52.3089, 179.3108)
+    submesh 89: material 1, 450 vertices, 400 triangles, 1 UV set, tangents, double-sided, bounds (806.3584, 44.4240, 126.1538)..(861.8858, 67.6194, 183.3375)
+    submesh 90: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (807.3065, -3.4790, 127.3799)..(859.2955, 52.8606, 179.3108)
+    submesh 91: material 1, 450 vertices, 400 triangles, 1 UV set, tangents, double-sided, bounds (806.3584, 47.7629, -250.7406)..(861.8858, 70.9582, -193.5569)
+    submesh 92: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (807.3065, -0.1401, -249.5145)..(859.2955, 56.1995, -197.5836)
+    submesh 93: material 1, 450 vertices, 400 triangles, 1 UV set, tangents, double-sided, bounds (91.8070, 47.7629, -250.7406)..(147.3344, 70.9582, -193.5569)
+    submesh 94: material 2, 1231 vertices, 2211 triangles, 1 UV set, tangents, bounds (92.7551, -0.1401, -249.5145)..(144.7441, 56.1995, -197.5836)
+    submesh 95: material 22, 5308 vertices, 9184 triangles, 1 UV set, tangents, bounds (-1276.6733, -0.6934, -523.4996)..(1194.1705, 133.0168, 478.2618)
+    submesh 96: material 23, 866 vertices, 1521 triangles, 1 UV set, tangents, bounds (1224.0483, 79.9048, -114.6915)..(1299.0264, 264.7612, 41.4676)
+    submesh 97: material 3, 753 vertices, 1362 triangles, 1 UV set, tangents, bounds (1277.0227, 40.8186, -160.4650)..(1299.8668, 306.3246, 88.6266)
+    submesh 98: material 23, 866 vertices, 1521 triangles, 1 UV set, tangents, bounds (-1427.4343, 79.9048, -113.3057)..(-1352.4563, 264.7612, 42.8534)
+    submesh 99: material 3, 753 vertices, 1362 triangles, 1 UV set, tangents, bounds (-1428.2749, 40.8186, -160.4646)..(-1405.4307, 306.3246, 88.6269)
+    submesh 100: material 4, 50 vertices, 28 triangles, 1 UV set, tangents, bounds (-1866.9829, -126.4425, -1139.0305)..(1746.6929, 1347.1958, 1039.7112)
+    submesh 101: material 24, 11890 vertices, 14484 triangles, 1 UV set, tangents, bounds (-1920.9459, 1280.5134, -1182.8071)..(1799.9081, 1429.4332, 1105.4260)
+    submesh 102: material 4, 20 vertices, 10 triangles, 1 UV set, tangents, bounds (-1504.4683, -115.9791, -782.5203)..(1380.6034, 1271.0371, 674.7568)
+materials:
+  0: diffuse_color (0.5880, 0.5880, 0.5880) image 0 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 1 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 1 g sampler mag linear min linear mip linear wrap repeat repeat, opacity 1.0000 image 0 a srgb sampler mag linear min linear mip linear wrap repeat repeat, opacity_threshold 0.5000, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  1: diffuse_color (0.5880, 0.5880, 0.5880) image 3 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 4 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 4 g sampler mag linear min linear mip linear wrap repeat repeat, opacity 1.0000 image 3 a srgb sampler mag linear min linear mip linear wrap repeat repeat, opacity_threshold 0.5000, normal image 5 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  2: diffuse_color (0.5880, 0.5880, 0.5880) image 6 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 7 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 7 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 8 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  3: diffuse_color (0.5880, 0.5880, 0.5880) image 9 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 10 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 10 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 11 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  4: diffuse_color (0.5880, 0.5880, 0.5880) image 12 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 13 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 13 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 14 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  5: diffuse_color (0.5880, 0.5880, 0.5880) image 15 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 16 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 16 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 17 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  6: diffuse_color (0.5880, 0.5880, 0.5880) image 18 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 19 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 19 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 20 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  7: diffuse_color (0.5880, 0.5880, 0.5880) image 21 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 22 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 22 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 23 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  8: diffuse_color (0.5880, 0.5880, 0.5880) image 24 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 25 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 25 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 26 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  9: diffuse_color (0.5880, 0.5880, 0.5880) image 27 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 28 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 28 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 29 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  10: diffuse_color (0.5880, 0.5880, 0.5880) image 30 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 31 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 31 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 32 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  11: diffuse_color (0.5880, 0.5880, 0.5880) image 33 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 34 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 34 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 35 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  12: diffuse_color (0.5880, 0.5880, 0.5880) image 36 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000
+  13: diffuse_color (0.5880, 0.5880, 0.5880) image 37 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 38 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 38 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 39 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  14: diffuse_color (0.5880, 0.5880, 0.5880) image 40 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 41 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 41 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 42 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  15: diffuse_color (0.5880, 0.5880, 0.5880) image 43 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 41 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 41 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 44 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  16: diffuse_color (0.5880, 0.5880, 0.5880) image 45 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 41 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 41 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 46 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  17: diffuse_color (0.5880, 0.5880, 0.5880) image 47 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 48 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 48 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 49 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  18: diffuse_color (0.5880, 0.5880, 0.5880) image 50 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 48 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 48 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 51 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  19: diffuse_color (0.5880, 0.5880, 0.5880) image 52 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 48 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 48 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 53 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  20: diffuse_color (0.5880, 0.5880, 0.5880) image 54 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 55 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 55 g sampler mag linear min linear mip linear wrap repeat repeat, opacity 1.0000 image 54 a srgb sampler mag linear min linear mip linear wrap repeat repeat, opacity_threshold 0.5000, normal image 56 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  21: diffuse_color (0.5880, 0.5880, 0.5880) image 57 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 58 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 58 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 59 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  22: diffuse_color (0.5880, 0.5880, 0.5880) image 60 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 61 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 61 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 62 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  23: diffuse_color (0.5880, 0.5880, 0.5880) image 63 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 64 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 64 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 65 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  24: diffuse_color (0.5880, 0.5880, 0.5880) image 66 rgb srgb scale (0.5880, 0.5880, 0.5880, 1.0000) sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 67 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 67 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 68 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+images:
+  0 "5061699253647017043.png" 1024x1024 rgba8
+  1 "11872827283454512094.jpg" 1024x1024 rgba8
+  2 "8773302468495022225.jpg" 1024x1024 rgba8
+  3 "8006627369776289000.png" 1024x1024 rgba8
+  4 "715093869573992647.jpg" 1024x1024 rgba8
+  5 "12501374198249454378.jpg" 1024x1024 rgba8
+  6 "7268504077753552595.jpg" 1024x1024 rgba8
+  7 "8503262930880235456.jpg" 1024x1024 rgba8
+  8 "4477655471536070370.jpg" 1024x1024 rgba8
+  9 "8750083169368950601.jpg" 1024x1024 rgba8
+  10 "16885566240357350108.jpg" 1024x1024 rgba8
+  11 "13982482287905699490.jpg" 1024x1024 rgba8
+  12 "5792855332885324923.jpg" 1024x1024 rgba8
+  13 "11968150294050148237.jpg" 1024x1024 rgba8
+  14 "16299174074766089871.jpg" 1024x1024 rgba8
+  15 "14650633544276105767.jpg" 1024x1024 rgba8
+  16 "4871783166746854860.jpg" 1024x1024 rgba8
+  17 "2051777328469649772.jpg" 1024x1024 rgba8
+  18 "15295713303328085182.jpg" 1024x1024 rgba8
+  19 "9916269861720640319.jpg" 1024x1024 rgba8
+  20 "10388182081421875623.jpg" 1024x1024 rgba8
+  21 "6047387724914829168.jpg" 1024x1024 rgba8
+  22 "8051790464816141987.jpg" 1024x1024 rgba8
+  23 "15722799267630235092.jpg" 1024x1024 rgba8
+  24 "5823059166183034438.jpg" 1024x1024 rgba8
+  25 "13824894030729245199.jpg" 1024x1024 rgba8
+  26 "14267839433702832875.jpg" 1024x1024 rgba8
+  27 "7441062115984513793.jpg" 1024x1024 rgba8
+  28 "8114461559286000061.jpg" 1024x1024 rgba8
+  29 "6667038893015345571.jpg" 1024x1024 rgba8
+  30 "11490520546946913238.jpg" 1024x1024 rgba8
+  31 "3455394979645218238.jpg" 1024x1024 rgba8
+  32 "3628158980083700836.jpg" 1024x1024 rgba8
+  33 "6151467286084645207.jpg" 1024x1024 rgba8
+  34 "8783994986360286082.jpg" 1024x1024 rgba8
+  35 "7645212358685992005.jpg" 1024x1024 rgba8
+  36 "white.png" 4x4 rgba8
+  37 "4975155472559461469.jpg" 1024x1024 rgba8
+  38 "3371964815757888145.jpg" 1024x1024 rgba8
+  39 "2299742237651021498.jpg" 1024x1024 rgba8
+  40 "4675343432951571524.jpg" 1024x1024 rgba8
+  41 "7815564343179553343.jpg" 1024x1024 rgba8
+  42 "7056944414013900257.jpg" 1024x1024 rgba8
+  43 "2775690330959970771.jpg" 1024x1024 rgba8
+  44 "2374361008830720677.jpg" 1024x1024 rgba8
+  45 "2185409758123873465.jpg" 1024x1024 rgba8
+  46 "332936164838540657.jpg" 1024x1024 rgba8
+  47 "17876391417123941155.jpg" 1024x1024 rgba8
+  48 "466164707995436622.jpg" 1024x1024 rgba8
+  49 "6593109234861095314.jpg" 1024x1024 rgba8
+  50 "11474523244911310074.jpg" 1024x1024 rgba8
+  51 "4601176305987539675.jpg" 1024x1024 rgba8
+  52 "9288698199695299068.jpg" 1024x1024 rgba8
+  53 "4910669866631290573.jpg" 1024x1024 rgba8
+  54 "16275776544635328252.png" 1024x1024 rgba8
+  55 "1219024358953944284.jpg" 1024x1024 rgba8
+  56 "14170708867020035030.jpg" 1024x1024 rgba8
+  57 "755318871556304029.jpg" 1024x1024 rgba8
+  58 "2411100444841994089.jpg" 1024x1024 rgba8
+  59 "3827035219084910048.jpg" 1024x1024 rgba8
+  60 "8481240838833932244.jpg" 1024x1024 rgba8
+  61 "17556969131407844942.jpg" 1024x1024 rgba8
+  62 "10381718147657362067.jpg" 1024x1024 rgba8
+  63 "6772804448157695701.jpg" 1024x1024 rgba8
+  64 "13196865903111448057.jpg" 1024x1024 rgba8
+  65 "759203620573749278.jpg" 1024x1024 rgba8
+  66 "2969916736137545357.jpg" 1024x1024 rgba8
+  67 "8747919177698443163.jpg" 1024x1024 rgba8
+  68 "14118779221266351425.jpg" 1024x1024 rgba8
+cameras:
+lights:
+bounds: (-15.3676, -1.0115, -9.4625)..(14.3993, 11.4355, 8.8434)
+report:
+  (empty)
