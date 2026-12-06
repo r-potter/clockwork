@@ -6,6 +6,7 @@
 //! is left out and listed in the [`ImportReport`], which the caller logs.
 
 mod accessors;
+mod cameras;
 mod error;
 mod geometry;
 #[cfg(test)]
@@ -31,9 +32,9 @@ pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFea
 /// Imports the scene at `path` from `source`, choosing the importer by its
 /// extension: `gltf` or `glb`.
 ///
-/// The scene's nodes, meshes, and materials with their textures and
-/// images, are imported so far. Cameras and lights are imported as the
-/// slice that converts them lands (design 0004, "Implementation slices").
+/// The scene's nodes, meshes, materials with their textures and images,
+/// and cameras are imported so far. Lights are imported as the slice that
+/// converts them lands (design 0004, "Implementation slices").
 ///
 /// # Errors
 ///
@@ -137,11 +138,15 @@ fn import_named(
     let images = images::SceneImages::new(source, image_targets, &buffers);
     let textures = textures::SceneTextures::new(&document, images);
     let mut materials = materials::SceneMaterials::new(&document, textures);
+    let mut cameras = cameras::SceneCameras::new(&document);
     for (node, &index) in hierarchy.nodes.iter_mut().zip(&hierarchy.gltf_indices) {
         if gltf_nodes[index].weights().is_some() {
             report
                 .issues
                 .push(unused::skipped_node_weights(&gltf_nodes[index]));
+        }
+        if let Some(camera) = gltf_nodes[index].camera() {
+            node.camera = cameras.id(&camera, &mut report);
         }
         let Some(mesh) = gltf_nodes[index].mesh() else {
             continue;
@@ -166,6 +171,7 @@ fn import_named(
         meshes,
         materials,
         images,
+        cameras: cameras.into_cameras(),
         ..Scene::default()
     };
     if cfg!(debug_assertions)

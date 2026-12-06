@@ -14,6 +14,7 @@ use gltf::json::validation::{self, Checked};
 use gltf::{Document, Gltf, buffer, image};
 use percent_encoding::percent_decode_str;
 
+use crate::cameras::missing_projection;
 use crate::error::with_detail;
 use crate::textures::invalid_transform;
 use crate::{ImportError, ImportIssue, ImportReport, IssueKind};
@@ -132,6 +133,12 @@ pub(crate) fn read_gltf(
         });
     }
     let document = validated(root).map_err(|error| parse_error(asset(), &error))?;
+    if let Some(pointer) = missing_projection(&document) {
+        return Err(ImportError::Parse {
+            asset: asset(),
+            message: format!("invalid glTF: {pointer} is missing"),
+        });
+    }
     if let Some((pointer, error)) = invalid_transform(&document) {
         return Err(ImportError::Parse {
             asset: asset(),
