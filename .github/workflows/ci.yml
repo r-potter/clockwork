@@ -3,8 +3,10 @@
 #
 # The `linux` and `windows` jobs run `cargo xtask check` on a hosted runner
 # with no Vulkan driver, which proves that the GPU-free (T0) tests need none
-# (R8). The `linux-lavapipe` job runs the GPU (T1) tests and the smoke runs
-# on lavapipe, Mesa's CPU Vulkan driver, built from a pinned commit (R20).
+# (R8). The `linux` job also fetches the pinned glTF samples and runs the
+# sample tests on them (R14 in design 0004). The `linux-lavapipe` job runs
+# the GPU (T1) tests and the smoke runs on lavapipe, Mesa's CPU Vulkan
+# driver, built from a pinned commit (R20).
 # Each job installs a pinned Vulkan SDK, for `slangc` and, in
 # `linux-lavapipe`, the validation layer.
 #
@@ -83,8 +85,29 @@ jobs:
           echo "LD_LIBRARY_PATH=$sdk/lib/VulkanLoader/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
           echo "VK_ADD_LAYER_PATH=$sdk/share/vulkan/explicit_layer.d" >> "$GITHUB_ENV"
 
-      - name: cargo xtask check
-        run: cargo xtask check
+      # Fetched again only when `xtask/src/samples.rs` changes, as it does
+      # when the pin or the list of models does.
+      - name: Restore the glTF samples
+        id: samples-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: target/samples
+          key: gltf-samples-${{ hashFiles('xtask/src/samples.rs') }}
+
+      - name: cargo xtask samples
+        run: cargo xtask samples
+
+      # Saved as soon as they're fetched, rather than at the end of the job,
+      # which would save nothing if the checks failed.
+      - name: Save the glTF samples
+        if: steps.samples-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/samples
+          key: ${{ steps.samples-cache.outputs.cache-primary-key }}
+
+      - name: cargo xtask check --samples
+        run: cargo xtask check --samples
 
   linux-lavapipe:
     runs-on: ubuntu-24.04
@@ -146,10 +169,10 @@ jobs:
         id: image
         run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
 
-      # Rebuilt only when the pin or the build's options change, which are
-      # in `xtask/src/lavapipe.rs`, or the runner's image does, since the
-      # build links the image's libraries. An uncached build takes several
-      # minutes.
+      # Rebuilt only when `xtask/src/lavapipe.rs` changes, as it does when
+      # the pin or the build's options do, or the runner's image does, since
+      # the build links the image's libraries. An uncached build takes
+      # several minutes.
       - name: Restore lavapipe
         id: lavapipe-cache
         uses: actions/cache/restore@v4
