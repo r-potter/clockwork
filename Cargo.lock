@@ -533,6 +533,10 @@ dependencies = [
 [[package]]
 name = "clockwork-renderer"
 version = "0.1.0"
+dependencies = [
+ "glam",
+ "proptest",
+]
 
 [[package]]
 name = "clockwork-rhi"

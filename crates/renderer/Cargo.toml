@@ -9,5 +9,10 @@ workspace = true
 
 # The renderer (design 0005, "Architecture"): it draws a render snapshot
 # through the frame graph, and knows nothing of the scene model, the
-# importers or the ECS (ADR 0007). Its dependencies, `glam`, the RHI, the
+# importers or the ECS (ADR 0007). Its other dependencies, the RHI, the
 # frame graph and `bytemuck`, come with the changes that first use them.
+[dependencies]
+glam.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
