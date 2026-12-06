@@ -144,6 +144,7 @@ crates/frame-graph/             clockwork-frame-graph: techniques, the compiler 
   tests/techniques/               techniques and shaders the tests load
 crates/gpu-memory/              clockwork-gpu-memory: the allocator's pure parts, the TLSF suballocator and the pool
 crates/import/                  clockwork-import: the importers, glTF and later USD, with their report and errors
+crates/renderer/                clockwork-renderer: the renderer, which draws render snapshots, and its cameras
 crates/rhi/                     clockwork-rhi: the RHI
   build.rs                        compiles shaders/tests/ to SPIR-V with slangc, for the tests
   build/compile.rs                compiles a shader with slangc, for the build script and a frame graph test
