@@ -1,0 +1,22 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"MultiUVTest\")"
+---
+nodes:
+  0 "Cube" mesh 0
+  1 "Camera" at (7.4811, 5.3437, 6.5076) rotated (0.4835, 0.3369, -0.2087, 0.7805) scaled (1.0000, 1.0000, 1.0000)
+    2 "Correction_Camera" at (0.0000, 0.0000, 0.0000) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) camera 0
+meshes:
+  0 "Cube"
+    submesh 0: material 0, 24 vertices, 12 triangles, 2 UV sets, bounds (-1.0000, -1.0000, -1.0000)..(1.0000, 1.0000, 1.0000)
+materials:
+  0 "Material": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, emissive_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb uv 1, metallic 1.0000, roughness 1.0000
+images:
+  0 "uv0.png" 1024x1024 rgba8
+  1 "uv1.png" 1024x1024 rgba8
+cameras:
+  0 "Camera": perspective, focal length 46.6667, aperture 42.6667x24.0000, clipping 0.1000..100.0000, aspect 1.7778
+lights:
+bounds: (-1.0000, -1.0000, -1.0000)..(1.0000, 1.0000, 1.0000)
+report:
+  /meshes/0/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with

@@ -1,0 +1,57 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"AlphaBlendModeTest\")"
+---
+nodes:
+  0 "GreenArrows" at (0.5000, 1.0682, 0.0050) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 "DecalBlend" at (0.0000, 0.0000, 0.4090) rotated (-0.4719, 0.0000, 0.0000, 0.8817) scaled (1.0000, 1.0000, 1.0000) mesh 1
+  2 "DecalOpaque" at (0.0000, 0.0000, 0.4090) rotated (-0.4719, 0.0000, 0.0000, 0.8817) scaled (1.0000, 1.0000, 1.0000) mesh 2
+  3 "TestCutoff75" at (3.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 3
+  4 "TestCutoffDefault" at (1.5000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 4
+  5 "TestCutoff25" mesh 5
+  6 "TestBlend" at (-1.5000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  7 "TestOpaque" at (-3.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+  8 "Bed" mesh 8
+meshes:
+  0 "GreenArrowsMesh"
+    submesh 0: material 0, 9 vertices, 3 triangles, 1 UV set, double-sided, bounds (0.0000, -0.4816, 0.0000)..(3.0900, 0.4834, 0.0000)
+  1 "DecalBlendMesh"
+    submesh 0: material 1, 4 vertices, 2 triangles, 1 UV set, double-sided, bounds (-1.2080, -0.1140, 0.0100)..(-0.9920, 0.1140, 0.0100)
+  2 "DecalOpaqueMesh"
+    submesh 0: material 0, 32 vertices, 16 triangles, 1 UV set, double-sided, bounds (-3.2900, -0.1560, 0.0000)..(3.2900, 0.1560, 0.0100)
+  3 "TestCutoff75Mesh"
+    submesh 0: material 2, 4 vertices, 2 triangles, 1 UV set, double-sided, bounds (-0.5500, 0.1000, 0.0000)..(0.5500, 1.9700, 0.0000)
+  4 "TestCutoffDefaultMesh"
+    submesh 0: material 3, 4 vertices, 2 triangles, 1 UV set, double-sided, bounds (-0.5500, 0.1000, 0.0000)..(0.5500, 1.9700, 0.0000)
+  5 "TestCutoff25Mesh"
+    submesh 0: material 4, 4 vertices, 2 triangles, 1 UV set, double-sided, bounds (-0.5500, 0.1000, 0.0000)..(0.5500, 1.9700, 0.0000)
+  6 "TestBlendMesh"
+    submesh 0: material 1, 4 vertices, 2 triangles, 1 UV set, double-sided, bounds (-0.5500, 0.1000, 0.0000)..(0.5500, 1.9700, 0.0000)
+  7 "TestOpaqueMesh"
+    submesh 0: material 0, 4 vertices, 2 triangles, 1 UV set, double-sided, bounds (-0.5500, 0.1000, 0.0000)..(0.5500, 1.9700, 0.0000)
+  8 "BedMesh"
+    submesh 0: material 5, 72 vertices, 30 triangles, 1 UV set, tangents, bounds (-4.3000, -0.1000, -0.7500)..(4.3000, 2.2995, 0.5500)
+materials:
+  0 "MatOpaque": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, roughness 0.8000
+  1 "MatBlend": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, roughness 0.8000, opacity 1.0000 image 0 a srgb
+  2 "MatCutoff75": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, roughness 0.8000, opacity 1.0000 image 0 a srgb, opacity_threshold 0.7500
+  3 "MatCutoffDefault": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, roughness 0.8000, opacity 1.0000 image 0 a srgb, opacity_threshold 0.5000
+  4 "MatCutoff25": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, roughness 0.8000, opacity 1.0000 image 0 a srgb, opacity_threshold 0.2500
+  5 "MatBed": diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb, metallic 1.0000 image 2 b, roughness 1.0000 image 2 g, normal image 3 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000), occlusion 1.0000 image 2 r
+images:
+  0 "AlphaBlendLabels.png" 1024x1024 rgba8
+  1 "MatBed_baseColor.jpg" 2048x2048 rgba8
+  2 "MatBed_occlusionRoughnessMetallic.jpg" 2048x2048 rgba8
+  3 "MatBed_normal.jpg" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-4.3000, -0.1000, -0.7500)..(4.3000, 2.2995, 0.5500)
+report:
+  /meshes/4/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with
+  /meshes/7/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with
+  /meshes/5/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with
+  /meshes/1/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with
+  /meshes/8/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with
+  /meshes/0/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with
+  /meshes/3/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with
+  /meshes/6/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with

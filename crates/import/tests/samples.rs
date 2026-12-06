@@ -90,5 +90,12 @@ mod sample_tests {
         box_vertex_colors: "BoxVertexColors",
         triangle_without_indices: "TriangleWithoutIndices",
         simple_sparse_accessor: "SimpleSparseAccessor",
+        multi_uv_test: "MultiUVTest",
+        texture_coordinate_test: "TextureCoordinateTest",
+        texture_transform_test: "TextureTransformTest",
+        alpha_blend_mode_test: "AlphaBlendModeTest",
+        normal_tangent_test: "NormalTangentTest",
+        normal_tangent_mirror_test: "NormalTangentMirrorTest",
+        metal_rough_spheres: "MetalRoughSpheres",
     }
 }

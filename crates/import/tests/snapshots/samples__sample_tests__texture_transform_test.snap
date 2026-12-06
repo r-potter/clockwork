@@ -1,0 +1,65 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"TextureTransformTest\")"
+---
+nodes:
+  0 "Offset U" at (-1.1000, 0.5500, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 "Offset V" at (0.0000, 0.5500, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 1
+  2 "Offset UV" at (1.1000, 0.5500, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 2
+  3 "Rotation" at (-1.1000, -0.5500, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 3
+    4 "Rotation - Correct" at (-0.0790, -0.5163, 0.0100) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (0.1500, 0.1500, 0.1500) mesh 4
+    5 "Rotation - Not Supported" at (0.2778, -0.2778, 0.0100) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (0.1500, 0.1500, 0.1500) mesh 5
+    6 "Rotation - Error" at (0.5163, 0.0790, 0.0100) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (0.1500, 0.1500, 0.1500) mesh 6
+  7 "Scale" at (0.0000, -0.5500, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    8 "Scale - Correct" at (0.0185, -0.0185, 0.0100) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (0.1000, 0.1000, 0.1000) mesh 4
+    9 "Scale - Not Supported" at (0.2778, -0.2778, 0.0100) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (0.1500, 0.1500, 0.1500) mesh 5
+  10 "All" at (1.1000, -0.5500, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+    11 "All - Correct" at (-0.0700, -0.2500, 0.0100) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (0.1000, 0.1000, 0.1000) mesh 4
+meshes:
+  0 "Offset U"
+    submesh 0: material 0, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  1 "Offset V"
+    submesh 0: material 1, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  2 "Offset UV"
+    submesh 0: material 2, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  3 "Rotation"
+    submesh 0: material 3, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  4 "Correct Marker"
+    submesh 0: material 4, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  5 "Not Supported Marker"
+    submesh 0: material 5, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  6 "Error Marker"
+    submesh 0: material 6, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  7 "Scale"
+    submesh 0: material 7, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+  8 "All"
+    submesh 0: material 8, 4 vertices, 2 triangles, 1 UV set, bounds (-0.5000, -0.5000, 0.0000)..(0.5000, 0.5000, 0.0000)
+materials:
+  0 "Offset U": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb uv transform offset (0.5000, 0.0000) rotation 0.0000 scale (1.0000, 1.0000) sampler mag linear min linear mip none wrap clamp clamp, roughness 1.0000
+  1 "Offset V": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb uv transform offset (0.0000, 0.5000) rotation 0.0000 scale (1.0000, 1.0000) sampler mag linear min linear mip none wrap clamp clamp, roughness 1.0000
+  2 "Offset UV": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb uv transform offset (0.5000, 0.5000) rotation 0.0000 scale (1.0000, 1.0000) sampler mag linear min linear mip none wrap clamp clamp, roughness 1.0000
+  3 "Rotation": diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb uv transform offset (0.0000, 0.0000) rotation 0.3927 scale (1.0000, 1.0000) sampler mag linear min linear mip none wrap clamp clamp, roughness 1.0000
+  4 "Correct": diffuse_color (1.0000, 1.0000, 1.0000) image 2 rgb srgb, roughness 1.0000
+  5 "NotSupported": diffuse_color (1.0000, 1.0000, 1.0000) image 3 rgb srgb, roughness 1.0000
+  6 "Error": diffuse_color (1.0000, 1.0000, 1.0000) image 4 rgb srgb, roughness 1.0000
+  7 "Scale": diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb uv transform offset (0.0000, 0.0000) rotation 0.0000 scale (1.5000, 1.5000) sampler mag linear min linear mip none wrap clamp clamp, roughness 1.0000
+  8 "All": diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb uv transform offset (-0.2000, -0.1000) rotation 0.3000 scale (1.5000, 1.5000) sampler mag linear min linear mip none wrap clamp clamp, roughness 1.0000
+images:
+  0 "UV.png" 256x256 rgba8
+  1 "Arrow.png" 128x128 rgba8
+  2 "Correct.png" 128x128 rgba8
+  3 "NotSupported.png" 128x128 rgba8
+  4 "Error.png" 128x128 rgba8
+cameras:
+lights:
+bounds: (-1.6000, -1.1413, 0.0000)..(1.6000, 1.0500, 0.0100)
+report:
+  /meshes/0/primitives/0: generated flat normals
+  /meshes/1/primitives/0: generated flat normals
+  /meshes/2/primitives/0: generated flat normals
+  /meshes/3/primitives/0: generated flat normals
+  /meshes/6/primitives/0: generated flat normals
+  /meshes/7/primitives/0: generated flat normals
+  /meshes/8/primitives/0: generated flat normals
+  /meshes/4/primitives/0: generated flat normals
+  /meshes/5/primitives/0: generated flat normals
