@@ -8,7 +8,7 @@ use clockwork_scene::{Channel, ColorSpace, Image, Input, Material, MaterialId};
 use glam::{Vec3, Vec4};
 use gltf::material::AlphaMode;
 
-use crate::textures::{SceneTextures, TextureRead};
+use crate::textures::{SceneTextures, TEXTURE_TRANSFORM, TextureRead, TextureRef};
 use crate::{ImportIssue, ImportReport, IssueKind, SkippedFeature};
 
 /// glTF's default material, for a primitive with none: base colour 1,
@@ -35,6 +35,9 @@ pub(crate) fn gltf_default_material() -> Material {
 pub(crate) struct SceneMaterials<'a> {
     /// The converted materials, by [`MaterialId`].
     materials: Vec<Material>,
+    /// The UV sets each converted material's textures are read at, by
+    /// [`MaterialId`].
+    uv_sets: Vec<Vec<TextureUvSet>>,
     /// Each glTF material's ID, by its index, once a submesh uses it.
     ids: Vec<Option<MaterialId>>,
     /// The default material's ID, once a submesh with no material uses it.
@@ -48,6 +51,7 @@ impl<'a> SceneMaterials<'a> {
     pub(crate) fn new(document: &gltf::Document, textures: SceneTextures<'a>) -> Self {
         Self {
             materials: Vec::new(),
+            uv_sets: Vec::new(),
             ids: vec![None; document.materials().len()],
             default_id: None,
             textures,
@@ -66,14 +70,23 @@ impl<'a> SceneMaterials<'a> {
             None => &mut self.default_id,
         };
         *id.get_or_insert_with(|| {
-            self.materials.push(match material.index() {
+            let (converted, uv_sets) = match material.index() {
                 Some(index) => convert_material(material, index, &mut self.textures, report),
-                None => gltf_default_material(),
-            });
+                None => (gltf_default_material(), Vec::new()),
+            };
+            self.materials.push(converted);
+            self.uv_sets.push(uv_sets);
             MaterialId(
                 u32::try_from(self.materials.len() - 1).expect("a material's index is a u32"),
             )
         })
+    }
+
+    /// The UV sets the textures of the material `id` are read at, so a
+    /// submesh without one can be reported.
+    pub(crate) fn uv_sets(&self, id: MaterialId) -> &[TextureUvSet] {
+        let index = usize::try_from(id.0).expect("a u32 fits in a usize");
+        &self.uv_sets[index]
     }
 
     /// The converted materials, by [`MaterialId`], and the images they
@@ -88,8 +101,14 @@ impl<'a> SceneMaterials<'a> {
     }
 }
 
+/// A texture info's path within its material, such as
+/// `pbrMetallicRoughness/baseColorTexture`, and the UV set its texture is
+/// read at.
+pub(crate) type TextureUvSet = (&'static str, u32);
+
 /// Converts `material`, the glTF material at `index`, which reads
-/// `textures`, as "Mapping glTF materials" sets out. Each factor is its
+/// `textures`, as "Mapping glTF materials" sets out, with the UV sets its
+/// inputs read their textures at. Each factor is its
 /// input's constant, and its texture's scale. A value outside the range
 /// glTF gives it is skipped and reported at its JSON pointer, and glTF's
 /// default used in its place, for each component that's out of range.
@@ -98,7 +117,7 @@ fn convert_material(
     index: usize,
     textures: &mut SceneTextures<'_>,
     report: &mut ImportReport,
-) -> Material {
+) -> (Material, Vec<TextureUvSet>) {
     let mut values = MaterialValues {
         location: format!("/materials/{index}"),
         report,
@@ -180,32 +199,64 @@ fn convert_material(
         AlphaMode::Blend => Some(0.0),
     };
 
-    let mut input = |info: Option<(gltf::Texture<'_>, u32)>, read| {
-        info.and_then(|(texture, uv_set)| textures.input(&texture, uv_set, read, report))
+    // Each texture info is read once, so a transform that can't be used
+    // is reported once, though the base colour texture has two inputs.
+    let location = format!("/materials/{index}");
+    let base_color = pbr.base_color_texture().map(|info| {
+        let location = format!("{location}/pbrMetallicRoughness/baseColorTexture");
+        TextureRef::from_info(&info, &location, report)
+    });
+    let metallic_roughness = pbr.metallic_roughness_texture().map(|info| {
+        let location = format!("{location}/pbrMetallicRoughness/metallicRoughnessTexture");
+        TextureRef::from_info(&info, &location, report)
+    });
+    let normal = normal.map(|info| {
+        let extension = info.extension_value(TEXTURE_TRANSFORM);
+        let location = format!("{location}/normalTexture");
+        TextureRef::from_extension(
+            info.texture(),
+            info.tex_coord(),
+            extension,
+            &location,
+            report,
+        )
+    });
+    let occlusion = occlusion.map(|info| {
+        let extension = info.extension_value(TEXTURE_TRANSFORM);
+        let location = format!("{location}/occlusionTexture");
+        TextureRef::from_extension(
+            info.texture(),
+            info.tex_coord(),
+            extension,
+            &location,
+            report,
+        )
+    });
+    let emissive_texture = material
+        .emissive_texture()
+        .map(|info| TextureRef::from_info(&info, &format!("{location}/emissiveTexture"), report));
+
+    let mut input = |reference: &Option<TextureRef<'_>>, read| {
+        let reference = reference.as_ref()?;
+        textures.input(reference, read, report)
     };
-    let base_color = pbr
-        .base_color_texture()
-        .map(|info| (info.texture(), info.tex_coord()));
-    let metallic_roughness = pbr
-        .metallic_roughness_texture()
-        .map(|info| (info.texture(), info.tex_coord()));
-    let diffuse_texture = input(base_color.clone(), color(Vec3::new(red, green, blue)));
+    let diffuse_texture = input(&base_color, color(Vec3::new(red, green, blue)));
     let opacity_texture = match opacity_threshold {
-        Some(_) => input(base_color, single(Channel::A, ColorSpace::Srgb, alpha)),
+        Some(_) => input(&base_color, single(Channel::A, ColorSpace::Srgb, alpha)),
         None => None,
     };
     let metallic_texture = input(
-        metallic_roughness.clone(),
+        &metallic_roughness,
         single(Channel::B, ColorSpace::Linear, metallic),
     );
     let roughness_texture = input(
-        metallic_roughness,
+        &metallic_roughness,
         single(Channel::G, ColorSpace::Linear, roughness),
     );
     // A normal texture's XY are read into [-s, s], with Z into [-1, 1],
     // and occlusion is 1 + k(o - 1), as glTF reads them.
     let normal = input(
-        normal.map(|info| (info.texture(), info.tex_coord())),
+        &normal,
         TextureRead {
             channel: Channel::Rgb,
             color_space: ColorSpace::Linear,
@@ -214,19 +265,29 @@ fn convert_material(
         },
     );
     let occlusion_texture = input(
-        occlusion.map(|info| (info.texture(), info.tex_coord())),
+        &occlusion,
         TextureRead {
             bias: Vec4::splat(1.0 - occlusion_strength),
             ..single(Channel::R, ColorSpace::Linear, occlusion_strength)
         },
     );
-    let emissive_texture = input(
-        material
-            .emissive_texture()
-            .map(|info| (info.texture(), info.tex_coord())),
-        color(emissive),
-    );
-    Material {
+    let emissive_texture = input(&emissive_texture, color(emissive));
+    // Only the textures an input reads have UV sets a submesh needs, so
+    // one whose image can't be read isn't reported again for a submesh.
+    let uv_sets = [
+        ("pbrMetallicRoughness/baseColorTexture", &diffuse_texture),
+        (
+            "pbrMetallicRoughness/metallicRoughnessTexture",
+            &metallic_texture,
+        ),
+        ("normalTexture", &normal),
+        ("occlusionTexture", &occlusion_texture),
+        ("emissiveTexture", &emissive_texture),
+    ]
+    .into_iter()
+    .filter_map(|(path, input)| Some((path, input.as_ref()?.uv_set)))
+    .collect();
+    let material = Material {
         name: material.name().map(str::to_owned),
         diffuse_color: Input {
             value: Vec3::new(red, green, blue),
@@ -256,7 +317,8 @@ fn convert_material(
             texture: occlusion_texture,
         },
         ..gltf_default_material()
-    }
+    };
+    (material, uv_sets)
 }
 
 /// How an input reads a colour, sRGB-encoded, scaled by `factor`.
@@ -363,13 +425,13 @@ impl MaterialValues<'_> {
 #[cfg(test)]
 mod tests {
     use clockwork_assets::{AssetPath, MemorySource};
-    use clockwork_scene::{ImageId, Material, Sampler, TextureInput};
-    use glam::Vec3;
+    use clockwork_scene::{ImageId, Material, Sampler, TextureInput, UvTransform};
+    use glam::{Vec2, Vec3};
     use serde_json::{Value, json};
 
     use super::*;
     use crate::gltf_builder::GltfBuilder;
-    use crate::{ImportedScene, import};
+    use crate::{ImportError, ImportedScene, import};
 
     /// glTF's `componentType` for `FLOAT`.
     const FLOAT: u32 = 5126;
@@ -650,8 +712,8 @@ mod tests {
     }
 
     /// An input whose texture's image can't be read uses its constant,
-    /// and the image is reported once, however many inputs read it (R8,
-    /// R12).
+    /// and the image is reported once, however many inputs read it, and
+    /// not again for a submesh without the texture's UV set (R8, R12).
     #[test]
     fn textures_whose_images_cant_be_read_are_left_out() {
         let mut gltf = GltfBuilder::new();
@@ -660,7 +722,7 @@ mod tests {
         let material = json!({
             "pbrMetallicRoughness": {
                 "baseColorFactor": [0.5, 0.25, 0.125, 1],
-                "baseColorTexture": { "index": texture },
+                "baseColorTexture": { "index": texture, "texCoord": 2 },
             },
             "emissiveFactor": [1, 1, 1],
             "emissiveTexture": { "index": texture },
@@ -684,6 +746,129 @@ mod tests {
                 "/images/0: skipped image, since missing.png in memory can't be read: entity not found"
             ]
         );
+    }
+
+    /// `KHR_texture_transform` gives a texture input its UV transform, and
+    /// may override its UV set, in any kind of texture info. One with a
+    /// value that isn't finite is reported, and the texture read without
+    /// it, at its texture info's UV set. A submesh is checked for the UV
+    /// set the transform gives (R8, R12).
+    #[test]
+    fn texture_transforms_are_read() {
+        let mut gltf = GltfBuilder::new();
+        let image = gltf.white_image();
+        let texture = gltf.texture(image);
+        let transform = |value: Value| json!({ "KHR_texture_transform": value });
+        let material = json!({
+            "pbrMetallicRoughness": {
+                "baseColorTexture": {
+                    "index": texture,
+                    "texCoord": 2,
+                    "extensions": transform(json!({
+                        "offset": [0.5, 0.25], "rotation": 1.5, "scale": [2, 4], "texCoord": 1,
+                    })),
+                },
+            },
+            "normalTexture": {
+                "index": texture,
+                "texCoord": 2,
+                "extensions": transform(json!({ "offset": [0, 0.75] })),
+            },
+            "occlusionTexture": {
+                "index": texture,
+                "texCoord": 1,
+                "extensions": transform(json!({ "rotation": 1e39 })),
+            },
+            "emissiveTexture": {
+                "index": texture,
+                "extensions": transform(json!({ "scale": [1e39, 1] })),
+            },
+        });
+        let imported = import_materials_with(gltf, json!([material]), &[Some(0)]);
+        let material = &imported.scene.materials[0];
+        let read = |input: Option<&TextureInput>| {
+            let input = input.expect("it reads a texture");
+            (input.uv_set, input.transform)
+        };
+        assert_eq!(
+            read(material.diffuse_color.texture.as_ref()),
+            (
+                1,
+                Some(UvTransform {
+                    offset: Vec2::new(0.5, 0.25),
+                    rotation: 1.5,
+                    scale: Vec2::new(2.0, 4.0),
+                })
+            )
+        );
+        assert_eq!(
+            read(material.normal.as_ref()),
+            (
+                2,
+                Some(UvTransform {
+                    offset: Vec2::new(0.0, 0.75),
+                    rotation: 0.0,
+                    scale: Vec2::ONE,
+                })
+            )
+        );
+        assert_eq!(read(material.occlusion.texture.as_ref()), (1, None));
+        assert_eq!(read(material.emissive_color.texture.as_ref()), (0, None));
+        let issues: Vec<String> = imported
+            .report
+            .issues
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(issues.len(), 3, "{issues:?}");
+        assert_eq!(
+            issues[0],
+            "/materials/0/occlusionTexture/extensions/KHR_texture_transform: skipped texture \
+             transform, since a value isn't finite"
+        );
+        assert_eq!(
+            issues[1],
+            "/materials/0/emissiveTexture/extensions/KHR_texture_transform: skipped texture \
+             transform, since a value isn't finite"
+        );
+        assert_eq!(
+            issues[2],
+            "/meshes/0/primitives/0: skipped material's normalTexture, since the submesh has no \
+             TEXCOORD_2, so the inputs that read it use their constants on this submesh"
+        );
+    }
+
+    /// A file with a `KHR_texture_transform` that isn't valid is
+    /// rejected, whatever kind of texture info it's in, though the `gltf`
+    /// crate parses the extension only in some (R13).
+    #[test]
+    fn invalid_texture_transforms_are_errors() {
+        let info = json!({
+            "index": 0,
+            "extensions": { "KHR_texture_transform": { "rotation": "half a turn" } },
+        });
+        let materials = [
+            json!({ "pbrMetallicRoughness": { "baseColorTexture": info } }),
+            json!({ "normalTexture": info }),
+        ];
+        for material in materials {
+            let mut gltf = GltfBuilder::new();
+            let image = gltf.white_image();
+            gltf.texture(image);
+            gltf.set("materials", json!([material]));
+            let path = AssetPath::new("materials.gltf").expect("it's a valid path");
+            let mut source = MemorySource::default();
+            source.insert(path.clone(), gltf.gltf());
+            let Err(error) = import(&source, &path) else {
+                panic!("the transform isn't valid");
+            };
+            let message = error.to_string();
+            assert!(
+                matches!(error, ImportError::Parse { .. })
+                    && message.contains("invalid type: string \"half a turn\""),
+                "{message}"
+            );
+        }
     }
 
     /// A normal texture's scale that isn't finite, or an occlusion
