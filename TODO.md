@@ -403,6 +403,14 @@ Outstanding tasks and future work.
 
       Each costs a little recording and translating, not correctness.
       Narrow the test's exceptions as each is left out.
+- [ ] **Resume `import-usd` once scenes can be rendered.** Design
+      0004's last slice is deferred until `0005-scene-rendering` is
+      implemented, since the glTF slices give the viewer everything it
+      needs. It starts with a revision of design 0004 that designs it,
+      covering what its row in "Implementation slices" lists: the USD
+      library, `upAxis` and `metersPerUnit`, meshes with subsets and
+      primvars, transforms, `UsdPreviewSurface` read directly, cameras,
+      `UsdLux`, and USD samples. The viewer can then show what it imports.
 - [ ] **Resume `graph-queues` once scenes can be rendered.** Design
       0003's slice is deferred until `0005-scene-rendering` is
       implemented (ADR 0007), since the `Overlap` schedule and its

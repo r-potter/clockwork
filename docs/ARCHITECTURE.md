@@ -172,7 +172,7 @@ Each step is a design document, accepted before any implementation, then a serie
 | 0 | [`0001-foundations`](design/0001-foundations.md): design process, diagnostics and test harness, Vulkan 1.4 bindings, checks and CI | Implemented |
 | 1 | [`0002-rhi`](design/0002-rhi.md): render hardware interface | Implemented |
 | 2 | [`0003-frame-graph`](design/0003-frame-graph.md): data-driven frame graph | Accepted; `graph-queues` and `graph-aliasing` deferred |
-| 3 | [`0004-importers`](design/0004-importers.md): the scene model, reading files, and glTF import, then USD | Accepted |
+| 3 | [`0004-importers`](design/0004-importers.md): the scene model, reading files, and glTF import, then USD | Accepted; `import-usd` deferred |
 | 4 | [`0005-scene-rendering`](design/0005-scene-rendering.md): viewing a loaded scene, with UsdPreviewSurface shading | Accepted |
 | 5 | `0006-assets`: the asset system: packages, a cache of processed assets, and hot reload | Not started |
 | 6 | `0007-input`: input devices, actions and cameras | Not started |
@@ -180,7 +180,7 @@ Each step is a design document, accepted before any implementation, then a serie
 | 8 | `0009-pbr`: physically based shading in Slang | Not started |
 | 9 | `0010-scripting`: Lua scripting | Not started |
 
-Steps 3 and 4 reach an interim milestone: loading a glTF scene and viewing it, before input and the ECS exist ([ADR 0007](decisions/0007-render-scenes-before-the-ecs.md)). The viewer's camera controls are interim too, until `0007-input`. USD import is a later slice of `0004-importers`, into the same scene model.
+Steps 3 and 4 reach an interim milestone: loading a glTF scene and viewing it, before input and the ECS exist ([ADR 0007](decisions/0007-render-scenes-before-the-ecs.md)). The viewer's camera controls are interim too, until `0007-input`. USD import is a later slice of `0004-importers`, into the same scene model, deferred until the viewer is implemented, which `TODO.md` tracks.
 
 The frame graph's last two slices, `graph-queues` and `graph-aliasing`, resume once scenes give the example techniques GPU times and memory to tune against, which `TODO.md` tracks.
 
