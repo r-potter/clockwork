@@ -181,7 +181,7 @@ Running it again does nothing, unless the pin or the list of models has changed 
 
 The tests that import the samples are in modules named `sample_tests`, so far in `crates/import/tests/samples.rs`. Each imports one model and checks a [snapshot](#snapshot-tests) of its scene, from `Scene::describe`, and of its import report. Review a changed one as you would any snapshot: it's what the importer now makes of a real file.
 
-Each is `#[ignore = "needs cargo xtask samples"]`, so plain `cargo test`, and `cargo xtask check` without `--samples`, list them as ignored and pass on a checkout without the samples. `cargo xtask check --samples` runs them. To run them yourself:
+Each is `#[ignore = "needs cargo xtask samples"]`, so plain `cargo test`, and `cargo xtask check` without `--samples`, list them as ignored and pass on a checkout without the samples. `cargo xtask check --samples` runs them, as CI's `linux` job does on every pull request. To run them yourself:
 
 ```
 cargo xtask samples
@@ -550,16 +550,18 @@ Tests can't take options, since `cargo test` can't pass any to them, so they rea
 
 | Job | Runner | Runs |
 |---|---|---|
-| `linux` | `ubuntu-24.04` | `cargo xtask check` |
+| `linux` | `ubuntu-24.04` | `cargo xtask samples`, then `cargo xtask check --samples` |
 | `windows` | `windows-latest` | `cargo xtask check` |
 | `linux-lavapipe` | `ubuntu-24.04` | `cargo xtask lavapipe`, then `cargo xtask check --gpu --lavapipe --virtual-displays` |
 
 Each job installs the pinned Vulkan SDK (checking the download's SHA-256), for `slangc`, and in `linux-lavapipe` for the validation layer too. The runners have no Vulkan driver, which proves that T0 tests need none. To move to a new SDK, change `VULKAN_SDK_VERSION` and both hashes at the top of the workflow; LunarG publishes the hashes at `https://sdk.lunarg.com/sdk/sha/<version>/<linux|windows>/<file>.json`.
 
-`linux-lavapipe` installs the packages "Lavapipe" and "Virtual displays" list, `libxkbcommon-x11-0` for the X11 smoke run, and Meson from PyPI at `MESON_VERSION`, since Ubuntu's is too old. Its lavapipe build is cached, keyed on the runner's image and on `xtask/src/lavapipe.rs`, which holds the pin and the build's options, so it's rebuilt only when one of them changes. It's saved as soon as it's built, so a failing check doesn't throw it away. An uncached build takes several minutes. A package added to the build's prerequisites must be added to the job too.
+`linux` caches the glTF samples, keyed on `xtask/src/samples.rs`, which holds their pin and the list of models, so they're fetched again only when that file changes, as it does when either of them does. They're saved as soon as they're fetched. So a pull request that breaks the import of a real file fails before it's merged.
+
+`linux-lavapipe` installs the packages "Lavapipe" and "Virtual displays" list, `libxkbcommon-x11-0` for the X11 smoke run, and Meson from PyPI at `MESON_VERSION`, since Ubuntu's is too old. Its lavapipe build is cached, keyed on the runner's image and on `xtask/src/lavapipe.rs`, which holds the pin and the build's options, so it's rebuilt only when the image or that file changes, as the file does when the pin or an option does. It's saved as soon as it's built, so a failing check doesn't throw it away. An uncached build takes several minutes. A package added to the build's prerequisites must be added to the job too.
 
 The Linux jobs are pinned to an Ubuntu release, rather than `ubuntu-latest`, so that GitHub's moving `ubuntu-latest` to a newer release doesn't change what `linux-lavapipe` installs and links without a review. Moving to a newer release is a change like any other: update both jobs' `runs-on`, check that `linux-lavapipe`'s packages still exist there, and whether its Meson is still too old (the comment on `MESON_VERSION` names the release). The new image changes the lavapipe cache key, so the first run rebuilds it.
 
 `.github/workflows/fixups.yml` runs on every pull request too, as a workflow of its own. Its one job, `Fixups squashed`, fails while the pull request has a commit whose summary starts with `fixup!`, `squash!` or `amend!`, which `git commit --fixup` makes and `git rebase --autosquash` folds in. Pull requests are merged by rebase, so a fixup left in would land on `main` as a commit of its own. The `main` ruleset requires the check, so a pull request can't be merged until its fixups are squashed. It's red while review comments are being addressed, which is expected, and it's separate from `ci.yml` so the CI run's status stays about the build and the tests. `cargo xtask check` doesn't check for fixups, since they're normal on a branch in review.
 
-A failure in CI should reproduce with the same command on the same operating system: `cargo xtask check`, or for `linux-lavapipe`, `cargo xtask lavapipe` and then `cargo xtask check --gpu --lavapipe --virtual-displays`.
+A failure in CI should reproduce with the same commands on the same operating system: for `windows`, `cargo xtask check`; for `linux`, `cargo xtask samples` and then `cargo xtask check --samples`; and for `linux-lavapipe`, `cargo xtask lavapipe` and then `cargo xtask check --gpu --lavapipe --virtual-displays`.
