@@ -132,6 +132,35 @@ fn convert_material(
         [1.0],
     );
     let emissive = values.checked("emissiveFactor", material.emissive_factor(), UNIT, [0.0; 3]);
+    // `KHR_materials_emissive_strength` scales the emissive factor past 1.
+    let strength = material.emissive_strength().unwrap_or(1.0);
+    let [strength] = values.checked(
+        "extensions/KHR_materials_emissive_strength/emissiveStrength",
+        [strength],
+        AT_LEAST_0,
+        [1.0],
+    );
+    // `KHR_materials_ior` allows 0, an infinite index that makes the
+    // material specular-glossiness, which the engine doesn't support.
+    let ior_path = "extensions/KHR_materials_ior/ior";
+    let ior = material.ior().unwrap_or(1.5);
+    let ior = if ior == 0.0 {
+        values.skipped(
+            ior_path,
+            "since an ior of 0, which makes the material specular-glossiness, isn't supported, so glTF's default is used"
+                .to_owned(),
+        );
+        1.5
+    } else if AT_LEAST_1.contains(&ior) {
+        ior
+    } else {
+        values.skipped(
+            ior_path,
+            "since it isn't 0 or finite and at least 1, as the extension requires, so glTF's default is used"
+                .to_owned(),
+        );
+        1.5
+    };
     // Opacity masks or blends only in those modes. A cutoff of 0 keeps
     // every texel, but `UsdPreviewSurface` reads a threshold of 0 as no
     // mask, which would blend, so it's opaque.
@@ -139,7 +168,7 @@ fn convert_material(
         AlphaMode::Opaque => (1.0, 0.0),
         AlphaMode::Mask => {
             let cutoff = material.alpha_cutoff().unwrap_or(0.5);
-            let [cutoff] = values.checked("alphaCutoff", [cutoff], 0.0..=f32::MAX, [0.5]);
+            let [cutoff] = values.checked("alphaCutoff", [cutoff], AT_LEAST_0, [0.5]);
             if cutoff == 0.0 {
                 (1.0, 0.0)
             } else {
@@ -151,17 +180,24 @@ fn convert_material(
     Material {
         name: material.name().map(str::to_owned),
         diffuse_color: Input::constant(Vec3::new(red, green, blue)),
-        emissive_color: Input::constant(Vec3::from(emissive)),
+        emissive_color: Input::constant(Vec3::from(emissive) * strength),
         metallic: Input::constant(metallic),
         roughness: Input::constant(roughness),
         opacity: Input::constant(opacity),
         opacity_threshold,
+        ior,
         ..gltf_default_material()
     }
 }
 
 /// The range glTF gives factors that scale a texture's values.
 const UNIT: RangeInclusive<f32> = 0.0..=1.0;
+
+/// The range of a value that's finite and at least 0.
+const AT_LEAST_0: RangeInclusive<f32> = 0.0..=f32::MAX;
+
+/// The range of a value that's finite and at least 1.
+const AT_LEAST_1: RangeInclusive<f32> = 1.0..=f32::MAX;
 
 /// Checks a material's values, reporting those it skips at their JSON
 /// pointers.
@@ -313,6 +349,24 @@ mod tests {
         assert!(!material.use_specular_workflow);
     }
 
+    /// `KHR_materials_emissive_strength` scales the emissive colour, and
+    /// `KHR_materials_ior` sets the index of refraction (R7).
+    #[test]
+    fn material_extensions_are_applied() {
+        let material = imported(json!({
+            "emissiveFactor": [1, 0.5, 0],
+            "extensions": {
+                "KHR_materials_emissive_strength": { "emissiveStrength": 4 },
+                "KHR_materials_ior": { "ior": 1.25 },
+            },
+        }));
+        assert_eq!(
+            material.emissive_color,
+            Input::constant(Vec3::new(4.0, 2.0, 0.0))
+        );
+        assert_eq!(material.ior, 1.25);
+    }
+
     /// A material with nothing set has glTF's defaults, which are its
     /// default material's (R7).
     #[test]
@@ -381,10 +435,10 @@ mod tests {
         assert_eq!(used, [0, 1, 2, 0, 1]);
     }
 
-    /// A value outside the range glTF gives it is reported at its JSON
-    /// pointer, and glTF's default used in its place, for only the
-    /// components that are out of range, so a valid alpha is kept (R7,
-    /// R12).
+    /// A value outside the range glTF gives it, or an ior of 0, which the
+    /// engine doesn't support, is reported at its JSON pointer, and glTF's
+    /// default used in its place, for only the components that are out of
+    /// range, so a valid alpha is kept (R7, R12).
     #[test]
     fn values_out_of_range_are_skipped() {
         let materials = json!([{
@@ -397,8 +451,15 @@ mod tests {
             "emissiveFactor": [0.5, 0, 1.5],
             "alphaMode": "MASK",
             "alphaCutoff": -0.5,
+            "extensions": {
+                "KHR_materials_emissive_strength": { "emissiveStrength": -2 },
+                "KHR_materials_ior": { "ior": 0.5 },
+            },
+        }, {
+            "extensions": { "KHR_materials_ior": { "ior": 0 } },
         }]);
-        let imported = import_materials(materials, &[Some(0)]);
+        let imported = import_materials(materials, &[Some(0), Some(1)]);
+        assert_eq!(imported.scene.materials[1], gltf_default_material());
         assert_eq!(
             imported.scene.materials[0],
             Material {
@@ -431,9 +492,19 @@ mod tests {
                 skipped("pbrMetallicRoughness/roughnessFactor", value),
                 skipped("emissiveFactor", component),
                 skipped(
+                    "extensions/KHR_materials_emissive_strength/emissiveStrength",
+                    "it isn't finite and at least 0, so glTF's default is used"
+                ),
+                skipped(
+                    "extensions/KHR_materials_ior/ior",
+                    "it isn't 0 or finite and at least 1, as the extension requires, so glTF's default is used"
+                ),
+                skipped(
                     "alphaCutoff",
                     "it isn't finite and at least 0, so glTF's default is used"
                 ),
+                "/materials/1/extensions/KHR_materials_ior/ior: skipped ior, since an ior of 0, which makes the material specular-glossiness, isn't supported, so glTF's default is used"
+                    .to_owned(),
             ]
         );
     }

@@ -65,8 +65,11 @@ glam = { version = "0.34.1", features = ["bytemuck"] }
 # its `import` feature, which reads files itself and decodes every image
 # format: the importer reads through a `Source` and decodes PNG and JPEG.
 # `extras` lets a primitive have an application's own `_NAME` attributes,
-# which glTF allows, rather than failing validation.
+# which glTF allows, rather than failing validation. The `KHR_` features are
+# the extensions the importer supports.
 gltf = { version = "1.4.1", default-features = false, features = [
+    "KHR_materials_emissive_strength",
+    "KHR_materials_ior",
     "extras",
     "names",
     "utils",
