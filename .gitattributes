@@ -4,3 +4,4 @@
 # Binary test fixtures, such as glTF buffers, are never converted.
 *.bin binary
 *.glb binary
+*.png binary

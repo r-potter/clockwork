@@ -198,7 +198,8 @@ const _: () = {
 mod tests {
     use std::path::PathBuf;
 
-    use glam::Vec3;
+    use clockwork_scene::ImageFormat;
+    use glam::{Vec2, Vec3};
 
     use super::*;
 
@@ -207,9 +208,10 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata")
     }
 
-    /// A `.gltf` and its buffer, named with a space and percent-encoded in
-    /// its URI, import from a directory, and a `.glb` of the same document
-    /// imports the same scene (R3).
+    /// A `.gltf`, with its buffer and its PNG, each named with a space and
+    /// percent-encoded in its URI, imports from a directory, and a `.glb`
+    /// of the same document, with the PNG in its binary chunk, imports the
+    /// same scene (R3, R8).
     #[test]
     fn files_import_from_their_directory() {
         let gltf =
@@ -221,6 +223,23 @@ mod tests {
         let submesh = &gltf.scene.meshes[0].submeshes[0];
         assert_eq!(submesh.vertices.positions[2], Vec3::new(1.0, 1.0, 0.0));
         assert_eq!(submesh.indices, [0, 1, 2, 0, 2, 3]);
+        assert_eq!(submesh.vertices.uvs[0][2], Vec2::ONE);
+        let texture = gltf.scene.materials[submesh.material.0 as usize]
+            .diffuse_color
+            .texture
+            .as_ref()
+            .expect("the base colour is textured");
+        let image = &gltf.scene.images[texture.image.0 as usize];
+        assert_eq!(image.name.as_deref(), Some("Colours"));
+        assert_eq!((image.width, image.height), (2, 2));
+        assert_eq!(image.format, ImageFormat::Rgba8);
+        // Red and green, then blue and white.
+        assert_eq!(
+            image.pixels,
+            [
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255
+            ]
+        );
     }
 
     /// A URI that leaves the scene's directory is an error naming the
