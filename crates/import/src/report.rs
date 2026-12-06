@@ -166,6 +166,9 @@ pub enum SkippedFeature {
     /// A camera, such as one with a value outside the range glTF gives
     /// it, so the nodes that place it have none.
     Camera,
+    /// A `KHR_lights_punctual` light, such as one with a value outside the
+    /// range the extension gives it, so the nodes that place it have none.
+    Light,
 }
 
 impl fmt::Display for SkippedFeature {
@@ -187,6 +190,7 @@ impl fmt::Display for SkippedFeature {
             Self::TextureTransform => write!(f, "texture transform"),
             Self::MaterialValue { name } => write!(f, "{name}"),
             Self::Camera => write!(f, "camera"),
+            Self::Light => write!(f, "light"),
         }
     }
 }
