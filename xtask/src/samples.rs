@@ -60,7 +60,9 @@ const MODELS: &[&str] = &[
 /// The repository the models are fetched from.
 const REPOSITORY: &str = "https://github.com/KhronosGroup/glTF-Sample-Assets.git";
 
-/// Where the models live, in `target/samples/`.
+/// Where the models live, in `target/samples/`. The sample tests and the
+/// `import` benchmark find them there through
+/// `crates/import/tests/samples/sample_path.rs`, which must match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Layout {
     /// The samples' directory, the checkout's root.
