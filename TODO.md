@@ -308,22 +308,23 @@ Outstanding tasks and future work.
       loaded with, when a third variant appears or `0009-pbr` adds passes
       to the scene technique, and merge the two files. Decide it with the
       item above on whether techniques stay files.
-- [ ] **Design asset access with `0004-importers`, and hot reload with
-      `0006-assets`.** Design 0003 deferred hot reload of techniques to
-      the asset system ("Non-goals"), so that techniques, their shaders,
-      textures and models are read and reloaded one way. `0004-importers`
-      designs reading files, which the glTF importer needs, and
-      `0006-assets` the rest. Between them they should give:
-      - one abstraction over where assets come from: the file system,
-        and other sources such as compressed asset packages
+- [ ] **Design hot reload and asset packages with `0006-assets`.**
+      Design 0003 deferred hot reload of techniques to the asset system
+      ("Non-goals"), so that techniques, their shaders, textures and
+      models are read and reloaded one way. `0004-importers` gave the
+      first half: `clockwork-assets`' `AssetPath` and `Source`, with
+      `DirectorySource` and `MemorySource`, through which both the glTF
+      importer and the frame graph's techniques are read. `0006-assets`
+      should give the rest:
+      - other sources behind `Source`, such as compressed asset packages
       - hot reload for every kind of asset, techniques included,
         installing a reloaded technique with `FrameGraph::set_technique`,
         and keeping the running one, with an `ERROR`, when a reload fails
       - how shaders reach `slangc`, which reads sources from the file
         system itself, and whether packaged shaders are compiled ahead
-        of time
-      - a replacement for the one function that reads technique files in
-        `clockwork-frame-graph`
+        of time. Until then, the frame graph checks each program's source
+        through a `DirectorySource` over the shaders directory, and leaves
+        the modules it imports to `slangc` (`crates/frame-graph/src/assets.rs`)
 
       It should also choose between polling modification times and
       platform file events through `notify`, which design 0003's review
