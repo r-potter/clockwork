@@ -16,11 +16,11 @@ use percent_encoding::percent_decode_str;
 
 use crate::{ImportError, ImportIssue, ImportReport, IssueKind};
 
-/// The extensions the importer supports. Each slice that maps one adds it,
-/// such as `KHR_materials_ior` with the materials, and enables its feature
-/// of the `gltf` crate, whose validation otherwise rejects a file that
-/// requires it. A test checks that each is enabled.
-const SUPPORTED_EXTENSIONS: &[&str] = &[];
+/// The extensions the importer supports. Each PR that maps one adds it
+/// here and enables its feature of the `gltf` crate, whose validation
+/// otherwise rejects a file that requires it. A test checks that each is
+/// enabled.
+const SUPPORTED_EXTENSIONS: &[&str] = &["KHR_materials_emissive_strength", "KHR_materials_ior"];
 
 /// Base64 as data URIs write it, with or without its padding, since writers
 /// differ.
@@ -526,7 +526,8 @@ mod tests {
     }
 
     /// A required extension that isn't supported fails the import, and one
-    /// that's used is reported once, at `/extensionsUsed` (R12).
+    /// that's used is reported once, at `/extensionsUsed`, while supported
+    /// ones are neither (R12).
     #[test]
     fn extensions_are_checked() {
         let mut gltf = GltfBuilder::new();
@@ -534,10 +535,12 @@ mod tests {
             "extensionsUsed",
             json!([
                 "KHR_materials_sheen",
+                "KHR_materials_ior",
                 "EXT_meshopt_compression",
                 "KHR_materials_sheen"
             ]),
         );
+        gltf.set("extensionsRequired", json!(["KHR_materials_ior"]));
         let file = read("helmet.gltf", &[("helmet.gltf", &gltf.gltf())])
             .unwrap_or_else(|error| panic!("{error}"));
         let issues: Vec<String> = file.report.issues.iter().map(ToString::to_string).collect();
