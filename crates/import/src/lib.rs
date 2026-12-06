@@ -10,6 +10,7 @@ mod error;
 mod geometry;
 #[cfg(test)]
 mod gltf_builder;
+mod materials;
 mod meshes;
 mod nodes;
 mod read;
@@ -20,7 +21,7 @@ use std::io;
 use std::path::Path;
 
 use clockwork_assets::{AssetPath, DirectorySource, ReadError, Source};
-use clockwork_scene::{MaterialId, MeshId, Scene};
+use clockwork_scene::{MeshId, Scene};
 
 pub use error::ImportError;
 pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFeature};
@@ -28,10 +29,9 @@ pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFea
 /// Imports the scene at `path` from `source`, choosing the importer by its
 /// extension: `gltf` or `glb`.
 ///
-/// The scene's nodes and meshes are imported so far, with every submesh
-/// shaded with glTF's default material. Materials, cameras and lights are
-/// imported as the slices that convert them land (design 0004,
-/// "Implementation slices").
+/// The scene's nodes, meshes and materials' constants are imported so far.
+/// Textures, cameras and lights are imported as the PRs and slices that
+/// convert them land (design 0004, "Implementation slices").
 ///
 /// # Errors
 ///
@@ -131,6 +131,7 @@ fn import_named(
     let gltf_meshes: Vec<gltf::Mesh<'_>> = document.meshes().collect();
     let mut mesh_ids: Vec<Option<MeshId>> = vec![None; gltf_meshes.len()];
     let mut meshes = Vec::new();
+    let mut materials = materials::SceneMaterials::new(&document);
     for (node, &index) in hierarchy.nodes.iter_mut().zip(&hierarchy.gltf_indices) {
         if gltf_nodes[index].weights().is_some() {
             report
@@ -144,7 +145,7 @@ fn import_named(
             meshes.push(meshes::convert_mesh(
                 &gltf_meshes[mesh.index()],
                 &buffers,
-                MaterialId(0),
+                &mut materials,
                 &mut report,
             ));
             MeshId(u32::try_from(meshes.len() - 1).expect("a mesh's index is a u32"))
@@ -152,17 +153,12 @@ fn import_named(
         node.mesh = Some(id);
     }
     unused::report_animations_and_skins(&document, &mut report);
-    let materials = if meshes.is_empty() {
-        Vec::new()
-    } else {
-        vec![meshes::gltf_default_material()]
-    };
 
     let scene = Scene {
         nodes: hierarchy.nodes,
         roots: hierarchy.roots,
         meshes,
-        materials,
+        materials: materials.into_materials(),
         ..Scene::default()
     };
     if cfg!(debug_assertions)

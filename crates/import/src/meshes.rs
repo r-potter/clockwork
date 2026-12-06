@@ -2,7 +2,7 @@
 //! primitive as a [`Submesh`] of indexed triangles, converted with no I/O
 //! from the buffers already read.
 
-use clockwork_scene::{Aabb, Input, Material, MaterialId, Mesh, Submesh, Vertices};
+use clockwork_scene::{Aabb, MaterialId, Mesh, Submesh, Vertices};
 use glam::{Vec2, Vec3, Vec4};
 use gltf::Semantic;
 use gltf::accessor::{Accessor, Dimensions};
@@ -12,40 +12,25 @@ use crate::accessors::{COLOR, FLOAT_VEC3, INDEX, UV, accessor_problem};
 use crate::geometry::{
     fan_to_list, first_index_out_of_range, sequential_indices, strip_to_list, with_flat_normals,
 };
+use crate::materials::SceneMaterials;
 use crate::unused::STATIC_SCENES;
 use crate::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFeature};
 
-/// glTF's default material, for a primitive with none: base colour 1,
-/// metallic 1, roughness 1, opaque and one-sided ("Mapping glTF
-/// materials"). Until materials are imported, every submesh uses it.
-pub(crate) fn gltf_default_material() -> Material {
-    Material {
-        diffuse_color: Input::constant(Vec3::ONE),
-        emissive_color: Input::constant(Vec3::ZERO),
-        metallic: Input::constant(1.0),
-        roughness: Input::constant(1.0),
-        opacity: Input::constant(1.0),
-        opacity_threshold: 0.0,
-        ior: 1.5,
-        normal: None,
-        occlusion: Input::constant(1.0),
-        ..Material::default()
-    }
-}
-
 /// Converts `mesh`, whose buffers' bytes are `buffers`, with each submesh
-/// shaded with `material`. A primitive that can't be converted is skipped
-/// and reported, so the mesh may have no submeshes.
+/// shaded with its primitive's material from `materials`. A primitive that
+/// can't be converted is skipped and reported, so the mesh may have no
+/// submeshes, and its material isn't converted.
 pub(crate) fn convert_mesh(
     mesh: &gltf::Mesh<'_>,
     buffers: &[Vec<u8>],
-    material: MaterialId,
+    materials: &mut SceneMaterials,
     report: &mut ImportReport,
 ) -> Mesh {
     let submeshes = mesh
         .primitives()
         .filter_map(|primitive| {
             let location = format!("/meshes/{}/primitives/{}", mesh.index(), primitive.index());
+            let material = || materials.id(&primitive.material(), report);
             match convert_primitive(&primitive, buffers, material) {
                 Ok((submesh, generated)) => {
                     for (feature, reason) in unused_parts(&primitive) {
@@ -128,7 +113,9 @@ fn uv_set_accessors<'a>(primitive: &gltf::Primitive<'a>) -> Vec<gltf::Accessor<'
 }
 
 /// Converts `primitive` to a submesh of indexed triangles (R5), with flat
-/// normals if it has none (R6), which are returned as generated.
+/// normals if it has none (R6), which are returned as generated. Its
+/// material's ID is asked of `material` only once it's converted, so a
+/// skipped primitive's material isn't converted.
 ///
 /// # Errors
 ///
@@ -140,7 +127,7 @@ fn uv_set_accessors<'a>(primitive: &gltf::Primitive<'a>) -> Vec<gltf::Accessor<'
 fn convert_primitive(
     primitive: &gltf::Primitive<'_>,
     buffers: &[Vec<u8>],
-    material: MaterialId,
+    material: impl FnOnce() -> MaterialId,
 ) -> Result<(Submesh, Option<GeneratedData>), String> {
     let mode = primitive.mode();
     if !matches!(
@@ -318,7 +305,7 @@ fn convert_primitive(
     let submesh = Submesh {
         vertices,
         indices,
-        material,
+        material: material(),
         double_sided: primitive.material().double_sided(),
         bounds,
     };
@@ -369,6 +356,7 @@ mod tests {
 
     use super::*;
     use crate::gltf_builder::GltfBuilder;
+    use crate::materials::gltf_default_material;
     use crate::{ImportError, ImportedScene, import};
 
     /// glTF's `componentType` for `FLOAT`.
