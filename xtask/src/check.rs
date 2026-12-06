@@ -260,6 +260,12 @@ pub(crate) fn steps(
             args.extend(["--skip", "gpu_tests"]);
         }
         steps.push(Step::cargo("sample tests", &args));
+        // And the benchmark on the samples runs once, as those that need
+        // nothing fetched do above.
+        steps.push(Step::cargo(
+            "benchmark on the samples, once",
+            &["test", "--package", "clockwork-import", "--bench", "import"],
+        ));
     }
     if options.wants_smoke_runs() {
         steps.extend(
@@ -749,7 +755,8 @@ mod tests {
     }
 
     /// `--samples` runs the ignored sample tests, by their modules' name,
-    /// after the other tests, and only those.
+    /// after the other tests, and only those, then the benchmark on the
+    /// samples once.
     #[test]
     fn samples_run_after_the_other_tests() {
         let options = Options {
@@ -758,8 +765,12 @@ mod tests {
         };
         let names = names_for(options);
         assert_eq!(
-            names[names.len() - 2..],
-            ["tests without a GPU", "sample tests"]
+            names[names.len() - 3..],
+            [
+                "tests without a GPU",
+                "sample tests",
+                "benchmark on the samples, once"
+            ]
         );
         let args = step_for(options, "sample tests").args;
         assert_eq!(args[0], "test");
@@ -775,7 +786,11 @@ mod tests {
                 "gpu_tests"
             ]
         ));
-        assert!(!names_for(Options::default()).contains(&"sample tests".to_owned()));
+        let args = step_for(options, "benchmark on the samples, once").args;
+        assert!(ends_with(&args, &["--bench", "import"]), "{args:?}");
+        let names = names_for(Options::default());
+        assert!(!names.contains(&"sample tests".to_owned()));
+        assert!(!names.contains(&"benchmark on the samples, once".to_owned()));
     }
 
     /// With `--gpu --samples`, the sample tests run before the smoke runs,
@@ -798,7 +813,7 @@ mod tests {
             ends_with(&args, &["--include-ignored", "sample_tests"]),
             "{args:?}"
         );
-        assert!(names[samples + 1].starts_with("smoke run"), "{names:?}");
+        assert!(names[samples + 2].starts_with("smoke run"), "{names:?}");
     }
 
     /// `--virtual-displays` is for Linux only.
