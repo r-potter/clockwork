@@ -531,6 +531,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "clockwork-renderer"
+version = "0.1.0"
+
+[[package]]
 name = "clockwork-rhi"
 version = "0.1.0"
 dependencies = [

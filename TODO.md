@@ -403,6 +403,13 @@ Outstanding tasks and future work.
 
       Each costs a little recording and translating, not correctness.
       Narrow the test's exceptions as each is left out.
+- [ ] **Check that a default `Camera` becomes a default `Lens`.**
+      `clockwork_renderer::Lens::default()` restates `UsdGeomCamera`'s
+      defaults, as `clockwork_scene::Camera::default()` does, and the
+      renderer can't depend on the scene model to compare them (ADR
+      0007). When `render-viewer` adds the snapshot builder's conversion
+      from `Camera` to `Lens`, test that it converts `Camera::default()`
+      to `Lens::default()`, so the two can't drift apart.
 - [ ] **Resume `graph-queues` once scenes can be rendered.** Design
       0003's slice is deferred until `0005-scene-rendering` is
       implemented (ADR 0007), since the `Overlap` schedule and its
