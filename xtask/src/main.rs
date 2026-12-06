@@ -56,6 +56,10 @@ enum Command {
         /// requiring only the capabilities lavapipe has.
         #[arg(long, requires = "gpu")]
         lavapipe: bool,
+        /// Also run the sample tests, which import the glTF samples fetched
+        /// by `cargo xtask samples`.
+        #[arg(long)]
+        samples: bool,
     },
     /// Linux: build lavapipe, Mesa's CPU Vulkan driver, from the pinned
     /// commit, in target/lavapipe/. Does nothing if it's already built.
@@ -79,6 +83,7 @@ fn main() -> Result<()> {
             no_window,
             virtual_displays,
             lavapipe,
+            samples,
         } => check::run(
             &workspace_root(),
             check::Options {
@@ -86,6 +91,7 @@ fn main() -> Result<()> {
                 no_window,
                 virtual_displays,
                 lavapipe,
+                samples,
             },
         ),
         Command::Lavapipe => lavapipe::build(&workspace_root()),
@@ -127,6 +133,7 @@ mod tests {
                 no_window: false,
                 virtual_displays: false,
                 lavapipe: false,
+                samples: false,
             }
         );
     }
@@ -142,6 +149,7 @@ mod tests {
                 no_window: true,
                 virtual_displays: false,
                 lavapipe: false,
+                samples: false,
             }
         );
     }
@@ -165,6 +173,7 @@ mod tests {
                 no_window: false,
                 virtual_displays: true,
                 lavapipe: false,
+                samples: false,
             }
         );
     }
@@ -187,8 +196,26 @@ mod tests {
                 no_window: false,
                 virtual_displays: true,
                 lavapipe: true,
+                samples: false,
             }
         );
+    }
+
+    /// `--samples` adds the sample tests, with or without `--gpu`.
+    #[test]
+    fn check_samples_parses() {
+        let cli = Cli::try_parse_from(["xtask", "check", "--samples"]).unwrap();
+        assert_eq!(
+            cli.command,
+            Command::Check {
+                gpu: false,
+                no_window: false,
+                virtual_displays: false,
+                lavapipe: false,
+                samples: true,
+            }
+        );
+        assert!(Cli::try_parse_from(["xtask", "check", "--gpu", "--samples"]).is_ok());
     }
 
     /// `--lavapipe` chooses the driver for the GPU tests, so it's an error

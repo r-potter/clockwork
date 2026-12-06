@@ -24,5 +24,6 @@ tracing.workspace = true
 [dev-dependencies]
 bytemuck.workspace = true
 clockwork-diagnostics = { workspace = true, features = ["test-support"] }
+insta.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
