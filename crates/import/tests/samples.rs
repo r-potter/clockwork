@@ -97,5 +97,10 @@ mod sample_tests {
         normal_tangent_test: "NormalTangentTest",
         normal_tangent_mirror_test: "NormalTangentMirrorTest",
         metal_rough_spheres: "MetalRoughSpheres",
+        orientation_test: "OrientationTest",
+        cameras: "Cameras",
+        lights_punctual_lamp: "LightsPunctualLamp",
+        damaged_helmet: "DamagedHelmet",
+        sponza: "Sponza",
     }
 }
