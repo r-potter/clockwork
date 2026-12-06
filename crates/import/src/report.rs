@@ -133,6 +133,12 @@ pub enum SkippedFeature {
     /// A node's transform, such as one with a value that isn't finite,
     /// so the node is placed at its parent's origin.
     Transform,
+    /// A material's value, such as a factor outside the range glTF gives
+    /// it, so glTF's default is used in its place.
+    MaterialValue {
+        /// The value's name in the file, such as `metallicFactor`.
+        name: String,
+    },
 }
 
 impl fmt::Display for SkippedFeature {
@@ -147,6 +153,7 @@ impl fmt::Display for SkippedFeature {
             Self::Node => write!(f, "node and its descendants"),
             Self::Scene => write!(f, "scene"),
             Self::Transform => write!(f, "transform"),
+            Self::MaterialValue { name } => write!(f, "{name}"),
         }
     }
 }
