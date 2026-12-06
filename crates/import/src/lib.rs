@@ -10,6 +10,7 @@ mod error;
 mod geometry;
 #[cfg(test)]
 mod gltf_builder;
+mod images;
 mod materials;
 mod meshes;
 mod nodes;
@@ -29,9 +30,11 @@ pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFea
 /// Imports the scene at `path` from `source`, choosing the importer by its
 /// extension: `gltf` or `glb`.
 ///
-/// The scene's nodes, meshes and materials' constants are imported so far.
-/// Textures, cameras and lights are imported as the PRs and slices that
-/// convert them land (design 0004, "Implementation slices").
+/// The scene's nodes, meshes and materials' constants are imported so far,
+/// with the images their textures read, which no material reads until
+/// texture inputs are imported. Texture inputs, cameras and lights are
+/// imported as the PRs and slices that convert them land (design 0004,
+/// "Implementation slices").
 ///
 /// # Errors
 ///
@@ -121,6 +124,7 @@ fn import_named(
     let read::GltfFile {
         document,
         buffers,
+        image_targets,
         mut report,
     } = read::read_gltf(source, path, names)?;
     let mut hierarchy = nodes::convert_nodes(&document, names, &mut report)?;
@@ -131,7 +135,8 @@ fn import_named(
     let gltf_meshes: Vec<gltf::Mesh<'_>> = document.meshes().collect();
     let mut mesh_ids: Vec<Option<MeshId>> = vec![None; gltf_meshes.len()];
     let mut meshes = Vec::new();
-    let mut materials = materials::SceneMaterials::new(&document);
+    let images = images::SceneImages::new(source, image_targets, &buffers);
+    let mut materials = materials::SceneMaterials::new(&document, images);
     for (node, &index) in hierarchy.nodes.iter_mut().zip(&hierarchy.gltf_indices) {
         if gltf_nodes[index].weights().is_some() {
             report
@@ -152,13 +157,15 @@ fn import_named(
         });
         node.mesh = Some(id);
     }
+    let (materials, images) = materials.into_materials_and_images(&document, &mut report);
     unused::report_animations_and_skins(&document, &mut report);
 
     let scene = Scene {
         nodes: hierarchy.nodes,
         roots: hierarchy.roots,
         meshes,
-        materials: materials.into_materials(),
+        materials,
+        images,
         ..Scene::default()
     };
     if cfg!(debug_assertions)

@@ -62,16 +62,7 @@ impl ImportError {
     /// lowercase first letter, unless it begins an acronym such as `JSON`.
     /// An empty message becomes "it isn't valid glTF".
     pub(crate) fn parse(asset: String, message: &str) -> Self {
-        let message = message.trim_end_matches(|c: char| c.is_whitespace() || ".;:".contains(c));
-        let mut chars = message.chars();
-        let message = match (chars.next(), chars.next()) {
-            (None, _) => "it isn't valid glTF".to_owned(),
-            (Some(first), Some(second)) if first.is_uppercase() && !second.is_uppercase() => first
-                .to_lowercase()
-                .chain(message[first.len_utf8()..].chars())
-                .collect(),
-            _ => message.to_owned(),
-        };
+        let message = as_clause(message).unwrap_or_else(|| "it isn't valid glTF".to_owned());
         Self::Parse { asset, message }
     }
 
@@ -114,6 +105,25 @@ impl Error for ImportError {
             Self::Read { error, .. } => Some(error),
             _ => None,
         }
+    }
+}
+
+/// A library's `message` as a clause to follow a colon in the importer's
+/// own message, as R13 writes them: without its trailing punctuation, and
+/// with its first letter lowercase, unless it starts an acronym, such as
+/// "PNG". `None` if nothing's left.
+pub(crate) fn as_clause(message: &str) -> Option<String> {
+    let message = message.trim_end_matches(|c: char| c.is_whitespace() || ".;:".contains(c));
+    let mut chars = message.chars();
+    match (chars.next(), chars.next()) {
+        (None, _) => None,
+        (Some(first), Some(second)) if first.is_uppercase() && !second.is_uppercase() => Some(
+            first
+                .to_lowercase()
+                .chain(message[first.len_utf8()..].chars())
+                .collect(),
+        ),
+        _ => Some(message.to_owned()),
     }
 }
 

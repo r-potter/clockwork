@@ -11,7 +11,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use clockwork_assets::{AssetPath, AssetPathProblem, Source};
 use gltf::json::mesh::Semantic;
 use gltf::json::validation::{self, Checked};
-use gltf::{Document, Gltf, buffer};
+use gltf::{Document, Gltf, buffer, image};
 use percent_encoding::percent_decode_str;
 
 use crate::{ImportError, ImportIssue, ImportReport, IssueKind};
@@ -61,6 +61,10 @@ pub(crate) struct GltfFile {
     /// for a buffer a buffer view uses, and none for one nothing uses,
     /// which isn't read.
     pub(crate) buffers: Vec<Vec<u8>>,
+    /// What each image's URI names, by the image's index, or `None` for
+    /// an image in a buffer view. Every URI is checked as the file is
+    /// read, so an image that's read later can't fail the import.
+    pub(crate) image_targets: Vec<Option<UriTarget<'static>>>,
     /// The extensions the file uses that aren't supported.
     pub(crate) report: ImportReport,
 }
@@ -75,9 +79,10 @@ pub(crate) struct GltfFile {
 ///
 /// Returns an [`ImportError`] if `path`'s extension isn't `gltf` or `glb`,
 /// the file or a buffer can't be read, the file isn't valid glTF, it
-/// requires an extension that isn't supported, or a buffer's URI has
-/// another scheme, leaves the root, or gives fewer bytes than the buffer's
-/// length.
+/// requires an extension that isn't supported, a buffer's or image's URI
+/// has another scheme or leaves the root, or a buffer's data is shorter
+/// than its length. An image's URI is checked whether or not it's read,
+/// and what it names kept, for `SceneImages` to read it later.
 pub(crate) fn read_gltf(
     source: &dyn Source,
     path: &AssetPath,
@@ -137,6 +142,19 @@ pub(crate) fn read_gltf(
         }
     }
 
+    // Images are read only if a texture the import keeps reads them, but
+    // their URIs are checked now, so a file whose URIs are invalid fails
+    // the import whatever it uses, as it does for buffers.
+    let mut image_targets = Vec::with_capacity(document.images().len());
+    for image in document.images() {
+        image_targets.push(match image.source() {
+            image::Source::Uri { uri, .. } => Some(
+                uri_target(path, names, &format!("/images/{}", image.index()), uri)?.into_owned(),
+            ),
+            image::Source::View { .. } => None,
+        });
+    }
+
     // A buffer nothing uses adds nothing to the scene, so it isn't read,
     // and one that can't be doesn't fail the import.
     let mut is_used = vec![false; document.buffers().len()];
@@ -154,6 +172,7 @@ pub(crate) fn read_gltf(
     Ok(GltfFile {
         document,
         buffers,
+        image_targets,
         report,
     })
 }
@@ -184,36 +203,12 @@ fn read_buffer(
             .take()
             .ok_or_else(|| invalid("has no URI, and the file has no binary chunk".to_owned()))?,
         buffer::Source::Uri(uri) => {
-            if let Some(data) = strip_data_scheme(uri) {
-                decode_data_uri(data).map_err(invalid)?
-            } else if let Some(scheme) = scheme(uri) {
-                return Err(invalid(format!(
-                    "has a URI with the scheme {scheme}, and only data URIs and relative ones can be \
-                     read"
-                )));
-            } else {
-                // A query means nothing to a file, and no asset's name has
-                // a `?`, so it's dropped. A `#` is kept: it's more likely
-                // an unencoded character of a file's name, as exporters
-                // write them, than a fragment, which a buffer has no use
-                // for.
-                let uri = uri.split_once('?').map_or(uri, |(uri, _)| uri);
-                let reference = percent_decode_str(uri).decode_utf8().map_err(|_| {
-                    invalid("has a URI that isn't UTF-8 once percent-decoded".to_owned())
-                })?;
-                let file = path.resolve(&reference).map_err(|error| {
-                    if error.problem() == AssetPathProblem::LeavesRoot {
-                        invalid(format!("has a URI that leaves {}", names.root))
-                    } else {
-                        invalid(format!(
-                            "has a URI that isn't a relative asset path: {error}"
-                        ))
-                    }
-                })?;
-                source.read(&file).map_err(|error| ImportError::Read {
+            match uri_target(path, names, &format!("/buffers/{}", buffer.index()), uri)? {
+                UriTarget::Data(data) => decode_data_uri(&data).map_err(invalid)?,
+                UriTarget::File(file) => source.read(&file).map_err(|error| ImportError::Read {
                     asset: names.asset.clone(),
                     error,
-                })?
+                })?,
             }
         }
     };
@@ -227,6 +222,75 @@ fn read_buffer(
     Ok(bytes)
 }
 
+/// What a buffer's or image's URI names: data of its own, or a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum UriTarget<'a> {
+    /// A data URI's data, what follows `data:`, which
+    /// [`decode_data_uri`] decodes.
+    Data(Cow<'a, str>),
+    /// The file a relative URI names, resolved against the scene.
+    File(AssetPath),
+}
+
+impl UriTarget<'_> {
+    /// The same target, holding its own copy of a data URI's data, so it
+    /// can outlive the document.
+    pub(crate) fn into_owned(self) -> UriTarget<'static> {
+        match self {
+            Self::Data(data) => UriTarget::Data(Cow::Owned(data.into_owned())),
+            Self::File(file) => UriTarget::File(file),
+        }
+    }
+}
+
+/// What `uri`, the URI of the buffer or image at the JSON pointer
+/// `location`, in the scene at `path`, names. A relative URI is
+/// percent-decoded, without its query, and resolved against `path`.
+///
+/// # Errors
+///
+/// Returns [`ImportError::Invalid`] if `uri` has a scheme other than
+/// `data`, isn't UTF-8 once percent-decoded, or isn't a relative asset
+/// path, or leaves the root, which errors name with `names`.
+fn uri_target<'a>(
+    path: &AssetPath,
+    names: &SceneNames,
+    location: &str,
+    uri: &'a str,
+) -> Result<UriTarget<'a>, ImportError> {
+    let invalid = |problem: String| ImportError::Invalid {
+        asset: names.asset.clone(),
+        location: location.to_owned(),
+        problem,
+    };
+    if let Some(data) = strip_data_scheme(uri) {
+        return Ok(UriTarget::Data(Cow::Borrowed(data)));
+    }
+    if let Some(scheme) = scheme(uri) {
+        return Err(invalid(format!(
+            "has a URI with the scheme {scheme}, and only data URIs and relative ones can be read"
+        )));
+    }
+    // A query means nothing to a file, and no asset's name has a `?`, so
+    // it's dropped. A `#` is kept: it's more likely an unencoded character
+    // of a file's name, as exporters write them, than a fragment, which a
+    // buffer or image has no use for.
+    let uri = uri.split_once('?').map_or(uri, |(uri, _)| uri);
+    let reference = percent_decode_str(uri)
+        .decode_utf8()
+        .map_err(|_| invalid("has a URI that isn't UTF-8 once percent-decoded".to_owned()))?;
+    let file = path.resolve(&reference).map_err(|error| {
+        if error.problem() == AssetPathProblem::LeavesRoot {
+            invalid(format!("has a URI that leaves {}", names.root))
+        } else {
+            invalid(format!(
+                "has a URI that isn't a relative asset path: {error}"
+            ))
+        }
+    })?;
+    Ok(UriTarget::File(file))
+}
+
 /// What follows `data:` in `uri`, if it's a data URI. Schemes ignore case.
 fn strip_data_scheme(uri: &str) -> Option<&str> {
     let (scheme, rest) = uri.split_at_checked(5)?;
@@ -236,7 +300,12 @@ fn strip_data_scheme(uri: &str) -> Option<&str> {
 /// The bytes of a data URI's `data`, the part after `data:`, which glTF
 /// writes as `[media type];base64,{base64}`. The base64 may be
 /// percent-encoded, as any URI's data may be (RFC 2397).
-fn decode_data_uri(data: &str) -> Result<Vec<u8>, String> {
+///
+/// # Errors
+///
+/// Returns why it can't be decoded, written to follow the URI's owner,
+/// such as "has a data URI that isn't base64".
+pub(crate) fn decode_data_uri(data: &str) -> Result<Vec<u8>, String> {
     let (header, encoded) = data
         .split_once(',')
         .ok_or_else(|| "has a data URI with no comma before its data".to_owned())?;
@@ -622,6 +691,26 @@ mod tests {
         let file = read("helmet.gltf", &[("helmet.gltf", &gltf.gltf())])
             .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(file.buffers, [vec![], vec![], b"mesh".to_vec()]);
+    }
+
+    /// An image's URI with another scheme, or that leaves the root, is an
+    /// error at the image's JSON pointer, even if nothing reads it, as a
+    /// buffer's is (R3, R13).
+    #[test]
+    fn image_uris_are_checked() {
+        let mut gltf = GltfBuilder::new();
+        gltf.push("images", json!({ "uri": "textures/wood.png" }));
+        gltf.push("images", json!({ "uri": "https://example.com/wood.png" }));
+        assert_eq!(
+            error("helmet.gltf", &[("helmet.gltf", &gltf.gltf())]),
+            "can't import helmet.gltf: /images/1 has a URI with the scheme https, and only data \
+             URIs and relative ones can be read"
+        );
+        gltf.set("images", json!([{ "uri": "../wood.png" }]));
+        assert_eq!(
+            error("helmet.gltf", &[("helmet.gltf", &gltf.gltf())]),
+            "can't import helmet.gltf: /images/0 has a URI that leaves the source's root"
+        );
     }
 
     /// A buffer that can't be read is an error at its JSON pointer, or

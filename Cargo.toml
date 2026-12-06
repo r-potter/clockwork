@@ -74,6 +74,12 @@ gltf = { version = "1.4.1", default-features = false, features = [
     "names",
     "utils",
 ] }
+# Decoding glTF files' images (design 0004, "Importing a glTF file"): only
+# PNG and JPEG, which core glTF allows.
+image = { version = "0.25.10", default-features = false, features = [
+    "jpeg",
+    "png",
+] }
 # A map that keeps the order its entries were inserted in, so a technique
 # file's declarations keep the order they're written in. Already in the
 # build, through `toml`.

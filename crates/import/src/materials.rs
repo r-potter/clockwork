@@ -4,10 +4,11 @@
 
 use std::ops::RangeInclusive;
 
-use clockwork_scene::{Input, Material, MaterialId};
+use clockwork_scene::{Image, Input, Material, MaterialId};
 use glam::Vec3;
 use gltf::material::AlphaMode;
 
+use crate::images::SceneImages;
 use crate::{ImportIssue, ImportReport, IssueKind, SkippedFeature};
 
 /// glTF's default material, for a primitive with none: base colour 1,
@@ -30,24 +31,26 @@ pub(crate) fn gltf_default_material() -> Material {
 
 /// The materials a scene's submeshes use: each glTF material, and glTF's
 /// default material, converted when a submesh first uses it, so a material
-/// nothing uses adds nothing to the scene.
-#[derive(Debug)]
-pub(crate) struct SceneMaterials {
+/// nothing uses adds nothing to the scene, with the images they read.
+pub(crate) struct SceneMaterials<'a> {
     /// The converted materials, by [`MaterialId`].
     materials: Vec<Material>,
     /// Each glTF material's ID, by its index, once a submesh uses it.
     ids: Vec<Option<MaterialId>>,
     /// The default material's ID, once a submesh with no material uses it.
     default_id: Option<MaterialId>,
+    /// The images the converted materials' textures read.
+    images: SceneImages<'a>,
 }
 
-impl SceneMaterials {
-    /// No materials yet, for `document`'s.
-    pub(crate) fn new(document: &gltf::Document) -> Self {
+impl<'a> SceneMaterials<'a> {
+    /// No materials yet, for `document`'s, whose textures read `images`.
+    pub(crate) fn new(document: &gltf::Document, images: SceneImages<'a>) -> Self {
         Self {
             materials: Vec::new(),
             ids: vec![None; document.materials().len()],
             default_id: None,
+            images,
         }
     }
 
@@ -64,7 +67,7 @@ impl SceneMaterials {
         };
         *id.get_or_insert_with(|| {
             self.materials.push(match material.index() {
-                Some(index) => convert_material(material, index, report),
+                Some(index) => convert_material(material, index, &mut self.images, report),
                 None => gltf_default_material(),
             });
             MaterialId(
@@ -73,45 +76,72 @@ impl SceneMaterials {
         })
     }
 
-    /// The converted materials, by [`MaterialId`].
-    pub(crate) fn into_materials(self) -> Vec<Material> {
-        self.materials
+    /// The converted materials, by [`MaterialId`], and the images they
+    /// read, by [`ImageId`](clockwork_scene::ImageId), with each image of
+    /// `document` they don't read reported as skipped in `report`.
+    pub(crate) fn into_materials_and_images(
+        self,
+        document: &gltf::Document,
+        report: &mut ImportReport,
+    ) -> (Vec<Material>, Vec<Image>) {
+        (self.materials, self.images.into_images(document, report))
     }
 }
 
-/// Converts `material`, the glTF material at `index`, as "Mapping glTF
-/// materials" sets out. A value outside the range glTF gives it is skipped
-/// and reported at its JSON pointer, and glTF's default used in its place,
-/// for each component that's out of range. Textures are reported as
-/// skipped, since they aren't imported yet.
+/// Converts `material`, the glTF material at `index`, whose textures read
+/// `images`, as "Mapping glTF materials" sets out. A value outside the
+/// range glTF gives it is skipped and reported at its JSON pointer, and
+/// glTF's default used in its place, for each component that's out of
+/// range. Textures are reported as skipped, since they aren't imported
+/// yet, but the images they read are decoded, so the scene has them.
 fn convert_material(
     material: &gltf::Material<'_>,
     index: usize,
+    images: &mut SceneImages<'_>,
     report: &mut ImportReport,
 ) -> Material {
-    let mut values = MaterialValues {
-        location: format!("/materials/{index}"),
-        report,
-    };
     let pbr = material.pbr_metallic_roughness();
     let textures = [
         (
             "pbrMetallicRoughness/baseColorTexture",
-            pbr.base_color_texture().is_some(),
+            pbr.base_color_texture().map(|info| info.texture()),
         ),
         (
             "pbrMetallicRoughness/metallicRoughnessTexture",
-            pbr.metallic_roughness_texture().is_some(),
+            pbr.metallic_roughness_texture().map(|info| info.texture()),
         ),
-        ("normalTexture", material.normal_texture().is_some()),
-        ("occlusionTexture", material.occlusion_texture().is_some()),
-        ("emissiveTexture", material.emissive_texture().is_some()),
+        (
+            "normalTexture",
+            material.normal_texture().map(|info| info.texture()),
+        ),
+        (
+            "occlusionTexture",
+            material.occlusion_texture().map(|info| info.texture()),
+        ),
+        (
+            "emissiveTexture",
+            material.emissive_texture().map(|info| info.texture()),
+        ),
     ];
-    for (path, _) in textures.iter().filter(|(_, is_set)| *is_set) {
-        values.skipped(
-            path,
-            "since textures aren't imported yet, so the material uses its factors alone".to_owned(),
-        );
+    // Until a later PR of this slice imports texture inputs, the images
+    // the material's textures read are decoded, so the scene has them.
+    for (_, texture) in &textures {
+        if let Some(texture) = texture {
+            images.id(&texture.source(), report);
+        }
+    }
+    let mut values = MaterialValues {
+        location: format!("/materials/{index}"),
+        report,
+    };
+    for (path, texture) in &textures {
+        if texture.is_some() {
+            values.skipped(
+                path,
+                "since textures aren't imported yet, so the material uses its factors alone"
+                    .to_owned(),
+            );
+        }
     }
     let [red, green, blue, alpha] = values.checked(
         "pbrMetallicRoughness/baseColorFactor",
@@ -511,7 +541,8 @@ mod tests {
 
     /// Each texture a material reads is reported as skipped at its JSON
     /// pointer, since textures aren't imported yet, and the material uses
-    /// its factors (R12).
+    /// its factors. The image the textures read is still read, once, so
+    /// one that's missing is reported once (R8, R12).
     #[test]
     fn textures_are_reported_as_skipped() {
         let materials = json!([{
@@ -544,6 +575,8 @@ mod tests {
         assert_eq!(
             issues,
             [
+                "/images/0: skipped image, since white.png in memory can't be read: entity not found"
+                    .to_owned(),
                 skipped("pbrMetallicRoughness/baseColorTexture"),
                 skipped("pbrMetallicRoughness/metallicRoughnessTexture"),
                 skipped("normalTexture"),

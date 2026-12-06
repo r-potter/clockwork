@@ -16,6 +16,7 @@ clockwork-assets.workspace = true
 clockwork-scene.workspace = true
 glam.workspace = true
 gltf.workspace = true
+image.workspace = true
 percent-encoding.workspace = true
 tracing.workspace = true
 

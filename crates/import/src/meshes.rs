@@ -23,7 +23,7 @@ use crate::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFeature}
 pub(crate) fn convert_mesh(
     mesh: &gltf::Mesh<'_>,
     buffers: &[Vec<u8>],
-    materials: &mut SceneMaterials,
+    materials: &mut SceneMaterials<'_>,
     report: &mut ImportReport,
 ) -> Mesh {
     let submeshes = mesh

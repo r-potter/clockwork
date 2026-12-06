@@ -133,6 +133,9 @@ pub enum SkippedFeature {
     /// A node's transform, such as one with a value that isn't finite,
     /// so the node is placed at its parent's origin.
     Transform,
+    /// An image, such as one no imported material reads, or one that can't
+    /// be decoded, so textures that read it use their inputs' constants.
+    Image,
     /// A material's value, such as a factor outside the range glTF gives
     /// it, so glTF's default is used in its place.
     MaterialValue {
@@ -153,6 +156,7 @@ impl fmt::Display for SkippedFeature {
             Self::Node => write!(f, "node and its descendants"),
             Self::Scene => write!(f, "scene"),
             Self::Transform => write!(f, "transform"),
+            Self::Image => write!(f, "image"),
             Self::MaterialValue { name } => write!(f, "{name}"),
         }
     }
