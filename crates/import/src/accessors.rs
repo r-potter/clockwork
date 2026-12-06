@@ -18,6 +18,9 @@ pub(crate) type AccessorKind = (DataType, Dimensions, bool);
 /// The types glTF allows `POSITION` and `NORMAL`.
 pub(crate) const FLOAT_VEC3: &[AccessorKind] = &[(DataType::F32, Dimensions::Vec3, false)];
 
+/// The types glTF allows `TANGENT`.
+pub(crate) const FLOAT_VEC4: &[AccessorKind] = &[(DataType::F32, Dimensions::Vec4, false)];
+
 /// The types glTF allows `TEXCOORD_n`: floats, or normalised integers.
 pub(crate) const UV: &[AccessorKind] = &[
     (DataType::F32, Dimensions::Vec2, false),
