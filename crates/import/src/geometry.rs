@@ -1,8 +1,10 @@
 //! Mesh processing as plain functions on vectors (design 0004, "Importing
 //! a glTF file"), which the glTF importer calls and which are tested
 //! without glTF: turning strips and fans into triangle lists, numbering
-//! the vertices of a primitive without indices, checking indices, and
-//! generating flat normals.
+//! the vertices of a primitive without indices, checking indices,
+//! generating flat normals, and unwelding and welding vertices.
+
+use std::hash::{DefaultHasher, Hasher as _};
 
 use clockwork_scene::Vertices;
 use glam::Vec3;
@@ -54,13 +56,12 @@ pub(crate) fn first_index_out_of_range(
 }
 
 /// `vertices`, indexed by the triangle list `indices`, with flat normals, as
-/// glTF asks of a primitive without normals: each triangle gets three
-/// vertices of its own, which copy its corners' attributes, and whose
-/// normal is [`face_normal`]'s. Tangents are dropped, since glTF says to
-/// ignore a primitive's tangents when it has no normals: they were made
-/// for other normals, and are generated afresh where a normal map needs
-/// them. Returns the new vertices and their indices,
-/// `0..indices.len()`.
+/// glTF asks of a primitive without normals: each triangle's corners copy
+/// its vertices' attributes, with [`face_normal`]'s normal, and are then
+/// [`welded`], so triangles that share an edge and face the same way share
+/// its vertices. Tangents are dropped, since glTF says to ignore a
+/// primitive's tangents when it has no normals: they were made for other
+/// normals, and are generated afresh where a normal map needs them.
 ///
 /// # Panics
 ///
@@ -73,34 +74,151 @@ pub(crate) fn with_flat_normals(vertices: &Vertices, indices: &[u32]) -> (Vertic
         indices.len().is_multiple_of(3),
         "a triangle list's indices are three a triangle"
     );
-    let corners: Vec<usize> = indices.iter().map(|&index| index as usize).collect();
-    /// `values`, one for each corner, in order.
-    fn gather<T: Copy>(values: &[T], corners: &[usize]) -> Vec<T> {
-        corners.iter().map(|&corner| values[corner]).collect()
-    }
-    let positions = gather(&vertices.positions, &corners);
-    let normals = positions
+    let mut corners = unwelded(vertices, indices);
+    corners.tangents = None;
+    corners.normals = corners
+        .positions
         .as_chunks::<3>()
         .0
         .iter()
         .flat_map(|triangle| [face_normal(triangle); 3])
         .collect();
-    let unindexed = Vertices {
-        normals,
-        tangents: None,
+    welded(&corners)
+}
+
+/// `vertices`, indexed by `indices`, as one vertex for each index, with the
+/// attributes of the vertex it indexes. An attribute `vertices` doesn't
+/// have, such as normals when there are none, stays empty.
+///
+/// # Panics
+///
+/// Panics if an index is out of range of an attribute `vertices` has.
+pub(crate) fn unwelded(vertices: &Vertices, indices: &[u32]) -> Vertices {
+    /// `values` at each of `indices`, in order.
+    fn gather<T: Copy>(values: &[T], indices: &[u32]) -> Vec<T> {
+        indices
+            .iter()
+            .map(|&index| values[index as usize])
+            .collect()
+    }
+    /// `values` at each of `indices`, or none if there are none.
+    fn gather_any<T: Copy>(values: &[T], indices: &[u32]) -> Vec<T> {
+        if values.is_empty() {
+            Vec::new()
+        } else {
+            gather(values, indices)
+        }
+    }
+    Vertices {
+        positions: gather(&vertices.positions, indices),
+        normals: gather_any(&vertices.normals, indices),
+        tangents: vertices
+            .tangents
+            .as_ref()
+            .map(|tangents| gather(tangents, indices)),
         uvs: vertices
             .uvs
             .iter()
-            .map(|uvs| gather(uvs, &corners))
+            .map(|uvs| gather(uvs, indices))
             .collect(),
         colors: vertices
             .colors
             .as_ref()
-            .map(|colors| gather(colors, &corners)),
-        positions,
+            .map(|colors| gather(colors, indices)),
+    }
+}
+
+/// `vertices` with the vertices whose attributes are all identical, bit
+/// for bit but for the sign of zero, merged into one, and the indices of
+/// the merged vertices that give back each of `vertices`, in order.
+/// Merged vertices keep the order in which each first appears, so welding
+/// vertices that are all distinct changes nothing.
+///
+/// The vertices are sorted by a hash of their attributes' bits, then by
+/// the bits themselves where hashes are equal, to find those that are
+/// identical. That needs a hash and a few indices for each vertex, rather
+/// than a copy of its attributes, as a hash map keyed by them would.
+///
+/// # Panics
+///
+/// Panics if there are 2^32 vertices or more, which no glTF accessor
+/// holds.
+pub(crate) fn welded(vertices: &Vertices) -> (Vertices, Vec<u32>) {
+    let count = vertices.positions.len();
+    // Each vertex's attributes are read once to hash them, and again only
+    // to compare vertices whose hashes are equal.
+    let hashes: Vec<u64> = (0..count)
+        .map(|vertex| vertex_hash(vertices, vertex))
+        .collect();
+    let mut order: Vec<usize> = (0..count).collect();
+    order.sort_unstable_by(|&a, &b| {
+        hashes[a]
+            .cmp(&hashes[b])
+            .then_with(|| vertex_bits(vertices, a).cmp(vertex_bits(vertices, b)))
+            .then(a.cmp(&b))
+    });
+    let is_identical = |a: usize, b: usize| {
+        hashes[a] == hashes[b] && vertex_bits(vertices, a).eq(vertex_bits(vertices, b))
     };
-    let count = u32::try_from(indices.len()).expect("a primitive has fewer than 2^32 indices");
-    (unindexed, sequential_indices(count))
+    // Each vertex's first identical vertex, which the sort puts first.
+    let mut first = vec![0; count];
+    for group in order.chunk_by(|&a, &b| is_identical(a, b)) {
+        for &vertex in group {
+            first[vertex] = group[0];
+        }
+    }
+    let mut kept = Vec::new();
+    let mut new_index = vec![0; count];
+    let indices = (0..count)
+        .map(|vertex| {
+            if first[vertex] == vertex {
+                new_index[vertex] =
+                    u32::try_from(kept.len()).expect("a submesh has fewer than 2^32 vertices");
+                kept.push(u32::try_from(vertex).expect("it's below the count"));
+            }
+            new_index[first[vertex]]
+        })
+        .collect();
+    (unwelded(vertices, &kept), indices)
+}
+
+/// A hash of [`vertex_bits`], so vertices whose hashes differ aren't
+/// identical.
+fn vertex_hash(vertices: &Vertices, index: usize) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for bits in vertex_bits(vertices, index) {
+        hasher.write_u32(bits);
+    }
+    hasher.finish()
+}
+
+/// The bits of every attribute of `vertices`' vertex `index`, in a fixed
+/// order, so two vertices' are equal only if their attributes are, with
+/// -0 written as +0.
+fn vertex_bits(vertices: &Vertices, index: usize) -> impl Iterator<Item = u32> + '_ {
+    let position = vertices.positions[index].to_array();
+    let normal = vertices.normals.get(index).map(|normal| normal.to_array());
+    let tangent = vertices
+        .tangents
+        .as_ref()
+        .map(|tangents| tangents[index].to_array());
+    let uvs = vertices
+        .uvs
+        .iter()
+        .flat_map(move |uvs| uvs[index].to_array());
+    let color = vertices
+        .colors
+        .as_ref()
+        .map(|colors| colors[index].to_array());
+    position
+        .into_iter()
+        .chain(normal.into_iter().flatten())
+        .chain(tangent.into_iter().flatten())
+        .chain(uvs)
+        .chain(color.into_iter().flatten())
+        // -0 and +0 are the same value, which a computed normal may have
+        // either of, so they weld.
+        .map(|value| if value == 0.0 { 0 } else { value.to_bits() })
 }
 
 /// The unit normal of `triangle`'s face, wound counter-clockwise, or +Y
@@ -181,7 +299,11 @@ mod tests {
         // seen from +Z, then a triangle along the X axis, with no area.
         let indices = [0, 1, 2, 0, 2, 3, 0, 1, 4];
         let (flat, flat_indices) = with_flat_normals(&vertices, &indices);
-        assert_eq!(flat_indices, (0..9).collect::<Vec<u32>>());
+        // The quad's triangles share their edge's vertices, but the third
+        // triangle, facing another way, shares none.
+        assert_eq!(flat.positions.len(), 7);
+        assert_eq!(flat_indices, [0, 1, 2, 0, 2, 3, 4, 5, 6]);
+        let flat = unwelded(&flat, &flat_indices);
         assert_eq!(
             flat.positions,
             indices
@@ -319,6 +441,7 @@ mod tests {
             let indices: Vec<u32> = (0..triangle_count as u32 * 3).rev().collect();
             let (flat, flat_indices) = with_flat_normals(&vertices, &indices);
             prop_assert_eq!(flat_indices.len(), indices.len());
+            let flat = unwelded(&flat, &flat_indices);
             for (triangle, (corners, normals)) in indices
                 .as_chunks::<3>().0.iter()
                 .zip(flat.positions.as_chunks::<3>().0.iter().zip(flat.normals.as_chunks::<3>().0.iter()))
@@ -335,6 +458,49 @@ mod tests {
                     for edge in [corners[1] - corners[0], corners[2] - corners[0]] {
                         prop_assert!(normal.dot(edge).abs() <= 1e-3 * edge.length().max(1.0));
                     }
+                }
+            }
+        }
+
+        /// Welding keeps every corner's attributes, merges every pair of
+        /// identical vertices and no others, and keeps the order in which
+        /// each first appears (R6).
+        #[test]
+        fn welding_keeps_every_corner(
+            picks in prop::collection::vec(0_usize..6, 0..60),
+            has_tangents in any::<bool>(),
+        ) {
+            // Six distinct vertices, which differ in one attribute or
+            // another, picked from with repeats.
+            let pool = Vertices {
+                positions: vec![Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::X, Vec3::X, Vec3::Y],
+                normals: vec![Vec3::Z, Vec3::Y, Vec3::Z, Vec3::Z, Vec3::Z, Vec3::Z],
+                tangents: has_tangents.then(|| {
+                    vec![Vec4::X, Vec4::X, Vec4::NEG_X, Vec4::X, Vec4::X, Vec4::X]
+                }),
+                uvs: vec![vec![Vec2::ZERO, Vec2::ZERO, Vec2::ZERO, Vec2::ZERO, Vec2::X, Vec2::ZERO]],
+                colors: Some(vec![Vec4::ONE; 6]),
+            };
+            let picks: Vec<u32> = picks.into_iter().map(|pick| pick as u32).collect();
+            let corners = unwelded(&pool, &picks);
+            let (welded_vertices, indices) = welded(&corners);
+            prop_assert_eq!(unwelded(&welded_vertices, &indices), corners);
+            let mut distinct = picks.clone();
+            distinct.sort_unstable();
+            distinct.dedup();
+            // Without tangents, picks 0 and 2 differ only in their tangents,
+            // so they're identical.
+            let expected = if has_tangents {
+                distinct.len()
+            } else {
+                distinct.iter().filter(|&&pick| pick != 2 || !distinct.contains(&0)).count()
+            };
+            prop_assert_eq!(welded_vertices.positions.len(), expected);
+            let mut seen = Vec::new();
+            for &index in &indices {
+                if !seen.contains(&index) {
+                    prop_assert_eq!(index as usize, seen.len());
+                    seen.push(index);
                 }
             }
         }

@@ -655,8 +655,8 @@ mod tests {
         )
         .unwrap_or_else(|error| panic!("{error}"));
         let submesh = &imported.scene.meshes[0].submeshes[0];
-        assert_eq!(submesh.vertices.normals, [Vec3::Z; 6]);
-        assert_eq!(submesh.indices, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(submesh.vertices.normals, [Vec3::Z; 4]);
+        assert_eq!(submesh.indices, [0, 1, 2, 1, 3, 2]);
         assert_eq!(
             issues(&imported),
             ["/meshes/0/primitives/0: generated flat normals"]
@@ -739,9 +739,9 @@ mod tests {
         );
         let submeshes = &imported.scene.meshes[0].submeshes;
         let vertices = &submeshes[0].vertices;
-        assert_eq!(vertices.normals, [Vec3::Z; 6]);
-        assert_eq!(vertices.uvs, [[Vec2::ZERO; 6]]);
-        assert_eq!(vertices.colors, Some(vec![Vec4::W; 6]));
+        assert_eq!(vertices.normals, [Vec3::Z; 4]);
+        assert_eq!(vertices.uvs, [[Vec2::ZERO; 4]]);
+        assert_eq!(vertices.colors, Some(vec![Vec4::W; 4]));
         assert_eq!(submeshes[1].vertices.colors, Some(vec![Vec4::ZERO; 4]));
     }
 
