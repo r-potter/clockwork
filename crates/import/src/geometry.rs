@@ -57,11 +57,20 @@ pub(crate) fn first_index_out_of_range(
         .find(|&(_, index)| index as usize >= vertex_count)
 }
 
+/// How far apart two unit normals can be, about in radians, and still be
+/// taken as facing the same way: around 0.0006°, far below what shading
+/// shows, but far above the few bits by which [`face_normal`] rounds the
+/// normals of faces in one plane differently.
+const SAME_FACING: f32 = 1.0e-5;
+
 /// `vertices`, indexed by the triangle list `indices`, with flat normals, as
 /// glTF asks of a primitive without normals: each triangle's corners copy
 /// its vertices' attributes, with [`face_normal`]'s normal, and are then
 /// [`welded`], so triangles that share an edge and face the same way share
-/// its vertices. Tangents are dropped, since glTF says to ignore a
+/// its vertices. Faces in one plane can get normals that differ in their
+/// last bits, which welding wouldn't merge, so first [`with_shared_normals`]
+/// gives corners that face the same way, within [`SAME_FACING`], one
+/// normal. Tangents are dropped, since glTF says to ignore a
 /// primitive's tangents when it has no normals: they were made for other
 /// normals, and are generated afresh where a normal map needs them.
 ///
@@ -85,7 +94,42 @@ pub(crate) fn with_flat_normals(vertices: &Vertices, indices: &[u32]) -> (Vertic
         .iter()
         .flat_map(|triangle| [face_normal(triangle); 3])
         .collect();
-    welded(&corners)
+    welded(&with_shared_normals(corners))
+}
+
+/// `corners` with each normal replaced by the first earlier one, at a
+/// corner whose other attributes are identical, that's within
+/// [`SAME_FACING`] of it, if there is one. Corners that face the same way
+/// then have identical normals, and [`welded`] merges them. Comparing each
+/// with the first normal of its kind, rather than the last, keeps a run of
+/// normals that each differ slightly from the one before from drifting.
+fn with_shared_normals(mut corners: Vertices) -> Vertices {
+    // Corners with identical attributes but for their normals: welding
+    // without normals numbers them alike.
+    let without_normals = Vertices {
+        normals: Vec::new(),
+        ..corners.clone()
+    };
+    let (_, groups) = welded(&without_normals);
+    // The distinct normals found so far at each group's corners. A vertex
+    // is shared by a handful of triangles, so each list is short.
+    let mut kinds: Vec<Vec<Vec3>> = Vec::new();
+    for (normal, &group) in corners.normals.iter_mut().zip(&groups) {
+        let group = group as usize;
+        // Welding numbers vertices in the order each first appears, so a
+        // group not seen before is the next.
+        if group == kinds.len() {
+            kinds.push(Vec::new());
+        }
+        match kinds[group]
+            .iter()
+            .find(|kind| kind.distance_squared(*normal) <= SAME_FACING * SAME_FACING)
+        {
+            Some(&kind) => *normal = kind,
+            None => kinds[group].push(*normal),
+        }
+    }
+    corners
 }
 
 /// `vertices`, indexed by the triangle list `indices`, with MikkTSpace
@@ -348,20 +392,34 @@ fn vertex_bits(vertices: &Vertices, index: usize) -> impl Iterator<Item = u32> +
 /// The unit normal of `triangle`'s face, wound counter-clockwise, or +Y
 /// for a triangle with no area, which has no face, and for which any
 /// normal will do, since it covers no pixels. So is one whose edges aren't
-/// finite, or are below `f32`'s smallest normal number, around 1e-38. The edges are scaled to a
-/// largest component of one before they're crossed, so a triangle that's
-/// tiny or huge, but not flat, doesn't underflow or overflow to the +Y of
-/// one with no area.
+/// finite, or are below `f32`'s smallest normal number, around 1e-38.
+///
+/// Nothing in between underflows or overflows to the +Y of a triangle
+/// with no area. The edges are scaled to a largest component of one before
+/// they're crossed, so a triangle can be tiny or huge. And the cross
+/// product is scaled the same way before its length is taken, so a sliver,
+/// whose cross product is tiny even with its edges scaled, doesn't square
+/// it to zero.
+///
+/// The scaled cross product is divided by its length, rather than
+/// multiplied by the length's reciprocal, as `Vec3::normalize` does. A
+/// normal along an axis is then exactly one, so the faces of a flat mesh
+/// along an axis get identical normals, and weld.
 fn face_normal(triangle: &[Vec3; 3]) -> Vec3 {
     let edges = [triangle[1] - triangle[0], triangle[2] - triangle[0]];
     let scale = edges[0].abs().max(edges[1].abs()).max_element();
     if !scale.is_normal() {
         return Vec3::Y;
     }
-    (edges[0] / scale)
-        .cross(edges[1] / scale)
-        .try_normalize()
-        .unwrap_or(Vec3::Y)
+    let normal = (edges[0] / scale).cross(edges[1] / scale);
+    let largest = normal.abs().max_element();
+    // Zero for a triangle with no area, and NaN for one with a corner that
+    // isn't finite, which `max_element` may have passed over in `scale`.
+    if !(largest > 0.0 && largest.is_finite()) {
+        return Vec3::Y;
+    }
+    let normal = normal / largest;
+    normal / normal.length()
 }
 
 #[cfg(test)]
@@ -399,6 +457,79 @@ mod tests {
         assert_eq!(first_index_out_of_range(&[0, 2, 5, 1, 7], 5), Some((2, 5)));
         assert_eq!(first_index_out_of_range(&[0, 4, 4], 5), None);
         assert_eq!(first_index_out_of_range(&[0], 0), Some((0, 0)));
+    }
+
+    /// A flat mesh along an axis gets the same normal for every face,
+    /// whatever their sizes, so its vertices weld back together.
+    /// Multiplying by the reciprocal length instead gave the first triangle
+    /// here, whose edges are scaled by a third, a normal one bit short of
+    /// +Z, which split the vertices of Khronos' SimpleSparseAccessor.
+    #[test]
+    fn flat_normals_along_an_axis_are_exact() {
+        let positions = vec![
+            Vec3::new(2.0, 0.0, 0.0),
+            Vec3::new(3.0, 0.0, 0.0),
+            Vec3::new(3.0, 3.0, 0.0),
+            Vec3::new(2.0, 1.0, 0.0),
+        ];
+        assert_eq!(
+            face_normal(&[positions[0], positions[1], positions[2]]),
+            Vec3::Z
+        );
+        let vertices = Vertices {
+            positions,
+            normals: Vec::new(),
+            tangents: None,
+            uvs: Vec::new(),
+            colors: None,
+        };
+        let (flat, flat_indices) = with_flat_normals(&vertices, &[0, 1, 2, 0, 2, 3]);
+        assert_eq!(flat.positions.len(), 4);
+        assert_eq!(flat_indices, [0, 1, 2, 0, 2, 3]);
+        assert_eq!(flat.normals, [Vec3::Z; 4]);
+    }
+
+    /// A flat mesh in a plane off the axes welds back together too, though
+    /// its faces' normals, computed from edges of different lengths and
+    /// directions, round differently: here, a grid in the plane through the
+    /// origin with normal (1, -2, 6), split into triangles of several
+    /// shapes.
+    #[test]
+    fn flat_normals_in_a_tilted_plane_weld() {
+        // A 4 by 4 grid of points a (2, 1, 0) + b (0, 3, 1), whose
+        // coordinates are whole numbers, so exactly in the plane, spaced
+        // unevenly so the triangles' edges differ.
+        let coordinates = [0.0, 1.0, 3.0, 7.0];
+        let positions: Vec<Vec3> = coordinates
+            .iter()
+            .flat_map(|&b| {
+                coordinates
+                    .iter()
+                    .map(move |&a| a * Vec3::new(2.0, 1.0, 0.0) + b * Vec3::new(0.0, 3.0, 1.0))
+            })
+            .collect();
+        let mut indices = Vec::new();
+        for row in 0..3 {
+            for column in 0..3 {
+                let corner = row * 4 + column;
+                let quad = [corner, corner + 1, corner + 5, corner + 4];
+                // Alternate the diagonal, so the triangles' shapes vary.
+                if (row + column) % 2 == 0 {
+                    indices.extend([quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]);
+                } else {
+                    indices.extend([quad[0], quad[1], quad[3], quad[1], quad[2], quad[3]]);
+                }
+            }
+        }
+        let vertices = Vertices {
+            positions,
+            normals: Vec::new(),
+            tangents: None,
+            uvs: Vec::new(),
+            colors: None,
+        };
+        let (flat, _) = with_flat_normals(&vertices, &indices);
+        assert_eq!(flat.positions.len(), 16, "{:?}", flat.normals);
     }
 
     /// Each triangle gets its own vertices, with its corners' attributes
@@ -536,8 +667,8 @@ mod tests {
     }
 
     /// A triangle's normal doesn't depend on its size, however tiny or
-    /// huge, and only one with no area, or with corners that aren't
-    /// finite, gets +Y.
+    /// huge, or however thin, and only one with no area, or with corners
+    /// that aren't finite, gets +Y.
     #[test]
     fn face_normals_hold_at_any_size() {
         for size in [1.0e-20, 1.0e-3, 1.0, 1.0e20] {
@@ -548,6 +679,12 @@ mod tests {
             ];
             assert_eq!(face_normal(&triangle), Vec3::Z, "at size {size}");
         }
+        // A sliver, 1e-25 as wide as it's long: its cross product's
+        // length squared would underflow to zero.
+        assert_eq!(
+            face_normal(&[Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0e-25, 0.0)]),
+            Vec3::Z
+        );
         assert_eq!(face_normal(&[Vec3::ONE; 3]), Vec3::Y);
         assert_eq!(
             face_normal(&[Vec3::ZERO, Vec3::X, Vec3::new(f32::NAN, 1.0, 0.0)]),
