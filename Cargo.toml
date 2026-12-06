@@ -66,10 +66,14 @@ glam = { version = "0.34.1", features = ["bytemuck"] }
 # format: the importer reads through a `Source` and decodes PNG and JPEG.
 # `extras` lets a primitive have an application's own `_NAME` attributes,
 # which glTF allows, rather than failing validation. The `KHR_` features are
-# the extensions the importer supports.
+# the extensions the importer supports. `allow_empty_texture` accepts a
+# texture whose only source is in an extension, and `extensions` keeps the
+# extensions the crate doesn't know, so the importer can report them.
 gltf = { version = "1.4.1", default-features = false, features = [
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
+    "allow_empty_texture",
+    "extensions",
     "extras",
     "names",
     "utils",

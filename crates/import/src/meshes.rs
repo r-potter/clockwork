@@ -97,7 +97,57 @@ fn unused_parts(primitive: &gltf::Primitive<'_>) -> Vec<(SkippedFeature, String)
     if primitive.morph_targets().next().is_some() {
         parts.push((SkippedFeature::MorphTargets, STATIC_SCENES.to_owned()));
     }
+    parts.extend(textures_without_uvs(primitive, uv_sets));
     parts
+}
+
+/// The textures `primitive`'s material reads at a UV set beyond the
+/// `uv_sets` its submesh has, each with why, written to follow a comma.
+/// The material may be shared with submeshes that have the UV set, so it's
+/// unchanged, and the inputs read their constants on this submesh alone.
+fn textures_without_uvs(
+    primitive: &gltf::Primitive<'_>,
+    uv_sets: u32,
+) -> Vec<(SkippedFeature, String)> {
+    let material = primitive.material();
+    let pbr = material.pbr_metallic_roughness();
+    let textures = [
+        (
+            "pbrMetallicRoughness/baseColorTexture",
+            pbr.base_color_texture().map(|info| info.tex_coord()),
+        ),
+        (
+            "pbrMetallicRoughness/metallicRoughnessTexture",
+            pbr.metallic_roughness_texture()
+                .map(|info| info.tex_coord()),
+        ),
+        (
+            "normalTexture",
+            material.normal_texture().map(|info| info.tex_coord()),
+        ),
+        (
+            "occlusionTexture",
+            material.occlusion_texture().map(|info| info.tex_coord()),
+        ),
+        (
+            "emissiveTexture",
+            material.emissive_texture().map(|info| info.tex_coord()),
+        ),
+    ];
+    textures
+        .into_iter()
+        .filter_map(|(path, uv_set)| {
+            let uv_set = uv_set.filter(|&uv_set| uv_set >= uv_sets)?;
+            let feature = SkippedFeature::MaterialTexture {
+                path: path.to_owned(),
+            };
+            let reason = format!(
+                "since the submesh has no TEXCOORD_{uv_set}, so the inputs that read it use \
+                 their constants on this submesh"
+            );
+            Some((feature, reason))
+        })
+        .collect()
 }
 
 /// The accessors of the UV sets `primitive`'s submesh keeps: `TEXCOORD_0`
@@ -579,6 +629,47 @@ mod tests {
                 format!("{location} attribute JOINTS_0, since skins aren't imported"),
                 format!("{location} attribute WEIGHTS_0, since skins aren't imported"),
                 format!("{location} morph targets, since scenes are static until the ECS"),
+            ]
+        );
+    }
+
+    /// A texture read at a UV set a submesh doesn't have is reported at
+    /// the primitive, and the material, which a submesh with the UV set
+    /// shares, keeps it (R8, R12).
+    #[test]
+    fn textures_without_uvs_are_reported() {
+        let (mut gltf, position, normal) = quad();
+        let uv = gltf.accessor(&[[0.0_f32, 0.0]; 4], FLOAT, "VEC2");
+        let image = gltf.white_image();
+        let texture = gltf.texture(image);
+        gltf.set(
+            "materials",
+            json!([{
+                "pbrMetallicRoughness": { "baseColorTexture": { "index": texture, "texCoord": 1 } },
+                "emissiveTexture": { "index": texture },
+            }]),
+        );
+        let imported = import_mesh(
+            &mut gltf,
+            json!([
+                { "attributes": { "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv }, "material": 0, "mode": 6 },
+                {
+                    "attributes": {
+                        "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv, "TEXCOORD_1": uv,
+                    },
+                    "material": 0, "mode": 6,
+                },
+            ]),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let material = &imported.scene.materials[0];
+        assert!(material.diffuse_color.texture.is_some());
+        assert_eq!(
+            issues(&imported),
+            [
+                "/meshes/0/primitives/0: skipped material's pbrMetallicRoughness/baseColorTexture, \
+                 since the submesh has no TEXCOORD_1, so the inputs that read it use their \
+                 constants on this submesh"
             ]
         );
     }

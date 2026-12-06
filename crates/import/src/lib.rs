@@ -16,6 +16,7 @@ mod meshes;
 mod nodes;
 mod read;
 mod report;
+mod textures;
 mod unused;
 
 use std::io;
@@ -30,11 +31,9 @@ pub use report::{GeneratedData, ImportIssue, ImportReport, IssueKind, SkippedFea
 /// Imports the scene at `path` from `source`, choosing the importer by its
 /// extension: `gltf` or `glb`.
 ///
-/// The scene's nodes, meshes and materials' constants are imported so far,
-/// with the images their textures read, which no material reads until
-/// texture inputs are imported. Texture inputs, cameras and lights are
-/// imported as the PRs and slices that convert them land (design 0004,
-/// "Implementation slices").
+/// The scene's nodes, meshes, and materials with their textures and
+/// images, are imported so far. Cameras and lights are imported as the
+/// slice that converts them lands (design 0004, "Implementation slices").
 ///
 /// # Errors
 ///
@@ -136,7 +135,8 @@ fn import_named(
     let mut mesh_ids: Vec<Option<MeshId>> = vec![None; gltf_meshes.len()];
     let mut meshes = Vec::new();
     let images = images::SceneImages::new(source, image_targets, &buffers);
-    let mut materials = materials::SceneMaterials::new(&document, images);
+    let textures = textures::SceneTextures::new(&document, images);
+    let mut materials = materials::SceneMaterials::new(&document, textures);
     for (node, &index) in hierarchy.nodes.iter_mut().zip(&hierarchy.gltf_indices) {
         if gltf_nodes[index].weights().is_some() {
             report

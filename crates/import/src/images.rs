@@ -273,8 +273,8 @@ mod tests {
     }
 
     /// Imports `gltf`, from `scenes/images.gltf` beside `files`, with a
-    /// triangle for each of `read`, whose material's base colour texture
-    /// reads that image.
+    /// triangle for each of `read`, with UV set 0, whose material's base
+    /// colour texture reads that image.
     fn import_images(
         mut gltf: GltfBuilder,
         read: &[usize],
@@ -282,6 +282,7 @@ mod tests {
     ) -> ImportedScene {
         let position = gltf.positions(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
         let normal = gltf.accessor(&[[0.0_f32, 0.0, 1.0]; 3], FLOAT, "VEC3");
+        let uv = gltf.accessor(&[[0.0_f32, 0.0]; 3], FLOAT, "VEC2");
         let primitives: Vec<Value> = read
             .iter()
             .map(|&image| {
@@ -290,7 +291,10 @@ mod tests {
                     "materials",
                     json!({ "pbrMetallicRoughness": { "baseColorTexture": { "index": texture } } }),
                 );
-                json!({ "attributes": { "POSITION": position, "NORMAL": normal }, "material": material })
+                json!({
+                    "attributes": { "POSITION": position, "NORMAL": normal, "TEXCOORD_0": uv },
+                    "material": material,
+                })
             })
             .collect();
         gltf.push("meshes", json!({ "primitives": primitives }));
@@ -306,15 +310,10 @@ mod tests {
         import(&source, &path).unwrap_or_else(|error| panic!("{error}"))
     }
 
-    /// The report's issues about images, as they read, without those
-    /// about the materials' textures, which aren't imported yet.
+    /// The report's issues, as they read.
     fn issues(imported: &ImportedScene) -> Vec<String> {
         let issues = &imported.report.issues;
-        issues
-            .iter()
-            .filter(|issue| issue.location.starts_with("/images/"))
-            .map(ToString::to_string)
-            .collect()
+        issues.iter().map(ToString::to_string).collect()
     }
 
     /// PNGs and JPEGs are decoded from data URIs, buffer views and files,
@@ -342,8 +341,7 @@ mod tests {
         gltf.push("images", json!({ "uri": "wood%20grain.jpg" }));
 
         let imported = import_images(gltf, &[0, 1, 2], &[("wood grain.jpg", &grey)]);
-        let issues = issues(&imported);
-        assert!(issues.is_empty(), "{issues:?}");
+        assert!(imported.report.issues.is_empty(), "{:?}", issues(&imported));
         let images = &imported.scene.images;
         assert_eq!(
             images[0],

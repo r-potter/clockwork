@@ -153,6 +153,26 @@ impl GltfBuilder {
         accessor
     }
 
+    /// Adds an image of one white pixel, a PNG in a data URI, and returns
+    /// its index.
+    pub(crate) fn white_image(&mut self) -> usize {
+        let pixel = image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        pixel
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("encoding to memory doesn't fail");
+        let uri = format!(
+            "data:image/png;base64,{}",
+            STANDARD.encode(png.into_inner())
+        );
+        self.push("images", json!({ "uri": uri }))
+    }
+
+    /// Adds a texture of `image`, with no sampler, and returns its index.
+    pub(crate) fn texture(&mut self, image: usize) -> usize {
+        self.push("textures", json!({ "source": image }))
+    }
+
     /// The document as a `.gltf` file's JSON. A binary chunk isn't written.
     pub(crate) fn gltf(&self) -> Vec<u8> {
         serde_json::to_vec(&self.root).expect("a JSON value can be written")

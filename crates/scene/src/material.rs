@@ -97,7 +97,8 @@ pub struct TextureInput {
     /// Is added to what's read, by channel, after scaling it.
     pub bias: Vec4,
     /// The UV set the texture is read at, by its index in
-    /// [`Vertices::uvs`](crate::Vertices::uvs).
+    /// [`Vertices::uvs`](crate::Vertices::uvs). A submesh without that UV
+    /// set reads the input's constant in its place.
     pub uv_set: u32,
     /// The transform applied to the UVs before reading, if any.
     pub transform: Option<UvTransform>,
