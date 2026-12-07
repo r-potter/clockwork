@@ -34,16 +34,11 @@ const NEAR: f32 = 0.001;
 /// at least as wide as it's tall. With no bounds, as for an empty scene,
 /// it frames a sphere of radius 1 at the origin.
 ///
-/// The bounds must be finite, or the camera's transform would be NaN, so
-/// debug builds panic on bounds that aren't.
+/// The camera's transform must be finite, so debug builds panic on bounds
+/// that would make it infinite or NaN: bounds that aren't finite, and
+/// finite ones so large that their centre or radius overflows.
 #[must_use]
 pub fn framing_camera(bounds: Option<Aabb>) -> CameraView {
-    if let Some(bounds) = bounds {
-        debug_assert!(
-            bounds.min.is_finite() && bounds.max.is_finite(),
-            "can't frame bounds that aren't finite: {bounds:?}"
-        );
-    }
     let (centre, radius) = bounds.map_or((Vec3::ZERO, 1.0), |bounds| {
         (bounds.centre(), bounds.radius().max(MIN_RADIUS))
     });
@@ -67,15 +62,21 @@ pub fn framing_camera(bounds: Option<Aabb>) -> CameraView {
     // centre. Its X axis is level, so the camera doesn't roll.
     let x_axis = Vec3::Y.cross(direction).normalize();
     let y_axis = direction.cross(x_axis);
-    CameraView {
-        transform: Mat4::from_cols(
-            x_axis.extend(0.0),
-            y_axis.extend(0.0),
-            direction.extend(0.0),
-            (centre + direction * distance).extend(1.0),
-        ),
-        lens,
-    }
+    let transform = Mat4::from_cols(
+        x_axis.extend(0.0),
+        y_axis.extend(0.0),
+        direction.extend(0.0),
+        (centre + direction * distance).extend(1.0),
+    );
+    // Only the position can fail to be finite. Checking it, rather than
+    // the centre and radius, covers every way the position can overflow,
+    // and a NaN radius, which `max` above turns into `MIN_RADIUS`.
+    debug_assert!(
+        transform.is_finite(),
+        "can't frame bounds that put the camera at {}: {bounds:?}",
+        transform.w_axis.truncate()
+    );
+    CameraView { transform, lens }
 }
 
 #[cfg(test)]
@@ -172,12 +173,34 @@ mod tests {
     /// Bounds that aren't finite can't be framed, which debug builds catch.
     #[test]
     #[cfg(debug_assertions)]
-    #[should_panic(expected = "can't frame bounds that aren't finite")]
+    #[should_panic(expected = "can't frame bounds that put the camera at")]
     fn infinite_bounds_cant_be_framed() {
         let _ = framing_camera(Some(Aabb {
             min: Vec3::ZERO,
             max: Vec3::INFINITY,
         }));
+    }
+
+    /// Finite bounds so large that their radius overflows can't be framed
+    /// either, which debug builds catch.
+    #[test]
+    #[cfg(debug_assertions)]
+    fn overflowing_bounds_cant_be_framed() {
+        // The extent, `max - min`, overflows, and the centre is the origin.
+        let extent = Aabb {
+            min: Vec3::splat(-f32::MAX),
+            max: Vec3::splat(f32::MAX),
+        };
+        // The extent is finite, but its length, squared on the way, isn't.
+        let length = Aabb {
+            min: Vec3::ZERO,
+            max: Vec3::splat(1e20),
+        };
+        assert!((length.max - length.min).is_finite() && length.centre().is_finite());
+        for bounds in [extent, length] {
+            let framed = std::panic::catch_unwind(|| framing_camera(Some(bounds)));
+            assert!(framed.is_err(), "{bounds:?} was framed");
+        }
     }
 
     /// A scene that's a single point is framed from close by, but not from
