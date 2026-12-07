@@ -83,7 +83,7 @@ ADR 0007 has the renderer read only a **render snapshot**. Until the ECS exists,
 
 ## Architecture
 
-A new crate, `clockwork-renderer` (`crates/renderer`), depends on `clockwork-rhi`, `clockwork-frame-graph`, `glam` and `bytemuck`. The application gains:
+A new crate, `clockwork-renderer` (`crates/renderer`), depends on `clockwork-rhi`, `clockwork-frame-graph`, `clockwork-types`, `glam` and `bytemuck`. The application gains:
 - the interim snapshot builder;
 - the loading thread;
 - the viewer's controls.
@@ -115,7 +115,7 @@ flowchart LR
 
 The renderer's input is in two parts, which follow how often they change:
 
-- **`RenderAssets`, the residency:** meshes, textures, samplers and materials, each uploaded once and named by a typed ID. Assets are added through descriptions the renderer defines, such as `MeshData`, which borrow the caller's arrays. So the renderer doesn't depend on the scene model.
+- **`RenderAssets`, the residency:** meshes, textures, samplers and materials, each uploaded once and named by a typed ID. Assets are added through descriptions the renderer defines, such as `MeshData`, which borrow the caller's arrays. So the renderer doesn't depend on the scene model. The plain value types inside those descriptions, such as samplers, colour spaces, light kinds and lenses, are `clockwork-types`', which the scene model shares (ADR 0008), so the builder copies them as they are.
 - **`RenderSnapshot`, per frame:** the camera, the instances, the lights and the ambient light. It names assets by ID.
 
 Each frame:
@@ -354,7 +354,7 @@ pub struct Instance {
 }
 ```
 
-`Lens` holds the `UsdGeomCamera` parameters that 0004's `Camera` does. `Light` holds a kind, colour and intensity in photometric units, and a world transform. The renderer derives `Instance`'s mirroring from the transform's determinant, and whether it's blended or masked from its material, so the builder needn't. Every type is plain data, `Send` and `Sync`, which extraction can produce later.
+`Lens` is `clockwork_types::Lens`, the `UsdGeomCamera` parameters, which 0004's `Camera` also holds (ADR 0008). `Light` holds a `clockwork_types::LightKind`, with its intensity in photometric units, a colour and a world transform. The renderer derives `Instance`'s mirroring from the transform's determinant, and whether it's blended or masked from its material, so the builder needn't. Every type is plain data, `Send` and `Sync`, which extraction can produce later.
 
 ### Ownership and lifetimes
 
@@ -384,7 +384,8 @@ impl RenderAssets {
     pub fn add_texture(&mut self, image: &ImageData<'_>, uploader: &mut Uploader) -> RhiResult<TextureId>;
 
     /// A sampler, shared with any earlier one with the same description.
-    pub fn add_sampler(&mut self, sampler: &SamplerData) -> RhiResult<SamplerId>;
+    /// `Sampler` is `clockwork_types::Sampler` (ADR 0008).
+    pub fn add_sampler(&mut self, sampler: &Sampler) -> RhiResult<SamplerId>;
 
     /// Uploads a mesh's vertices and indices.
     pub fn add_mesh(&mut self, mesh: &MeshData<'_>, uploader: &mut Uploader) -> RhiResult<MeshId>;
@@ -424,6 +425,7 @@ pub fn recorders() -> Recorders<SceneFrame>;
 /// The technique that draws scenes, in the assets directory.
 pub const TECHNIQUE: &str = "techniques/scene.toml";
 
+// In `clockwork-types` (ADR 0008), and re-exported.
 impl Lens {
     /// The projection from view space to clip space, with reverse-Z, for
     /// a viewport of `aspect`, width over height.
@@ -434,7 +436,7 @@ impl Lens {
 pub fn framing_camera(bounds: Option<Aabb>) -> CameraView;
 ```
 
-`ImageData`, `MeshData` and `SurfaceMaterial` mirror 0004's `Image`, `Submesh` and `Material` with the renderer's IDs in place of the scene's. They borrow arrays rather than owning them, so building residency copies nothing but what it uploads.
+`ImageData`, `MeshData` and `SurfaceMaterial` mirror 0004's `Image`, `Submesh` and `Material` with the renderer's IDs in place of the scene's. They borrow arrays rather than owning them, so building residency copies nothing but what it uploads. Inside them, they use `clockwork-types`' `ImageFormat`, `ColorSpace`, `Channel`, `UvTransform` and `Sampler`, as the scene model does. `Aabb`, `Lens`, `Projection`, `LightKind` and `Sampler` are re-exported, so callers name them from `clockwork_renderer`.
 
 Typical use, each frame:
 
@@ -520,8 +522,8 @@ Each slice is a stack of small PRs, as `CLAUDE.md` describes. They start once 00
 | Branch | Contents | Requirements |
 |---|---|---|
 | `design/scene-rendering` | This design (this branch) | |
-| `render-cameras` | `clockwork-renderer`: `Lens`, projections and the framing camera | R1, R2 |
-| `render-assets` | `RenderAssets`: mesh layout and upload, `mips::generate` with coverage, textures, samplers, material packing and the table; the T1 mip test | R3, R4, R5, R6 |
+| `render-cameras` | `clockwork-renderer`: `Lens`, projections and the framing camera. Then `clockwork-types` (ADR 0008), with `Lens` and `Projection` moved into it from the renderer and `Aabb` from the scene model, before the framing camera uses it | R1, R2 |
+| `render-assets` | First, the scene model's light, image and sampler value types moved into `clockwork-types` (ADR 0008). Then `RenderAssets`: mesh layout and upload, `mips::generate` with coverage, textures, samplers, material packing and the table; the T1 mip test | R3, R4, R5, R6 |
 | `render-technique` | The snapshot types, `SceneFrame::prepare`, the GPU structures, `scene.toml` and `scene-agx.toml`, `scene.slang` and its modules, the recorders, `metered_ev100`, the CPU reference, and the T1 shading tests; the `record` benchmark | R7, R8, R9, R10, R11, R15 |
 | `render-viewer` | The application: `--scene`, the loading thread, the snapshot builder, metering, `ViewerControls` and their `winit` translation, exposure and tone mapping keys, timings in the log, and smoke runs with a scene; BoxTextured as the default scene, and the triangle removed | R12, R13, R14 |
 | `render-samples` | `sample_gpu_tests`, and the `prepare_textures` benchmark | R4, R15 |
@@ -560,3 +562,4 @@ Filled in at close-out.
 | 2026-12-04 | Proposed |
 | 2026-12-04 | Accepted, with its open questions resolved. Exposure is an EV100, metered from the scene's lights by `metered_ev100` and changed with the keys, rather than stops relative to 1, with the camera's `exposure` as compensation, and the snapshot carries it. Tone mapping is PBR Neutral by default, or AgX through a second technique, `scene-agx.toml`, switched with T. BoxTextured is checked in as the default scene, and the application's triangle is removed ("Goals", "Requirements", "Shading", "GPU data", "Loading and residency", "The viewer's controls", "The render snapshot", "Alternatives considered", "Test plan", "Implementation slices", "Risks", "Open questions", "Resolved in review") |
 | 2026-12-06 | Revised during `render-cameras`, filling in what R1 left open. A camera with a fixed aspect keeps its whole aperture in view, extended in whichever direction the viewport has room to spare, rather than stretched to the viewport. An orthographic camera with an infinite far plane, which neither glTF nor USD produces, is given `UsdGeomCamera`'s default far plane, 1,000,000 m, since an orthographic projection maps distance to depth linearly. |
+| 2026-12-07 | Revised during `render-cameras`, for ADR 0008: plain value types the renderer and the scene model both use are shared in `clockwork-types`, rather than mirrored. `Aabb`, `Lens` and `Projection` move there first, before `framing_camera` uses them. The scene model's light, image and sampler types follow, before `render-assets`. `add_sampler` takes `clockwork_types::Sampler` in place of `SamplerData`, and `Light` holds a `LightKind`. `ImageData`, `MeshData`, `SurfaceMaterial` and the snapshot's types stay the renderer's own, since they carry its IDs and borrow arrays ("Architecture", "The render snapshot", "API", "Implementation slices"). |
