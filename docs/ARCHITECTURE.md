@@ -75,6 +75,7 @@ Arrows in the diagram are the only dependencies allowed. Each subsystem is a cra
 - **Importers don't know about the ECS or the GPU.** They produce a scene model, which is spawned into the ECS separately. This keeps importers testable against files alone.
 - **The renderer knows only the render snapshot.** Until the ECS exists, the snapshot is built from the scene model, the dotted arrow, which is interim. Extraction from the ECS then replaces the code that builds it, and the renderer is unchanged. See [ADR 0007](decisions/0007-render-scenes-before-the-ecs.md).
 - **Only the platform layer (`src/main.rs` today) uses winit types.** Input receives engine events translated from them. Only the root package depends on `winit`.
+- **Shared value types sit below the scene model and the renderer.** `clockwork-types` holds plain data both describe a scene's content with, such as bounds, lenses, light kinds and samplers, so neither depends on the other. It depends only on `glam`, and isn't drawn in the diagram. See [ADR 0008](decisions/0008-shared-value-types.md).
 - **Diagnostics sits below everything.** Every subsystem may depend on `clockwork-diagnostics`, and it depends on no subsystem. It isn't drawn in the diagram, because every box would point at it.
 
 The rules within a crate, such as the Vulkan backend's being private to the RHI, are checked in review.
@@ -154,12 +155,13 @@ crates/rhi/                     clockwork-rhi: the RHI
   src/test_support.rs             the test environment, for the RHI's tests, and other crates' with the test-support feature
   src/vulkan/                     the Vulkan backend
 crates/scene/                   clockwork-scene: the scene model, and the world transforms and bounds derived from it
+crates/types/                   clockwork-types: plain value types the scene model and the renderer share (ADR 0008)
 xtask/                          developer tooling: cargo xtask check, cargo xtask lavapipe
 .github/workflows/              CI
 docs/                           this document, designs, decisions, and the testing guide
 ```
 
-Each later subsystem's design names its crate: the frame graph (`0003-frame-graph`), the asset importers (`0004-importers`), the renderer (`0005-scene-rendering`, `0009-pbr`), the asset system (`0004-importers`, `0006-assets`), input (`0007-input`), the ECS (`0008-ecs`) and scripting (`0010-scripting`). `0004-importers` adds three crates: `clockwork-assets`, which reads files, `clockwork-scene`, the scene model, and `clockwork-import`, the importers, which keeps the USD library's compile out of the engine's other rebuilds. `0005-scene-rendering` adds `clockwork-renderer`. Small checked-in test fixtures will go in `testdata/`.
+Each later subsystem's design names its crate: the frame graph (`0003-frame-graph`), the asset importers (`0004-importers`), the renderer (`0005-scene-rendering`, `0009-pbr`), the asset system (`0004-importers`, `0006-assets`), input (`0007-input`), the ECS (`0008-ecs`) and scripting (`0010-scripting`). `0004-importers` adds three crates: `clockwork-assets`, which reads files, `clockwork-scene`, the scene model, and `clockwork-import`, the importers, which keeps the USD library's compile out of the engine's other rebuilds. `0005-scene-rendering` adds `clockwork-renderer`, and ADR 0008 adds `clockwork-types`, the value types the scene model and the renderer share. Small checked-in test fixtures will go in `testdata/`.
 
 ## Roadmap
 

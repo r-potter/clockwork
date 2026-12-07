@@ -81,7 +81,7 @@ Three crates, rather than the one `crates/assets` that ADR 0001 planned:
 | Crate | Contents | Depends on |
 |---|---|---|
 | `clockwork-assets` (`crates/assets`) | Asset access: `AssetPath`, the `Source` trait, `DirectorySource` and `MemorySource` | Nothing |
-| `clockwork-scene` (`crates/scene`) | The scene model: plain data, and the world transforms and bounds derived from it | `glam` |
+| `clockwork-scene` (`crates/scene`) | The scene model: plain data, and the world transforms and bounds derived from it | `clockwork-types`, `glam` |
 | `clockwork-import` (`crates/import`) | The importers: glTF now, USD in its later slice | `clockwork-assets`, `clockwork-scene`, `clockwork-diagnostics`, `gltf`, `image`, `mikktspace`, `base64`, `percent-encoding` |
 
 Splitting them keeps each dependency where it's needed:
@@ -423,27 +423,10 @@ pub struct Image {
 }
 
 /// A camera, as `UsdGeomCamera` describes one. It looks down its node's
-/// -Z, with +Y up.
-pub struct Camera {
-    pub name: Option<String>,
-    pub projection: Projection,    // Perspective or Orthographic
-    /// In millimetres, or tenths of a world unit when orthographic.
-    pub horizontal_aperture: f32,
-    pub vertical_aperture: f32,
-    pub horizontal_aperture_offset: f32,
-    pub vertical_aperture_offset: f32,
-    pub focal_length: f32,
-    /// Near and far, in metres. The far plane may be infinite.
-    pub clipping_range: (f32, f32),
-    pub f_stop: f32,
-    pub focus_distance: f32,
-    pub shutter_open: f64,
-    pub shutter_close: f64,
-    pub exposure: f32,
-    /// Width over height, if the file fixes it. `None` fits the
-    /// horizontal aperture to the viewport.
-    pub aspect: Option<f32>,
-}
+/// -Z, with +Y up. Its lens is `clockwork_types::Lens` (ADR 0008): the
+/// projection, apertures, focal length, clipping range, f-stop, focus
+/// distance, shutter and exposure, with `UsdGeomCamera`'s defaults.
+pub struct Camera { pub name: Option<String>, pub lens: Lens }
 
 /// A punctual light, in photometric units. It points down its node's -Z.
 pub struct Light { pub name: Option<String>, pub color: Vec3, pub kind: LightKind }
@@ -694,3 +677,4 @@ Filled in at close-out.
 | 2026-12-06 | Revised during `import-gltf-cameras-lights`: a light with a value outside the range `KHR_lights_punctual` gives it, such as a negative or infinite intensity, a range that isn't above 0, a colour component outside [0, 1], or cone angles that don't keep 0 ≤ inner < outer ≤ π/2, is skipped and reported, with `SkippedFeature::Light`, and the nodes that place it have none, as a camera is. A value is skipped rather than replaced by the extension's default, since cone angles depend on each other, and a default intensity or range could light a scene very differently. A directional light's range, which the extension says has no effect, is dropped unchecked, so a sun an exporter gives a range of 0 is still imported. A malformed light, such as a spot light without `spot`, fails the import as invalid glTF, and errors write the `gltf` crate's camel-case extension names, such as `khrLightsPunctual`, as the file does ("Lights", "Error handling") |
 | 2026-12-06 | Revised during `import-gltf-cameras-lights`: the quad in `crates/import/testdata/` gains a node placing a perspective camera, and one placing a directional `KHR_lights_punctual` light, in both the `.gltf` and the `.glb`, so a file read from disk is checked to import both. The sun has daylight's illuminance, 100,000 lux, so a renderer exposed for daylight shows the quad. The `.glb` is built from the `.gltf`, its `.bin` and its PNG by a test helper: a test checks that the committed file is what it builds, and an ignored test rewrites it ("Test plan") |
 | 2026-12-06 | Revised during `import-samples`: flat normals no longer weld only when bit for bit identical. Faces in one plane can get normals that round differently in their last bits, which split Khronos' SimpleSparseAccessor and would split any flat mesh off the axes. So before welding, each corner's flat normal is replaced by the first earlier normal, at a corner whose other attributes are identical, that's within 1e-5 of it, about 0.0006°. Corners that face the same way then share a vertex. Welding itself still merges only identical vertices, and tangents are welded as before. Face normals are also divided by their length, rather than multiplied by its reciprocal, so a normal along an axis is exact ("Importing a glTF file") |
+| 2026-12-07 | Revised during design 0005's `render-cameras`, for ADR 0008: the scene model's plain value types move to `clockwork-types`, which the renderer shares, rather than being copied into it. They're `Aabb`, `LightKind`, `ColorSpace`, `Channel`, `UvTransform`, `ImageFormat`, and the sampler description, `Sampler`, `Filter`, `MipmapMode` and `Wrap`. `clockwork-scene` re-exports them, so the importers' imports don't change. `Camera` becomes a name and a `clockwork_types::Lens`, the same `UsdGeomCamera` parameters the renderer's snapshot holds, so the glTF camera importer sets `camera.lens`'s fields. Behaviour is unchanged. |
