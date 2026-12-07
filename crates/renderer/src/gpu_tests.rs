@@ -1,19 +1,30 @@
 //! T1 tests of residency, on a headless backend (design 0005, "Test plan").
 
+use std::path::Path;
 use std::sync::Arc;
 
+use bytemuck::{Pod, Zeroable};
+use clockwork_assets::AssetPath;
 use clockwork_diagnostics::capture::TestSession;
+use clockwork_frame_graph::{
+    Assets, Frame, FrameGraph, OutputDesc, PassContext, RasterCommands, Recorders, SerialPool,
+    Technique,
+};
 use clockwork_rhi::test_support::backend_options;
 use clockwork_rhi::{
     Access, Barrier, Buffer, BufferDesc, BufferUsage, CommandList, GraphicsApi, MemoryLocation,
     QueueKind, RenderHardwareInterface, SubmitDesc, Upload, Uploader,
 };
-use clockwork_rhi::{Subresource, TextureView};
-use clockwork_types::{Aabb, Channel, ColorSpace, ImageFormat, MipmapMode, Sampler, Wrap};
+use clockwork_rhi::{
+    CullMode, Extent2d, Extent3d, Format, RenderState, RhiResult, Subresource, Texture,
+    TextureCopy, TextureDataLayout, TextureDesc, TextureDimension, TextureUsage, TextureView,
+};
+use clockwork_types::{Aabb, Channel, ColorSpace, Filter, ImageFormat, MipmapMode, Sampler, Wrap};
 use glam::{Vec2, Vec3, Vec4};
 
 use crate::material::{self, GpuMaterial};
 use crate::mesh::MeshLayout;
+use crate::mips::{self, MipChain};
 use crate::texture::REPEATING_SAMPLER;
 use crate::{
     AlphaContent, ImageData, Input, MeshData, RenderAssets, SurfaceMaterial, TextureInput,
@@ -342,4 +353,229 @@ fn materials_are_packed_into_the_table() {
         contents[0],
         bytemuck::cast_slice::<GpuMaterial, u8>(&expected)
     );
+}
+
+/// What the mip-sampling technique's shader reads, as `PushData` in
+/// `tests/techniques/shaders/sample_mip.slang` lays it out.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct SampledMip {
+    /// The texture's slot, for a sampled view of every mip.
+    texture: u32,
+    /// The nearest sampler's slot.
+    sampler: u32,
+    /// The mip sampled.
+    mip: u32,
+}
+
+/// Records the mip-sampling technique's draw: a triangle covering the
+/// output, sampling the mip `sampled` names.
+fn record_sampled_mip(
+    pass: &PassContext<'_>,
+    sampled: &SampledMip,
+    commands: &mut RasterCommands<'_>,
+) -> RhiResult<()> {
+    commands.bind_program(pass.program("sample_mip"));
+    commands.set_render_state(&RenderState::default().cull(CullMode::None).depth(None));
+    commands.push_data(0, bytemuck::bytes_of(sampled));
+    commands.draw(3, 1);
+    Ok(())
+}
+
+/// Renders `sampled` through `frame_graph`, which runs the mip-sampling
+/// technique, into an output of `format` and `extent`, acquiring `uploads`
+/// first, and returns the output's texels, tightly packed.
+fn render_mip(
+    rhi: &dyn RenderHardwareInterface,
+    frame_graph: &mut FrameGraph,
+    uploads: &[Upload],
+    sampled: &SampledMip,
+    format: Format,
+    extent: Extent3d,
+) -> Vec<u8> {
+    let resources = rhi.resources();
+    let graphics = rhi.queue(QueueKind::Graphics);
+    let output = resources
+        .create_texture(&TextureDesc {
+            label: "sampled mip",
+            dimension: TextureDimension::D2,
+            format,
+            extent,
+            mip_levels: 1,
+            array_layers: 1,
+            usage: TextureUsage::COLOUR_ATTACHMENT | TextureUsage::COPY_SOURCE,
+        })
+        .unwrap();
+    let layout = TextureDataLayout::tightly_packed(format, extent);
+    let size = u64::from(layout.bytes_per_row * extent.height);
+    let readback = resources
+        .create_buffer(&BufferDesc {
+            label: "readback",
+            size,
+            usage: BufferUsage::COPIES,
+            location: MemoryLocation::Readback,
+        })
+        .unwrap();
+    let mut recorders = Recorders::new();
+    recorders.raster("sample", record_sampled_mip);
+    let transient = resources.begin_transient_frame();
+    let batch = frame_graph
+        .execute(
+            &Frame {
+                output,
+                imports: &[],
+                uploads,
+                transient: &transient,
+            },
+            &OutputDesc {
+                format,
+                extent: Extent2d {
+                    width: extent.width,
+                    height: extent.height,
+                },
+                before: Access::None.into(),
+                after: Access::CopyRead.into(),
+            },
+            &recorders,
+            sampled,
+            &SerialPool,
+        )
+        .expect("the frame executes");
+    let mut commands = CommandList::new("read back");
+    commands.copy_texture_to_buffer(
+        TextureCopy {
+            texture: output,
+            mip: 0,
+            layers: 0..1,
+            origin: [0, 0, 0],
+            extent,
+        },
+        resources.buffer_address(readback),
+        layout,
+    );
+    commands.barrier(&[Barrier::buffer(
+        readback,
+        Access::CopyWrite,
+        Access::HostRead,
+    )]);
+    let mut command_buffers = batch.command_buffers;
+    command_buffers.push(graphics.translate_lists(&[&commands]).unwrap());
+    let done = graphics
+        .submit(SubmitDesc {
+            command_buffers,
+            wait_for: &batch.wait_for,
+        })
+        .unwrap();
+    frame_graph.submitted(done);
+    resources.end_transient_frame(transient);
+    graphics.wait(done).unwrap();
+    let mut texels = vec![0; size as usize];
+    resources.read_buffer(readback, 0, &mut texels).unwrap();
+    resources.destroy_buffer(readback);
+    resources.destroy_texture(output);
+    texels
+}
+
+/// Bytes from a fixed seed, so a failure repeats.
+fn noise(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 56) as u8
+        })
+        .collect()
+}
+
+/// Every mip of an uploaded texture, sampled at its own level with a
+/// nearest sampler, is what `mips::generate` made for it: 8-bit sRGB with
+/// coverage preserved, 8-bit linear, and 16-bit sRGB decoded to linear
+/// half floats, each at an odd size (design 0005, R4).
+#[test]
+fn each_mip_is_sampled() {
+    let session = TestSession::new();
+    let rhi = backend(&session);
+    let resources = Arc::clone(rhi.resources());
+    let mut uploader = uploader(&*rhi);
+    let mut assets = RenderAssets::new(Arc::clone(&resources));
+    let srgb = noise(5 * 3 * 4, 1);
+    let linear = noise(7 * 2 * 4, 2);
+    let wide = noise(3 * 5 * 8, 3);
+    let images = [
+        (5, 3, ImageFormat::Rgba8, ColorSpace::Srgb, &srgb, Some(0.5)),
+        (7, 2, ImageFormat::Rgba8, ColorSpace::Linear, &linear, None),
+        (3, 5, ImageFormat::Rgba16, ColorSpace::Srgb, &wide, None),
+    ];
+    let mut textures: Vec<(Texture, MipChain)> = Vec::new();
+    for (width, height, format, color_space, pixels, coverage_threshold) in images {
+        let image = ImageData {
+            label: "noise",
+            width,
+            height,
+            format,
+            color_space,
+            pixels,
+            coverage_threshold,
+        };
+        assets.add_texture(&image, &mut uploader).unwrap();
+        let texture = *assets.textures.last().unwrap();
+        textures.push((texture, mips::generate(&image)));
+    }
+    let nearest = assets
+        .add_sampler(&Sampler {
+            mag_filter: Some(Filter::Nearest),
+            min_filter: Some(Filter::Nearest),
+            mipmap_mode: Some(MipmapMode::Nearest),
+            wrap_u: Wrap::ClampToEdge,
+            wrap_v: Wrap::ClampToEdge,
+        })
+        .unwrap();
+    let sampler = resources
+        .sampler_index(assets.samplers[nearest.0 as usize].1)
+        .0;
+    let mut uploads = vec![uploader.flush().unwrap()];
+
+    let fixtures = Assets::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/techniques"));
+    let path = AssetPath::new("sample_mip.toml").expect("the technique's path is valid");
+    let technique = Technique::load(&path, &fixtures, &resources, &SerialPool)
+        .unwrap_or_else(|error| panic!("the technique doesn't load:\n{error}"));
+    let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
+    let mut frame_graph = FrameGraph::new(Arc::clone(&resources), queues, "mips");
+    frame_graph.set_technique(technique);
+
+    for (texture, chain) in &textures {
+        let slot = resources
+            .texture_index(*texture, TextureView::sampled())
+            .unwrap()
+            .0;
+        for (mip, level) in (0..).zip(&chain.levels) {
+            let sampled = SampledMip {
+                texture: slot,
+                sampler,
+                mip,
+            };
+            let extent = Extent3d::new_2d(level.width, level.height);
+            let texels = render_mip(
+                &*rhi,
+                &mut frame_graph,
+                &std::mem::take(&mut uploads),
+                &sampled,
+                chain.format,
+                extent,
+            );
+            let what = format!("{:?} mip {mip}", chain.format);
+            if chain.format == Format::Rgba16Float {
+                assert_eq!(texels, level.texels, "{what}");
+            } else {
+                // Decoding an sRGB texel and encoding it again may round.
+                let close = texels
+                    .iter()
+                    .zip(&level.texels)
+                    .all(|(got, expected)| got.abs_diff(*expected) <= 1);
+                assert!(close, "{what} is {texels:?}, not {:?}", level.texels);
+            }
+        }
+    }
 }
