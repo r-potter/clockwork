@@ -22,7 +22,8 @@ pub(crate) const REPEATING_SAMPLER: Sampler = Sampler {
 /// blended, as trilinear filtering. A sampler with mips disabled filters
 /// between them with `Nearest`, but materials read its textures through a
 /// view of their first mip alone, so only that mip is sampled, as glTF's
-/// `NEAREST` and `LINEAR` minification filters ask.
+/// `NEAREST` and `LINEAR` minification filters ask (see
+/// [`is_base_mip_only`]).
 pub(crate) fn sampler_desc<'a>(sampler: &Sampler, label: &'a str) -> SamplerDesc<'a> {
     let filter = |filter: Option<Filter>| match filter {
         Some(Filter::Nearest) => RhiFilter::Nearest,
@@ -44,6 +45,13 @@ pub(crate) fn sampler_desc<'a>(sampler: &Sampler, label: &'a str) -> SamplerDesc
             AddressMode::ClampToEdge,
         ],
     }
+}
+
+/// Whether textures read with `sampler` are read from their first mip
+/// alone, as glTF's minification filters without mips ask. The RHI's
+/// samplers sample every mip, so the texture's view chooses.
+pub(crate) fn is_base_mip_only(sampler: &Sampler) -> bool {
+    sampler.mipmap_mode == Some(MipmapMode::Disabled)
 }
 
 /// The RHI's address mode for `wrap`.
@@ -98,10 +106,10 @@ mod tests {
         );
     }
 
-    /// A sampler with mips disabled filters between them with `Nearest`.
-    /// Its textures' views choose the first mip alone.
+    /// A sampler with mips disabled filters between them with `Nearest`,
+    /// and its textures are read through views of their first mip alone.
     #[test]
-    fn disabled_mips_filter_nearest() {
+    fn disabled_mips_read_the_first_mip_alone() {
         let disabled = Sampler {
             mipmap_mode: Some(MipmapMode::Disabled),
             ..REPEATING_SAMPLER
