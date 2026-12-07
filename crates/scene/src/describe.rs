@@ -305,20 +305,21 @@ fn sampler(sampler: &Sampler) -> String {
 
 /// Writes `camera`'s projection, lens, aperture, clipping range and aspect.
 fn write_camera(out: &mut String, camera: &Camera) -> fmt::Result {
-    let projection = match camera.projection {
+    let lens = &camera.lens;
+    let projection = match lens.projection {
         Projection::Perspective => "perspective",
         Projection::Orthographic => "orthographic",
     };
     write!(
         out,
         ": {projection}, focal length {}, aperture {}x{}, clipping {}..{}",
-        number(camera.focal_length),
-        number(camera.horizontal_aperture),
-        number(camera.vertical_aperture),
-        number(camera.clipping_range.0),
-        number(camera.clipping_range.1)
+        number(lens.focal_length),
+        number(lens.horizontal_aperture),
+        number(lens.vertical_aperture),
+        number(lens.clipping_range.0),
+        number(lens.clipping_range.1)
     )?;
-    match camera.aspect {
+    match lens.aspect {
         Some(aspect) => write!(out, ", aspect {}", number(aspect)),
         None => write!(out, ", aspect from the viewport"),
     }
@@ -428,7 +429,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Aabb, CameraId, Image, ImageId, LightId, MaterialId, Mesh, MeshId, Node, Submesh,
+        Aabb, CameraId, Image, ImageId, Lens, LightId, MaterialId, Mesh, MeshId, Node, Submesh,
         UvTransform, Vertices,
     };
 
@@ -544,8 +545,13 @@ mod tests {
             ],
             cameras: vec![Camera {
                 name: Some("Eye".to_owned()),
-                aspect: Some(1.5),
-                ..Camera::default()
+                // A fixed aspect is the apertures' ratio.
+                lens: Lens {
+                    horizontal_aperture: 24.0,
+                    vertical_aperture: 16.0,
+                    aspect: Some(1.5),
+                    ..Lens::default()
+                },
             }],
             lights: vec![Light {
                 name: None,
@@ -584,7 +590,7 @@ images:
   0 \"wood.png\" 2x1 rgba8
   1 1x1 rgba16
 cameras:
-  0 \"Eye\": perspective, focal length 50.0000, aperture 20.9550x15.2908, clipping 1.0000..1000000.0000, aspect 1.5000
+  0 \"Eye\": perspective, focal length 50.0000, aperture 24.0000x16.0000, clipping 1.0000..1000000.0000, aspect 1.5000
 lights:
   0: spot 100.0000 cd, range unlimited, cone 0.0000..0.7854, colour (1.0000, 0.9000, 0.8000)
 bounds: (-1.4142, 0.0000, -4.4142)..(1.4142, 2.0000, -1.5858)
@@ -664,8 +670,11 @@ bounds: (-1.4142, 0.0000, -4.4142)..(1.4142, 2.0000, -1.5858)
             materials: vec![Material::default()],
             images: Vec::new(),
             cameras: vec![Camera {
-                projection: Projection::Orthographic,
-                aspect: None,
+                lens: Lens {
+                    projection: Projection::Orthographic,
+                    aspect: None,
+                    ..Lens::default()
+                },
                 ..Camera::default()
             }],
             lights: vec![

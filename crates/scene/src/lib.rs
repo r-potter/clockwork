@@ -19,7 +19,7 @@ mod mesh;
 mod node;
 mod world;
 
-pub use camera::{Camera, Projection};
+pub use camera::Camera;
 pub use check::InvalidScene;
 pub use image::{Image, ImageFormat};
 pub use light::{Light, LightKind};
@@ -31,7 +31,7 @@ pub use mesh::{Mesh, Submesh, Vertices};
 pub use node::{Node, Transform};
 
 // The value types the scene model shares with the renderer (ADR 0008).
-pub use clockwork_types::Aabb;
+pub use clockwork_types::{Aabb, Lens, Projection};
 
 /// A scene, in the engine's conventions: Y up, right-handed, metres.
 #[derive(Debug, Clone, Default, PartialEq)]
