@@ -6,4 +6,9 @@
 //! (ADR 0007). The value types it shares with the scene model, such as
 //! cameras' lenses, are `clockwork-types`', re-exported here (ADR 0008).
 
-pub use clockwork_types::{Lens, Projection};
+mod camera;
+mod framing;
+
+pub use camera::CameraView;
+pub use clockwork_types::{Aabb, Lens, Projection};
+pub use framing::framing_camera;
