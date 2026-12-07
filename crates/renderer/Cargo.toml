@@ -11,8 +11,12 @@ workspace = true
 # through the frame graph, and knows nothing of the scene model, the
 # importers or the ECS (ADR 0007). It shares plain value types with the
 # scene model through `clockwork-types` (ADR 0008). Its other dependencies,
-# the RHI, the frame graph and `bytemuck`, come with the changes that first
-# use them.
+# the frame graph and `bytemuck`, come with the changes that first use them.
 [dependencies]
+clockwork-rhi.workspace = true
 clockwork-types.workspace = true
 glam.workspace = true
+half.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
