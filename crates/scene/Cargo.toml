@@ -9,8 +9,10 @@ workspace = true
 
 # The scene model (design 0004, "Architecture"): plain data that importers
 # write and the renderer's snapshot builder, and later the ECS, read. It
-# depends on no importer, so neither do they.
+# depends on no importer, so neither do they. It shares plain value types
+# with the renderer through `clockwork-types` (ADR 0008).
 [dependencies]
+clockwork-types.workspace = true
 glam.workspace = true
 
 [dev-dependencies]

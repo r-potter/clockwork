@@ -7,6 +7,8 @@
 //! its meaning doesn't depend on a file format or a GPU API. Cameras are
 //! `UsdGeomCamera`'s, as `CLAUDE.md` asks.
 
+mod bounds;
 mod lens;
 
+pub use bounds::Aabb;
 pub use lens::{Lens, Projection};
