@@ -4,7 +4,8 @@
 //! nothing but what it uploads. The plain value types inside them are
 //! `clockwork-types`' (ADR 0008).
 
-use clockwork_types::{ColorSpace, ImageFormat};
+use clockwork_types::{Aabb, ColorSpace, ImageFormat};
+use glam::{Vec2, Vec3, Vec4};
 
 /// An image to upload as a texture: one level of decoded pixels, rows top
 /// to bottom, tightly packed, as the scene model's `Image` holds them.
@@ -47,4 +48,28 @@ pub enum AlphaContent {
         /// The material's opacity threshold.
         threshold: f32,
     },
+}
+
+/// A mesh to upload: indexed triangles and their vertex attributes, as
+/// the scene model's `Submesh` holds them. Every attribute has one value
+/// per vertex.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeshData<'a> {
+    /// The mesh's name, in messages.
+    pub label: &'a str,
+    /// Positions, in metres.
+    pub positions: &'a [Vec3],
+    /// Unit normals.
+    pub normals: &'a [Vec3],
+    /// Tangents, with the bitangent's sign in `w`, if the mesh has them.
+    /// Without them, the mesh is shaded without its material's normal map.
+    pub tangents: Option<&'a [Vec4]>,
+    /// Texture coordinates, for UV sets 0 and 1, the sets shaders read.
+    pub uvs: [Option<&'a [Vec2]>; 2],
+    /// Linear RGBA colours, if the mesh has them.
+    pub colors: Option<&'a [Vec4]>,
+    /// Three per triangle, counter-clockwise from the front.
+    pub indices: &'a [u32],
+    /// The bounding box of the positions.
+    pub bounds: Aabb,
 }
