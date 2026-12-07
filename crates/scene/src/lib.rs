@@ -27,8 +27,11 @@ pub use material::{
     Channel, ColorSpace, Filter, Input, Material, MipmapMode, Sampler, TextureInput, UvTransform,
     Wrap,
 };
-pub use mesh::{Aabb, Mesh, Submesh, Vertices};
+pub use mesh::{Mesh, Submesh, Vertices};
 pub use node::{Node, Transform};
+
+// The value types the scene model shares with the renderer (ADR 0008).
+pub use clockwork_types::Aabb;
 
 /// A scene, in the engine's conventions: Y up, right-handed, metres.
 #[derive(Debug, Clone, Default, PartialEq)]
