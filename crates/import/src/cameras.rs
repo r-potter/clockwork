@@ -3,7 +3,7 @@
 
 use std::f32::consts::PI;
 
-use clockwork_scene::{Camera, CameraId, Projection};
+use clockwork_scene::{Camera, CameraId, Lens, Projection};
 use gltf::Document;
 use gltf::camera::Projection as GltfProjection;
 use gltf::json::camera::Type;
@@ -107,7 +107,7 @@ pub(crate) fn missing_projection(document: &Document) -> Option<String> {
 /// to follow a comma. Lens and shutter keep USD's defaults, whose f-stop
 /// of 0 turns depth of field off, as glTF has none.
 fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
-    let converted = match camera.projection() {
+    let lens = match camera.projection() {
         GltfProjection::Perspective(perspective) => {
             let yfov = perspective.yfov();
             require_in_range(
@@ -144,8 +144,7 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
                     "finite and above 0",
                 )?;
             }
-            Camera {
-                name: camera.name().map(str::to_owned),
+            Lens {
                 projection: Projection::Perspective,
                 // With no aspect, the horizontal aperture is fitted to the
                 // viewport, so it's left square.
@@ -154,7 +153,7 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
                 focal_length: VERTICAL_APERTURE / (2.0 * (yfov / 2.0).tan()),
                 clipping_range: (znear, zfar),
                 aspect,
-                ..Camera::default()
+                ..Lens::default()
             }
         }
         GltfProjection::Orthographic(orthographic) => {
@@ -176,14 +175,13 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
                 zfar > znear,
                 "finite and above znear",
             )?;
-            Camera {
-                name: camera.name().map(str::to_owned),
+            Lens {
                 projection: Projection::Orthographic,
                 horizontal_aperture: ORTHOGRAPHIC_APERTURE_PER_MAG * xmag,
                 vertical_aperture: ORTHOGRAPHIC_APERTURE_PER_MAG * ymag,
                 clipping_range: (znear, zfar),
                 aspect: Some(xmag / ymag),
-                ..Camera::default()
+                ..Lens::default()
             }
         }
     };
@@ -191,16 +189,19 @@ fn convert_camera(camera: &gltf::Camera<'_>) -> Result<Camera, String> {
     // from them, such as a field of view so narrow its focal length
     // overflows.
     let derived = [
-        converted.horizontal_aperture,
-        converted.vertical_aperture,
-        converted.focal_length,
-        converted.aspect.unwrap_or(1.0),
+        lens.horizontal_aperture,
+        lens.vertical_aperture,
+        lens.focal_length,
+        lens.aspect.unwrap_or(1.0),
     ];
     if derived
         .iter()
         .all(|value| value.is_finite() && *value > 0.0)
     {
-        Ok(converted)
+        Ok(Camera {
+            name: camera.name().map(str::to_owned),
+            lens,
+        })
     } else {
         Err(
             "since its values are too large or small to give a finite aperture, focal length \
@@ -273,25 +274,27 @@ mod tests {
                     "zfar": 100.0,
                 },
             }));
-            let derived_yfov =
-                2.0 * (camera.vertical_aperture / (2.0 * camera.focal_length)).atan();
+            let lens = camera.lens;
+            let derived_yfov = 2.0 * (lens.vertical_aperture / (2.0 * lens.focal_length)).atan();
             assert!(
                 (derived_yfov - yfov).abs() < 1e-5,
                 "{derived_yfov} isn't {yfov}"
             );
-            assert!((camera.horizontal_aperture / camera.vertical_aperture - aspect).abs() < 1e-6);
+            assert!((lens.horizontal_aperture / lens.vertical_aperture - aspect).abs() < 1e-6);
             assert_eq!(
                 camera,
                 Camera {
                     name: Some("Lens".to_owned()),
-                    projection: Projection::Perspective,
-                    horizontal_aperture: 24.0 * aspect,
-                    vertical_aperture: 24.0,
-                    focal_length: 24.0 / (2.0 * (yfov / 2.0).tan()),
-                    clipping_range: (0.1, 100.0),
-                    f_stop: 0.0,
-                    aspect: Some(aspect),
-                    ..Camera::default()
+                    lens: Lens {
+                        projection: Projection::Perspective,
+                        horizontal_aperture: 24.0 * aspect,
+                        vertical_aperture: 24.0,
+                        focal_length: 24.0 / (2.0 * (yfov / 2.0).tan()),
+                        clipping_range: (0.1, 100.0),
+                        f_stop: 0.0,
+                        aspect: Some(aspect),
+                        ..Lens::default()
+                    },
                 }
             );
         }
@@ -301,13 +304,14 @@ mod tests {
     /// no far plane has an infinite one (R9).
     #[test]
     fn perspective_cameras_can_leave_out_aspect_and_far() {
-        let camera = converted(json!({
+        let lens = converted(json!({
             "type": "perspective",
             "perspective": { "yfov": 1.0, "znear": 0.01 },
-        }));
-        assert_eq!(camera.aspect, None);
-        assert_eq!(camera.clipping_range, (0.01, f32::INFINITY));
-        let derived_yfov = 2.0 * (camera.vertical_aperture / (2.0 * camera.focal_length)).atan();
+        }))
+        .lens;
+        assert_eq!(lens.aspect, None);
+        assert_eq!(lens.clipping_range, (0.01, f32::INFINITY));
+        let derived_yfov = 2.0 * (lens.vertical_aperture / (2.0 * lens.focal_length)).atan();
         assert!((derived_yfov - 1.0).abs() < 1e-6);
     }
 
@@ -320,20 +324,24 @@ mod tests {
             "type": "orthographic",
             "orthographic": { "xmag": 3.0, "ymag": 2.0, "znear": 0.0, "zfar": 50.0 },
         }));
+        let lens = camera.lens;
         // An aperture is the full extent in tenths of a world unit, and a
         // magnification half of it, in world units.
-        assert_eq!(camera.horizontal_aperture / 10.0 / 2.0, 3.0);
-        assert_eq!(camera.vertical_aperture / 10.0 / 2.0, 2.0);
+        assert_eq!(lens.horizontal_aperture / 10.0 / 2.0, 3.0);
+        assert_eq!(lens.vertical_aperture / 10.0 / 2.0, 2.0);
         assert_eq!(
             camera,
             Camera {
-                projection: Projection::Orthographic,
-                horizontal_aperture: 60.0,
-                vertical_aperture: 40.0,
-                clipping_range: (0.0, 50.0),
-                f_stop: 0.0,
-                aspect: Some(1.5),
-                ..Camera::default()
+                name: None,
+                lens: Lens {
+                    projection: Projection::Orthographic,
+                    horizontal_aperture: 60.0,
+                    vertical_aperture: 40.0,
+                    clipping_range: (0.0, 50.0),
+                    f_stop: 0.0,
+                    aspect: Some(1.5),
+                    ..Lens::default()
+                },
             }
         );
     }
@@ -356,7 +364,7 @@ mod tests {
             placed,
             [Some(CameraId(0)), Some(CameraId(1)), Some(CameraId(0))]
         );
-        assert!(scene.cameras[0].focal_length < scene.cameras[1].focal_length);
+        assert!(scene.cameras[0].lens.focal_length < scene.cameras[1].lens.focal_length);
     }
 
     /// A camera with a value out of the range glTF gives it, or values

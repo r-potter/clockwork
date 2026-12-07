@@ -484,9 +484,9 @@ mod tests {
         }
     }
 
-    /// A default lens has every one of `UsdGeomCamera`'s defaults, as the
-    /// scene model's default camera does: a 50 mm lens on a 35 mm film
-    /// gate, with depth of field off, and no aspect fixed.
+    /// A default lens has every one of `UsdGeomCamera`'s defaults, from
+    /// its schema: a 50 mm lens on a 35 mm film gate, with depth of field
+    /// off, and no aspect fixed.
     #[test]
     fn lenses_default_to_usd_geom_camera() {
         assert_eq!(

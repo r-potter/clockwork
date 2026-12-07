@@ -262,9 +262,9 @@ mod tests {
         assert_eq!(camera_node.transform.translation, Vec3::new(0.5, 0.5, 2.0));
         let camera = &gltf.scene.cameras[camera_node.camera.expect("it's the camera").0 as usize];
         assert_eq!(camera.name.as_deref(), Some("View"));
-        assert_eq!(camera.aspect, Some(1.5));
-        assert_eq!(camera.clipping_range, (0.1, 100.0));
-        let yfov = 2.0 * (camera.vertical_aperture / (2.0 * camera.focal_length)).atan();
+        assert_eq!(camera.lens.aspect, Some(1.5));
+        assert_eq!(camera.lens.clipping_range, (0.1, 100.0));
+        let yfov = 2.0 * (camera.lens.vertical_aperture / (2.0 * camera.lens.focal_length)).atan();
         assert!((yfov - 0.8).abs() < 1e-6, "{yfov} isn't 0.8");
         // The sun is tilted 45° down about X, so it lights the quad's
         // front, which faces +Z, at daylight's illuminance.
