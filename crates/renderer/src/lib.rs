@@ -14,9 +14,12 @@ mod framing;
 mod gpu_tests;
 mod mesh;
 pub mod mips;
+mod texture;
 
-pub use assets::{MeshId, RenderAssets};
+pub use assets::{MeshId, RenderAssets, SamplerId, TextureId};
 pub use camera::CameraView;
-pub use clockwork_types::{Aabb, ColorSpace, ImageFormat, Lens, Projection};
+pub use clockwork_types::{
+    Aabb, ColorSpace, Filter, ImageFormat, Lens, MipmapMode, Projection, Sampler, Wrap,
+};
 pub use descriptions::{AlphaContent, ImageData, MeshData};
 pub use framing::framing_camera;
