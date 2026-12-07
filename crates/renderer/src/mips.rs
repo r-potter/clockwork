@@ -1,0 +1,484 @@
+//! Mip chains, made on the CPU before a texture is uploaded (design 0005,
+//! "Textures and mips").
+//!
+//! [`generate`] is a pure function. Each level halves each dimension of the
+//! one above, rounding down, to 1×1, and is the 2×2 box filter of the level
+//! above as it's stored, so each level can be checked against the one
+//! before. sRGB colour is filtered in linear light, and 16-bit images
+//! become half floats in linear light, since `Rgba16Float` has no sRGB
+//! variant.
+
+use clockwork_rhi::Format;
+use clockwork_types::{ColorSpace, ImageFormat};
+use glam::Vec4;
+use half::f16;
+
+use crate::ImageData;
+
+/// A texture's levels, ready to upload.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MipChain {
+    /// The texture's format, which every level's texels are in.
+    pub format: Format,
+    /// The levels, largest first, ending at 1×1.
+    pub levels: Vec<MipLevel>,
+}
+
+/// One level of a [`MipChain`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct MipLevel {
+    /// The width, in texels.
+    pub width: u32,
+    /// The height, in texels.
+    pub height: u32,
+    /// The texels, rows top to bottom, tightly packed, in the chain's
+    /// format.
+    pub texels: Vec<u8>,
+}
+
+/// The texture format an image is uploaded as (design 0005, R4): 8-bit
+/// images keep their bytes, as `Rgba8Srgb` or `Rgba8Unorm`, and 16-bit
+/// images become `Rgba16Float`, in linear light.
+pub fn texture_format(format: ImageFormat, color_space: ColorSpace) -> Format {
+    match (format, color_space) {
+        (ImageFormat::Rgba8, ColorSpace::Srgb) => Format::Rgba8Srgb,
+        (ImageFormat::Rgba8, ColorSpace::Linear) => Format::Rgba8Unorm,
+        (ImageFormat::Rgba16, _) => Format::Rgba16Float,
+    }
+}
+
+/// The number of levels in a full chain for a `width` × `height` image.
+pub fn level_count(width: u32, height: u32) -> u32 {
+    32 - width.max(height).leading_zeros()
+}
+
+/// Makes `image`'s full mip chain, in the format [`texture_format`] gives.
+///
+/// The first level of an 8-bit image is its pixels, as they are. Each
+/// later level is the box filter of the level above, decoded from the
+/// format to linear values, filtered, and encoded again.
+///
+/// # Panics
+///
+/// Panics if the image is empty, or its pixels aren't `width × height`
+/// pixels of its format.
+pub fn generate(image: &ImageData<'_>) -> MipChain {
+    assert!(
+        image.width > 0 && image.height > 0,
+        "image {:?} is empty: {}×{}",
+        image.label,
+        image.width,
+        image.height
+    );
+    let expected = image.width as usize * image.height as usize * image.format.pixel_size();
+    assert_eq!(
+        image.pixels.len(),
+        expected,
+        "image {:?} has {} bytes of pixels, not the {expected} its size and format give",
+        image.label,
+        image.pixels.len()
+    );
+    let format = texture_format(image.format, image.color_space);
+    let first = match image.format {
+        ImageFormat::Rgba8 => image.pixels.to_vec(),
+        ImageFormat::Rgba16 => encode(format, &decode_rgba16(image.pixels, image.color_space)),
+    };
+    let mut levels = vec![MipLevel {
+        width: image.width,
+        height: image.height,
+        texels: first,
+    }];
+    for _ in 1..level_count(image.width, image.height) {
+        let above = levels.last().expect("a chain has its first level");
+        let (width, height) = (half_size(above.width), half_size(above.height));
+        let filtered = box_filter(
+            &decode(format, &above.texels),
+            (above.width, above.height),
+            (width, height),
+        );
+        levels.push(MipLevel {
+            width,
+            height,
+            texels: encode(format, &filtered),
+        });
+    }
+    MipChain { format, levels }
+}
+
+/// The size of the next level along an axis of `size` texels.
+fn half_size(size: u32) -> u32 {
+    (size / 2).max(1)
+}
+
+/// The texels of the level above that texel `index` of the level below
+/// covers, along one axis, from a level of `above` texels to one of
+/// `below`.
+///
+/// Each covers two, and when `above` is odd, the last also covers the edge
+/// texel the others leave, so every texel above contributes. A level 1
+/// texel across is filtered into itself.
+fn footprint(index: u32, above: u32, below: u32) -> std::ops::Range<u32> {
+    if above == 1 {
+        return 0..1;
+    }
+    let end = if index + 1 == below {
+        above
+    } else {
+        2 * index + 2
+    };
+    2 * index..end
+}
+
+/// Box filters `texels`, a level of `above` texels, into a level of
+/// `below` texels, averaging each texel's [`footprint`].
+fn box_filter(texels: &[Vec4], above: (u32, u32), below: (u32, u32)) -> Vec<Vec4> {
+    let mut filtered = Vec::with_capacity(below.0 as usize * below.1 as usize);
+    for y in 0..below.1 {
+        let rows = footprint(y, above.1, below.1);
+        for x in 0..below.0 {
+            let columns = footprint(x, above.0, below.0);
+            let mut sum = Vec4::ZERO;
+            for row in rows.clone() {
+                for column in columns.clone() {
+                    sum += texels[(row * above.0 + column) as usize];
+                }
+            }
+            filtered.push(sum / (rows.len() * columns.len()) as f32);
+        }
+    }
+    filtered
+}
+
+/// Reads `texels`, in `format`, as linear values: sRGB colour is decoded,
+/// and alpha is linear.
+fn decode(format: Format, texels: &[u8]) -> Vec<Vec4> {
+    match format {
+        Format::Rgba8Srgb => {
+            let table: [f32; 256] = std::array::from_fn(|byte| srgb_to_linear(byte as f32 / 255.0));
+            texels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&[r, g, b, a]| {
+                    Vec4::new(
+                        table[usize::from(r)],
+                        table[usize::from(g)],
+                        table[usize::from(b)],
+                        f32::from(a) / 255.0,
+                    )
+                })
+                .collect()
+        }
+        Format::Rgba8Unorm => texels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|t| Vec4::from_array(t.map(|c| f32::from(c) / 255.0)))
+            .collect(),
+        Format::Rgba16Float => texels
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|t| {
+                Vec4::from_array(std::array::from_fn(|i| {
+                    f16::from_le_bytes([t[2 * i], t[2 * i + 1]]).to_f32()
+                }))
+            })
+            .collect(),
+        _ => unreachable!("mips are only made in the formats `texture_format` gives"),
+    }
+}
+
+/// Writes `values`, linear, as texels in `format`: sRGB colour is encoded,
+/// and 8-bit values are clamped to [0, 1] and rounded to the nearest.
+fn encode(format: Format, values: &[Vec4]) -> Vec<u8> {
+    match format {
+        Format::Rgba8Srgb => values
+            .iter()
+            .flat_map(|v| {
+                [
+                    unorm8(linear_to_srgb(v.x)),
+                    unorm8(linear_to_srgb(v.y)),
+                    unorm8(linear_to_srgb(v.z)),
+                    unorm8(v.w),
+                ]
+            })
+            .collect(),
+        Format::Rgba8Unorm => values
+            .iter()
+            .flat_map(|v| v.to_array().map(unorm8))
+            .collect(),
+        Format::Rgba16Float => values
+            .iter()
+            .flat_map(|v| v.to_array())
+            .flat_map(|c| f16::from_f32(c).to_le_bytes())
+            .collect(),
+        _ => unreachable!("mips are only made in the formats `texture_format` gives"),
+    }
+}
+
+/// Reads 16-bit pixels, little-endian, as linear values, decoding sRGB
+/// colour if they're in `color_space`.
+fn decode_rgba16(pixels: &[u8], color_space: ColorSpace) -> Vec<Vec4> {
+    pixels
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|p| {
+            let [r, g, b, a] = std::array::from_fn(|i| {
+                f32::from(u16::from_le_bytes([p[2 * i], p[2 * i + 1]])) / 65535.0
+            });
+            match color_space {
+                ColorSpace::Srgb => {
+                    Vec4::new(srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b), a)
+                }
+                ColorSpace::Linear => Vec4::new(r, g, b, a),
+            }
+        })
+        .collect()
+}
+
+/// A value from 0 to 1 as an 8-bit normalized integer, clamped and rounded
+/// to the nearest.
+fn unorm8(value: f32) -> u8 {
+    (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// Decodes an sRGB-encoded value from 0 to 1 to linear light.
+fn srgb_to_linear(encoded: f32) -> f32 {
+    if encoded <= 0.04045 {
+        encoded / 12.92
+    } else {
+        ((encoded + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Encodes a linear value from 0 to 1 as sRGB.
+fn linear_to_srgb(linear: f32) -> f32 {
+    if linear <= 0.003_130_8 {
+        linear * 12.92
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// An 8-bit image of `pixels`, `width` wide, in `color_space`.
+    fn rgba8(
+        width: u32,
+        pixels: &[[u8; 4]],
+        color_space: ColorSpace,
+    ) -> (u32, u32, Vec<u8>, ColorSpace) {
+        let height = pixels.len() as u32 / width;
+        (width, height, pixels.concat(), color_space)
+    }
+
+    /// The chain of an 8-bit image.
+    fn chain_of(width: u32, height: u32, pixels: &[u8], color_space: ColorSpace) -> MipChain {
+        generate(&ImageData {
+            label: "test",
+            width,
+            height,
+            format: ImageFormat::Rgba8,
+            color_space,
+            pixels,
+        })
+    }
+
+    /// The sizes of a chain's levels.
+    fn sizes(chain: &MipChain) -> Vec<(u32, u32)> {
+        chain.levels.iter().map(|l| (l.width, l.height)).collect()
+    }
+
+    /// Each level halves each dimension, rounding down, to 1×1.
+    #[test]
+    fn levels_halve_to_one_by_one() {
+        let pixels = vec![0; 5 * 3 * 4];
+        let chain = chain_of(5, 3, &pixels, ColorSpace::Linear);
+        assert_eq!(sizes(&chain), [(5, 3), (2, 1), (1, 1)]);
+        let pixels = vec![0; 256 * 4];
+        assert_eq!(
+            chain_of(256, 1, &pixels, ColorSpace::Linear).levels.len(),
+            9
+        );
+        assert_eq!(
+            sizes(&chain_of(1, 1, &[0; 4], ColorSpace::Linear)),
+            [(1, 1)]
+        );
+    }
+
+    /// 8-bit images are uploaded in their colour space's format, and 16-bit
+    /// images as half floats.
+    #[test]
+    fn formats_follow_the_image() {
+        assert_eq!(
+            texture_format(ImageFormat::Rgba8, ColorSpace::Srgb),
+            Format::Rgba8Srgb
+        );
+        assert_eq!(
+            texture_format(ImageFormat::Rgba8, ColorSpace::Linear),
+            Format::Rgba8Unorm
+        );
+        assert_eq!(
+            texture_format(ImageFormat::Rgba16, ColorSpace::Srgb),
+            Format::Rgba16Float
+        );
+        assert_eq!(
+            texture_format(ImageFormat::Rgba16, ColorSpace::Linear),
+            Format::Rgba16Float
+        );
+    }
+
+    /// An 8-bit image's first level is its pixels, byte for byte.
+    #[test]
+    fn first_level_keeps_the_pixels() {
+        let (w, h, pixels, space) = rgba8(2, &[[1, 2, 3, 4], [5, 6, 7, 8]], ColorSpace::Srgb);
+        assert_eq!(chain_of(w, h, &pixels, space).levels[0].texels, pixels);
+    }
+
+    /// A black and white sRGB checker filters to mid-grey in linear light,
+    /// 188, rather than 128, and its alpha, which is linear, to 128.
+    #[test]
+    fn srgb_is_filtered_in_linear_light() {
+        let black = [0, 0, 0, 0];
+        let white = [255, 255, 255, 255];
+        let (w, h, pixels, space) = rgba8(2, &[black, white, white, black], ColorSpace::Srgb);
+        assert_eq!(
+            chain_of(w, h, &pixels, space).levels[1].texels,
+            [188, 188, 188, 128]
+        );
+        let (w, h, pixels, space) = rgba8(2, &[black, white, white, black], ColorSpace::Linear);
+        assert_eq!(chain_of(w, h, &pixels, space).levels[1].texels, [128; 4]);
+    }
+
+    /// When a level is odd, the last texel below covers the edge texel too,
+    /// so a row of three filters to their mean.
+    #[test]
+    fn odd_edges_are_filtered_in() {
+        let (w, h, pixels, space) = rgba8(3, &[[0; 4], [0; 4], [255; 4]], ColorSpace::Linear);
+        assert_eq!(chain_of(w, h, &pixels, space).levels[1].texels, [85; 4]);
+    }
+
+    /// The halves in a 16-bit chain's texels.
+    fn halves(texels: &[u8]) -> Vec<f32> {
+        texels
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| f16::from_le_bytes(b).to_f32())
+            .collect()
+    }
+
+    /// A 16-bit pixel of `channels`, from 0 to 65535, little-endian.
+    fn rgba16(channels: [u16; 4]) -> Vec<u8> {
+        channels.iter().flat_map(|c| c.to_le_bytes()).collect()
+    }
+
+    /// 16-bit images become half floats: linear ones as they are, and sRGB
+    /// ones decoded to linear light, since `Rgba16Float` has no sRGB
+    /// variant. Alpha is linear in both.
+    #[test]
+    fn sixteen_bit_images_become_linear_halves() {
+        let pixels = rgba16([65535, 32768, 0, 32768]);
+        for (color_space, expected) in [
+            (ColorSpace::Linear, [1.0, 0.5, 0.0, 0.5]),
+            (
+                ColorSpace::Srgb,
+                [1.0, srgb_to_linear(32768.0 / 65535.0), 0.0, 0.5],
+            ),
+        ] {
+            let chain = generate(&ImageData {
+                label: "test",
+                width: 1,
+                height: 1,
+                format: ImageFormat::Rgba16,
+                color_space,
+                pixels: &pixels,
+            });
+            assert_eq!(chain.format, Format::Rgba16Float);
+            for (got, expected) in halves(&chain.levels[0].texels).into_iter().zip(expected) {
+                assert!(
+                    (got - expected).abs() < 1e-3,
+                    "{color_space:?}: {got} isn't {expected}"
+                );
+            }
+        }
+    }
+
+    /// The sRGB transfer functions match their published values, and invert
+    /// each other.
+    #[test]
+    fn srgb_transfer_functions_invert() {
+        assert!((srgb_to_linear(0.5) - 0.214_041).abs() < 1e-6);
+        assert!((linear_to_srgb(0.5) - 0.735_357).abs() < 1e-6);
+        for i in 0..=255 {
+            let encoded = i as f32 / 255.0;
+            assert!((linear_to_srgb(srgb_to_linear(encoded)) - encoded).abs() < 1e-5);
+        }
+    }
+
+    /// A model of the box filter: each texel above adds to the texel below
+    /// it, at half its coordinates, or the last texel if that's past the
+    /// edge.
+    fn model_filter(above: &[Vec4], size: (u32, u32), below: (u32, u32)) -> Vec<Vec4> {
+        let mut sums = vec![(Vec4::ZERO, 0.0); below.0 as usize * below.1 as usize];
+        for y in 0..size.1 {
+            for x in 0..size.0 {
+                let (bx, by) = ((x / 2).min(below.0 - 1), (y / 2).min(below.1 - 1));
+                let sum = &mut sums[(by * below.0 + bx) as usize];
+                sum.0 += above[(y * size.0 + x) as usize];
+                sum.1 += 1.0;
+            }
+        }
+        sums.into_iter().map(|(sum, count)| sum / count).collect()
+    }
+
+    proptest! {
+        /// Every chain halves to 1×1, and each level's texels are within
+        /// one step of the box filter of the level above, decoded, by the
+        /// model.
+        #[test]
+        fn levels_are_the_box_filter_of_the_level_above(
+            width in 1u32..20,
+            height in 1u32..20,
+            srgb in any::<bool>(),
+            seed in any::<u64>(),
+        ) {
+            let color_space = if srgb { ColorSpace::Srgb } else { ColorSpace::Linear };
+            let mut state = seed;
+            let pixels: Vec<u8> = (0..width * height * 4)
+                .map(|_| {
+                    state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    (state >> 56) as u8
+                })
+                .collect();
+            let chain = chain_of(width, height, &pixels, color_space);
+            let last = chain.levels.last().expect("a chain has a level");
+            prop_assert_eq!((last.width, last.height), (1, 1));
+            prop_assert_eq!(chain.levels.len() as u32, level_count(width, height));
+            for pair in chain.levels.windows(2) {
+                let (above, below) = (&pair[0], &pair[1]);
+                prop_assert_eq!(
+                    (below.width, below.height),
+                    (half_size(above.width), half_size(above.height))
+                );
+                let expected = encode(
+                    chain.format,
+                    &model_filter(
+                        &decode(chain.format, &above.texels),
+                        (above.width, above.height),
+                        (below.width, below.height),
+                    ),
+                );
+                for (got, expected) in below.texels.iter().zip(&expected) {
+                    prop_assert!(got.abs_diff(*expected) <= 1, "{} isn't {}", got, expected);
+                }
+            }
+        }
+    }
+}

@@ -7,8 +7,11 @@
 //! cameras' lenses, are `clockwork-types`', re-exported here (ADR 0008).
 
 mod camera;
+mod descriptions;
 mod framing;
+pub mod mips;
 
 pub use camera::CameraView;
-pub use clockwork_types::{Aabb, Lens, Projection};
+pub use clockwork_types::{Aabb, ColorSpace, ImageFormat, Lens, Projection};
+pub use descriptions::ImageData;
 pub use framing::framing_camera;
