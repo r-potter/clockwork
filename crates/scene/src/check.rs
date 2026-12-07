@@ -443,7 +443,7 @@ mod tests {
             bias: Vec4::ZERO,
             uv_set: 0,
             transform: None,
-            sampler: Sampler::default(),
+            sampler: Sampler::GLTF_DEFAULT,
         };
         let mut material = Material::default();
         material.diffuse_color.texture = Some(texture);

@@ -423,7 +423,7 @@ mod tests {
             .map(|material| diffuse_texture(material).sampler)
             .collect();
 
-        assert_eq!(samplers[0], Sampler::default());
+        assert_eq!(samplers[0], Sampler::GLTF_DEFAULT);
         for (index, (_, filter, mode)) in filters.into_iter().enumerate() {
             assert_eq!(
                 samplers[index + 1],
@@ -436,7 +436,7 @@ mod tests {
                 }
             );
         }
-        assert_eq!(samplers[7], Sampler::default());
+        assert_eq!(samplers[7], Sampler::GLTF_DEFAULT);
     }
 
     /// A texture whose source is in an extension the importer can't decode

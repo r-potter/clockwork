@@ -21,17 +21,17 @@ mod world;
 
 pub use camera::Camera;
 pub use check::InvalidScene;
-pub use image::{Image, ImageFormat};
-pub use light::{Light, LightKind};
-pub use material::{
-    Channel, ColorSpace, Filter, Input, Material, MipmapMode, Sampler, TextureInput, UvTransform,
-    Wrap,
-};
+pub use image::Image;
+pub use light::Light;
+pub use material::{Input, Material, TextureInput};
 pub use mesh::{Mesh, Submesh, Vertices};
 pub use node::{Node, Transform};
 
 // The value types the scene model shares with the renderer (ADR 0008).
-pub use clockwork_types::{Aabb, Lens, Projection};
+pub use clockwork_types::{
+    Aabb, Channel, ColorSpace, Filter, ImageFormat, Lens, LightKind, MipmapMode, Projection,
+    Sampler, UvTransform, Wrap,
+};
 
 /// A scene, in the engine's conventions: Y up, right-handed, metres.
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -1,7 +1,8 @@
 //! Materials: `UsdPreviewSurface`, with textures read as `UsdUVTexture` and
 //! `UsdTransform2d` read them (design 0004, "Mapping glTF materials").
 
-use glam::{Vec2, Vec3, Vec4};
+use clockwork_types::{Channel, ColorSpace, Sampler, UvTransform};
+use glam::{Vec3, Vec4};
 
 use crate::ImageId;
 
@@ -106,108 +107,6 @@ pub struct TextureInput {
     pub sampler: Sampler,
 }
 
-/// The channels of an image a texture input reads, as `UsdUVTexture`'s
-/// outputs name them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Channel {
-    /// Red.
-    R,
-    /// Green.
-    G,
-    /// Blue.
-    B,
-    /// Alpha.
-    A,
-    /// Red, green and blue.
-    Rgb,
-}
-
-/// How an image's values are encoded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColorSpace {
-    /// sRGB-encoded colour, decoded to linear when read. Alpha is linear.
-    Srgb,
-    /// Linear values, such as normals, roughness or occlusion.
-    Linear,
-}
-
-/// A transform of texture coordinates, as `UsdTransform2d` and
-/// `KHR_texture_transform` apply it: scale, then rotate, then translate.
-///
-/// A `KHR_texture_transform` that overrides the UV set does so in
-/// [`TextureInput::uv_set`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct UvTransform {
-    /// The translation, in UV units.
-    pub offset: Vec2,
-    /// The rotation, in radians, counter-clockwise in UV space.
-    pub rotation: f32,
-    /// The scale along U and V.
-    pub scale: Vec2,
-}
-
-/// How a texture's image is sampled. Filters the file doesn't give are
-/// `None`, and left to the renderer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Sampler {
-    /// The filter when the image is magnified.
-    pub mag_filter: Option<Filter>,
-    /// The filter within a mip level when the image is minified.
-    pub min_filter: Option<Filter>,
-    /// How mip levels are chosen when the image is minified.
-    pub mipmap_mode: Option<MipmapMode>,
-    /// How U coordinates outside [0, 1] wrap.
-    pub wrap_u: Wrap,
-    /// How V coordinates outside [0, 1] wrap.
-    pub wrap_v: Wrap,
-}
-
-impl Default for Sampler {
-    /// What glTF gives a texture with no sampler: repeat wrapping, and
-    /// filtering left to the renderer.
-    fn default() -> Self {
-        Self {
-            mag_filter: None,
-            min_filter: None,
-            mipmap_mode: None,
-            wrap_u: Wrap::Repeat,
-            wrap_v: Wrap::Repeat,
-        }
-    }
-}
-
-/// A filter within a mip level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Filter {
-    /// The nearest texel.
-    Nearest,
-    /// The four nearest texels, blended.
-    Linear,
-}
-
-/// How mip levels are chosen when an image is minified.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MipmapMode {
-    /// Only the base level is read, as glTF's `NEAREST` and `LINEAR`
-    /// minification filters say.
-    Disabled,
-    /// The nearest level.
-    Nearest,
-    /// The two nearest levels, blended.
-    Linear,
-}
-
-/// How texture coordinates outside [0, 1] wrap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Wrap {
-    /// The image repeats.
-    Repeat,
-    /// The image repeats, mirrored every other time.
-    MirroredRepeat,
-    /// The edge texels extend.
-    ClampToEdge,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,19 +129,5 @@ mod tests {
         assert_eq!(material.ior, 1.5);
         assert_eq!(material.normal, None);
         assert_eq!(material.occlusion, Input::constant(1.0));
-    }
-
-    /// A default sampler repeats, and leaves filtering to the renderer.
-    #[test]
-    fn samplers_default_to_repeating() {
-        let sampler = Sampler::default();
-        assert_eq!(
-            (sampler.wrap_u, sampler.wrap_v),
-            (Wrap::Repeat, Wrap::Repeat)
-        );
-        assert_eq!(
-            (sampler.mag_filter, sampler.min_filter, sampler.mipmap_mode),
-            (None, None, None)
-        );
     }
 }

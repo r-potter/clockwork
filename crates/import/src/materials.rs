@@ -656,7 +656,7 @@ mod tests {
                 bias,
                 uv_set,
                 transform: None,
-                sampler: Sampler::default(),
+                sampler: Sampler::GLTF_DEFAULT,
             })
         };
         let [blended, opaque] = &imported.scene.materials[..] else {
