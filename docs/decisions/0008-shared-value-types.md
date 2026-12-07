@@ -1,6 +1,6 @@
 # 0008: Share plain value types between the scene model and the renderer
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
 
 ## Context
