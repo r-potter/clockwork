@@ -115,7 +115,7 @@ flowchart LR
 
 The renderer's input is in two parts, which follow how often they change:
 
-- **`RenderAssets`, the residency:** meshes, textures, samplers and materials, each uploaded once and named by a typed ID. Assets are added through descriptions the renderer defines, such as `MeshData`, which borrow the caller's arrays. So the renderer doesn't depend on the scene model. The plain value types inside those descriptions, such as samplers, colour spaces, light kinds and lenses, are `clockwork-types`', which the scene model shares (ADR 0008), so the builder copies them as they are.
+- **`RenderAssets`, the residency:** meshes, textures, samplers and materials, each uploaded once and named by a typed ID. A `RenderAssetsBuilder` builds it: assets are added to it through descriptions the renderer defines, such as `MeshData`, which borrow the caller's arrays. So the renderer doesn't depend on the scene model. The plain value types inside those descriptions, such as samplers, colour spaces, light kinds and lenses, are `clockwork-types`', which the scene model shares (ADR 0008), so the builder copies them as they are. Its `finish` uploads the material table, if any material was added, and gives the `RenderAssets`, so no material can be added to assets frames draw from.
 - **`RenderSnapshot`, per frame:** the camera, the instances, the lights and the ambient light. It names assets by ID.
 
 Each frame:
@@ -258,9 +258,9 @@ Every structure shaders read is laid out the same in Rust, with `#[repr(C)]` and
   - the world transform;
   - the normal matrix, as three `float4` columns;
   - flags: mirrored, double-sided.
-- **`GpuMesh`:** the addresses of its positions, normals, tangents, UV sets 0 and 1, and colours, with 0 for an attribute the mesh doesn't have. The forward shader skips the material's normal map when the tangents' address is 0.
+- **`GpuMesh`:** the addresses of its positions, normals, tangents, UV sets 0 and 1, and colours, with 0 for an attribute the mesh doesn't have. It's at the start of the mesh's vertex buffer, so a draw reaches the whole mesh through the buffer's address. The forward shader skips the material's normal map when the tangents' address is 0.
 - **`GpuMaterial`:**
-  - for each input, its constant, texture index, sampler index, channel, UV set, scale, bias and UV transform;
+  - for each input, its constant, texture index, sampler index, channel, UV set, scale, bias and UV transform, as the two rows of its matrix;
   - then `opacityThreshold`, `ior`, the workflow and the alpha mode.
 
   An input with no texture has texture index `u32::MAX`, which the shader checks.
@@ -275,12 +275,13 @@ Vertex attributes are tightly packed arrays of `float` components: three for pos
 
 ### Textures and mips
 
-`RenderAssets::add_texture` makes a full mip chain on the CPU before uploading. It's a pure function, `mips::generate`, in `crates/renderer/src/mips.rs`:
+`RenderAssetsBuilder::add_texture` makes a full mip chain on the CPU before uploading. It's a pure function, `mips::generate`, in `crates/renderer/src/mips.rs`:
 
 - **Sizes.** Each level halves each dimension, rounding down, to 1×1.
 - **Filtering.** A 2×2 box filter, which covers the edge row or column for odd sizes. sRGB images are decoded to linear light, filtered, and encoded again, so a black and white checker becomes mid-grey (188/255) rather than dark (128/255). Each level is filtered from the level above before it's rounded to its format, so rounding doesn't build up down the chain. Where an image's alpha is opacity, colour is weighted by it, as if premultiplied, so transparent texels' colour doesn't bleed into the edges of opaque ones. Only the caller knows whether it is, since a material can read any channel of any image, so `ImageData` says, as an `AlphaContent`: `Opacity`, or `Data`, whose channels are filtered apart.
 - **Memory.** The image's pixels are read as the second level is filtered, rather than decoded whole, so only the second level is held in linear values: 4 bytes for each of the image's pixels, beside the levels themselves.
 - **Coverage.** For an image whose alpha a masked material compares with a threshold, each level's alpha is scaled so the fraction of texels above the threshold matches level 0's. That's Castaño's method, found by bisection on the scale. Matching level 0, rather than the level above, keeps errors from building up down the chain. Without it, masked foliage such as Sponza's thins out with distance. `ImageData`'s `AlphaContent::Mask` gives the threshold, and its alpha is filtered as opacity.
+- **Samplers without mips.** glTF's `NEAREST` and `LINEAR` minification filters read only the first mip. The RHI's samplers sample every mip, so a material input whose sampler disables mips reads its texture through a sampled view of the first mip alone, rather than through a level of detail clamp.
 - **16-bit images** become `Rgba16Float` before filtering. `Rgba16Float` has no sRGB variant, so a 16-bit image in sRGB is decoded to linear light first, and sampled as linear.
 
 The CPU is chosen over compute passes for now:
@@ -295,7 +296,9 @@ Its cost is measured in the `prepare_textures` benchmark. A compute path through
 `--scene PATH` starts a loading thread, which:
 
 1. **Imports the file** with `clockwork_import::import_file`, and logs its report.
-2. **Builds the residency.** The interim builder (`src/scene_view.rs`) adds every image, sampler, mesh and material the scene uses to a `RenderAssets`. Each `Uploader` flush is at most 64 MiB, to bound staging memory.
+2. **Builds the residency.** The interim builder (`src/scene_view.rs`) adds every image, sampler, mesh and material the scene uses to a `RenderAssetsBuilder`, and finishes it. Each `Uploader` flush is at most 64 MiB, to bound staging memory. Two things the builder matches to how the scene's materials read their textures, which `add_material` can't check, since a texture can be shared:
+   - **Each image's `AlphaContent`.** An image a masked material reads opacity from is a `Mask` at that material's threshold, the first's if several masked materials read it. One only blended materials read opacity from is `Opacity`, and any other is `Data`.
+   - **UV sets.** Meshes have UV sets 0 and 1 on the GPU, and `add_material` panics on an input reading another. Such an input reads its constant instead, and is reported, as the importer reports a texture read at a UV set a submesh lacks.
 3. **Builds the static instances and lights** from the scene's hierarchy, with their world transforms.
 4. **Sends** the `RenderAssets`, their `Upload`s, the instances, lights and cameras, and the scene's bounds to the main thread through a channel.
 
@@ -359,25 +362,30 @@ pub struct Instance {
 
 ### Ownership and lifetimes
 
-- **`RenderAssets` owns every buffer, texture and sampler it creates.** It destroys them when it's dropped, through the RHI's deferred destruction, so frames in flight finish with them. It holds the `GpuResources` it created them with, as `Triangle` does.
+- **`RenderAssets` owns every buffer, texture and sampler its builder creates.** It destroys them when it's dropped, and so does a `RenderAssetsBuilder` dropped before it's finished, through the RHI's deferred destruction, so frames in flight finish with them. It holds the `GpuResources` it created them with, as `Triangle` does.
 - **The snapshot borrows nothing.** It names assets by ID, and `prepare` panics on an ID that the `RenderAssets` didn't issue, since that's a bug in the builder.
 - **The application owns one `SceneFrame`,** and one set of its recorders, for the whole run. It's the recorders' data. `prepare` copies into it what each draw needs from the `RenderAssets`, such as addresses and index counts, so it borrows nothing, and its `Vec`s keep their capacity from frame to frame. The transient addresses it holds are valid until that frame's transient frame ends, as design 0002's transient memory requires, and `prepare` replaces them each frame before `execute`.
 - **The loading thread owns what it builds** until it sends it. If the application exits first, the thread's channel closes, it stops, and what it built is dropped, destroying its resources.
 
 ### Threading
 
-- `RenderAssets` is `Send`, so it's built on the loading thread and moved to the main thread. Building it calls `GpuResources` and `Uploader` from that thread, which design 0002 allows.
+- `RenderAssetsBuilder` and `RenderAssets` are `Send`, so the assets are built and finished on the loading thread and moved to the main thread. Building them calls `GpuResources` and `Uploader` from that thread, which design 0002 allows.
 - `RenderSnapshot` and `SceneFrame` are `Send` and `Sync`. The recorders read `SceneFrame` from the frame graph's workers, as `Recorders<D>` requires.
 - Mip generation runs on the loading thread, one texture after another. Parallel generation waits until it's measured to need it, as 0004's parallel decoding does.
 
 ## API
 
 ```rust
-/// The GPU's copies of a scene's meshes, textures, samplers and materials.
+/// The GPU's copies of a scene's meshes, textures, samplers and materials,
+/// built by a `RenderAssetsBuilder`.
 pub struct RenderAssets { /* ... */ }
 
-impl RenderAssets {
-    /// No assets, created on `resources`.
+/// Builds a `RenderAssets`. It destroys what it created if it's dropped
+/// before it's finished.
+pub struct RenderAssetsBuilder { /* ... */ }
+
+impl RenderAssetsBuilder {
+    /// No assets, to be created on `resources`.
     pub fn new(resources: Arc<dyn GpuResources>) -> Self;
 
     /// Uploads an image as a texture with a full mip chain, in its colour
@@ -394,8 +402,9 @@ impl RenderAssets {
     /// Adds a material, naming textures and samplers added before.
     pub fn add_material(&mut self, material: &SurfaceMaterial) -> MaterialId;
 
-    /// Uploads the material table. Called once, after the last material.
-    pub fn finish(&mut self, uploader: &mut Uploader) -> RhiResult<()>;
+    /// The assets, with their material table uploaded. Taking the builder
+    /// means no material can be added after the table is packed.
+    pub fn finish(self, uploader: &mut Uploader) -> RhiResult<RenderAssets>;
 }
 
 /// A frame of a scene, prepared for the scene technique's recorders: the
@@ -452,7 +461,7 @@ frame_graph.execute(&Frame { output, imports: &[], uploads: &uploads, transient:
 
 | Failure | Handling |
 |---|---|
-| Creating a buffer, texture or sampler, or uploading, fails | An `RhiError`, returned from the `RenderAssets` method. The loading thread sends it, and the application exits with it. |
+| Creating a buffer, texture or sampler, or uploading, fails | An `RhiError`, returned from the `RenderAssetsBuilder` method. The loading thread sends it, and the application exits with it. |
 | The scene can't be imported | The `ImportError`, sent from the loading thread. The application exits with it. |
 | The scene technique doesn't load | A `TechniqueError` at start-up, as the triangle's is |
 | A snapshot names an ID the assets didn't issue | A panic in `prepare`: a bug in the builder |
@@ -565,4 +574,7 @@ Filled in at close-out.
 | 2026-12-06 | Revised during `render-cameras`, filling in what R1 left open. A camera with a fixed aspect keeps its whole aperture in view, extended in whichever direction the viewport has room to spare, rather than stretched to the viewport. An orthographic camera with an infinite far plane, which neither glTF nor USD produces, is given `UsdGeomCamera`'s default far plane, 1,000,000 m, since an orthographic projection maps distance to depth linearly. |
 | 2026-12-07 | Revised during `render-cameras`, for ADR 0008: plain value types the renderer and the scene model both use are shared in `clockwork-types`, rather than mirrored. `Aabb`, `Lens` and `Projection` move there first, before `framing_camera` uses them. The scene model's light, image and sampler types follow, before `render-assets`. `add_sampler` takes `clockwork_types::Sampler` in place of `SamplerData`, and `Light` holds a `LightKind`. `ImageData`, `MeshData`, `SurfaceMaterial` and the snapshot's types stay the renderer's own, since they carry its IDs and borrow arrays ("Architecture", "The render snapshot", "API", "Implementation slices"). |
 | 2026-12-07 | Revised during `render-cameras`, after review: R2's framing camera keeps the whole bounding sphere in view for a viewport at least as wide as it's tall, rather than for any viewport. `framing_camera` takes no aspect, as "API" gives it, so it fits the sphere to the vertical field of view, which is the narrower one for such a viewport. A portrait viewport clips the sphere's sides. If that matters, the viewer can pass the aspect and fit the narrower field instead. |
+| 2026-12-07 | Revised during `render-assets`, filling in what "GPU data" and "Textures and mips" left open. A mesh's `GpuMesh` is at the start of its vertex buffer, rather than in a table of its own. A material input whose sampler disables mips, as glTF's `NEAREST` and `LINEAR` minification filters do, reads its texture through a view of the first mip alone, since the RHI's samplers have no level of detail clamp, which ADR 0008 expected. Each input's UV transform is packed as the two rows of its matrix. `SurfaceMaterial` leaves out `clearcoat`, which the renderer doesn't shade, and its alpha mode is masked with a threshold, blended with an opacity below 1 or from a texture, and opaque otherwise. `ImageData` carries the threshold of a masked material that reads its alpha, at which `add_texture` preserves coverage ("GPU data", "Textures and mips") |
 | 2026-12-08 | Revised during `render-assets`, after review: each mip level is filtered from the level above before it's rounded, so 8-bit rounding doesn't build up down the chain, and where an image's alpha is opacity, colour is weighted by it, so transparent texels' colour doesn't bleed into opaque ones. `ImageData` says whether it is, as an `AlphaContent`, since alpha can be data such as a height map. The image's pixels are read as they're filtered, rather than decoded whole ("Textures and mips"). |
+| 2026-12-15 | Revised during `render-assets`, after review: `RenderAssets` is built by a `RenderAssetsBuilder`, whose `finish` takes the builder and gives the `RenderAssets`, rather than being a method called once on `RenderAssets` itself. Adding a material after the table is packed, or packing it twice, is then a compile error rather than a panic, and `prepare` is only given assets whose material table is uploaded. A builder dropped before it's finished, such as when an upload fails, destroys what it created ("Architecture", "Ownership and lifetimes", "Threading", "API"). |
+| 2026-12-16 | Revised during `render-assets`, after review: the interim builder chooses each image's `AlphaContent` from how the scene's masked and blended materials read it, and gives an input reading a UV set past 1 its constant, reported, since `add_material` panics on it and can't check either, a texture being shareable. `finish` uploads a material table only if a material was added ("Architecture", "Loading and residency") |
