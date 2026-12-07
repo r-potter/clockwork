@@ -1,0 +1,16 @@
+[package]
+name = "clockwork-types"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Plain value types the scene model and the renderer share (ADR 0008), such
+# as cameras' lenses. It sits below both, and depends only on `glam`.
+[dependencies]
+glam.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
