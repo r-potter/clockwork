@@ -13,10 +13,10 @@ const ORTHOGRAPHIC_FAR: f32 = 1_000_000.0;
 /// fraction of it, for rounding: an importer computes one from the other.
 const ASPECT_TOLERANCE: f32 = 1e-4;
 
-/// A camera's lens and film, as `UsdGeomCamera` describes them: the
-/// parameters design 0004's scene model gives a camera, which the
-/// application copies in. A camera looks down its local -Z, with +Y up.
-/// `Default` gives `UsdGeomCamera`'s defaults.
+/// A camera's lens and film, as `UsdGeomCamera` describes them: everything
+/// about a camera but its name and where it is, which the scene model and
+/// the renderer both describe a camera with. A camera looks down its local
+/// -Z, with +Y up. `Default` gives `UsdGeomCamera`'s defaults.
 ///
 /// A perspective camera's apertures and focal length are in millimetres,
 /// and only their ratio changes what's seen. An orthographic camera's

@@ -3,8 +3,7 @@
 //!
 //! It knows nothing of the scene model, the importers or the ECS. Until the
 //! ECS exists, the application builds the snapshot from the scene model
-//! (ADR 0007). Cameras are `UsdGeomCamera`'s, as `CLAUDE.md` asks.
+//! (ADR 0007). The value types it shares with the scene model, such as
+//! cameras' lenses, are `clockwork-types`', re-exported here (ADR 0008).
 
-mod camera;
-
-pub use camera::{Lens, Projection};
+pub use clockwork_types::{Lens, Projection};

@@ -534,8 +534,7 @@ dependencies = [
 name = "clockwork-renderer"
 version = "0.1.0"
 dependencies = [
- "glam",
- "proptest",
+ "clockwork-types",
 ]
 
 [[package]]
@@ -555,6 +554,14 @@ dependencies = [
 
 [[package]]
 name = "clockwork-scene"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "proptest",
+]
+
+[[package]]
+name = "clockwork-types"
 version = "0.1.0"
 dependencies = [
  "glam",
