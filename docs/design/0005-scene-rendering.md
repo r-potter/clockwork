@@ -280,7 +280,7 @@ Vertex attributes are tightly packed arrays of `float` components: three for pos
 - **Sizes.** Each level halves each dimension, rounding down, to 1×1.
 - **Filtering.** A 2×2 box filter, which covers the edge row or column for odd sizes. sRGB images are decoded to linear light, filtered, and encoded again, so a black and white checker becomes mid-grey (188/255) rather than dark (128/255). Each level is filtered from the level above before it's rounded to its format, so rounding doesn't build up down the chain. Where an image's alpha is opacity, colour is weighted by it, as if premultiplied, so transparent texels' colour doesn't bleed into the edges of opaque ones. Only the caller knows whether it is, since a material can read any channel of any image, so `ImageData` says, as an `AlphaContent`: `Opacity`, or `Data`, whose channels are filtered apart.
 - **Memory.** The image's pixels are read as the second level is filtered, rather than decoded whole, so only the second level is held in linear values: 4 bytes for each of the image's pixels, beside the levels themselves.
-- **Coverage.** For an image whose alpha a masked material compares with a threshold, each level's alpha is scaled so the fraction of texels above the threshold matches level 0's. That's Castaño's method, found by bisection on the scale. Matching level 0, rather than the level above, keeps errors from building up down the chain. Without it, masked foliage such as Sponza's thins out with distance.
+- **Coverage.** For an image whose alpha a masked material compares with a threshold, each level's alpha is scaled so the fraction of texels above the threshold matches level 0's. That's Castaño's method, found by bisection on the scale. Matching level 0, rather than the level above, keeps errors from building up down the chain. Without it, masked foliage such as Sponza's thins out with distance. `ImageData`'s `AlphaContent::Mask` gives the threshold, and its alpha is filtered as opacity.
 - **16-bit images** become `Rgba16Float` before filtering. `Rgba16Float` has no sRGB variant, so a 16-bit image in sRGB is decoded to linear light first, and sampled as linear.
 
 The CPU is chosen over compute passes for now:
@@ -381,7 +381,7 @@ impl RenderAssets {
     pub fn new(resources: Arc<dyn GpuResources>) -> Self;
 
     /// Uploads an image as a texture with a full mip chain, in its colour
-    /// space, preserving alpha coverage at `coverage_threshold` if given.
+    /// space, preserving alpha coverage if its alpha is an `AlphaContent::Mask`.
     pub fn add_texture(&mut self, image: &ImageData<'_>, uploader: &mut Uploader) -> RhiResult<TextureId>;
 
     /// A sampler, shared with any earlier one with the same description.

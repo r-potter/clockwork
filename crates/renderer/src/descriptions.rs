@@ -31,7 +31,7 @@ pub struct ImageData<'a> {
 /// What an image's alpha channel holds. Only the caller knows: a material
 /// can read any channel of any image, so alpha may be opacity, or data
 /// packed beside unrelated colour, such as a height map in a normal map's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AlphaContent {
     /// Data, or nothing. Every channel is filtered on its own.
     Data,
@@ -39,4 +39,12 @@ pub enum AlphaContent {
     /// premultiplied, so transparent texels' colour doesn't bleed into
     /// their neighbours'.
     Opacity,
+    /// Opacity that a masked material compares with `threshold`. It's
+    /// filtered as [`Opacity`](Self::Opacity) is, and each mip then keeps
+    /// the fraction of texels whose alpha is at or above the threshold that
+    /// the first level has (design 0005, "Textures and mips").
+    Mask {
+        /// The material's opacity threshold.
+        threshold: f32,
+    },
 }
