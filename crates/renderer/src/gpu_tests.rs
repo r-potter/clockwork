@@ -8,11 +8,15 @@ use clockwork_rhi::{
     Access, Barrier, Buffer, BufferDesc, BufferUsage, CommandList, GraphicsApi, MemoryLocation,
     QueueKind, RenderHardwareInterface, SubmitDesc, Upload, Uploader,
 };
-use clockwork_types::{Aabb, ColorSpace, ImageFormat, MipmapMode, Sampler, Wrap};
+use clockwork_rhi::{Subresource, TextureView};
+use clockwork_types::{Aabb, Channel, ColorSpace, ImageFormat, MipmapMode, Sampler, Wrap};
 use glam::{Vec2, Vec3, Vec4};
 
+use crate::material::{self, GpuMaterial};
 use crate::mesh::MeshLayout;
-use crate::{AlphaContent, ImageData, MeshData, RenderAssets};
+use crate::{
+    AlphaContent, ImageData, Input, MeshData, RenderAssetsBuilder, SurfaceMaterial, TextureInput,
+};
 
 /// A headless Vulkan backend, failing the test on any warning it logs.
 fn backend(session: &TestSession) -> Box<dyn RenderHardwareInterface> {
@@ -101,7 +105,7 @@ fn meshes_are_uploaded_as_laid_out() {
     let session = TestSession::new();
     let rhi = backend(&session);
     let mut uploader = uploader(&*rhi);
-    let mut assets = RenderAssets::new(Arc::clone(rhi.resources()));
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(rhi.resources()));
     let positions = [Vec3::ZERO, Vec3::X, Vec3::Y];
     let uvs = [Vec2::ZERO, Vec2::X, Vec2::Y];
     let colors = [Vec4::new(1.0, 0.5, 0.25, 1.0); 3];
@@ -115,7 +119,8 @@ fn meshes_are_uploaded_as_laid_out() {
         indices: &[0, 1, 2],
         bounds: Aabb::from_points(positions).unwrap(),
     };
-    assets.add_mesh(&mesh, &mut uploader).unwrap();
+    builder.add_mesh(&mesh, &mut uploader).unwrap();
+    let assets = builder.finish(&mut uploader).unwrap();
     let upload = uploader.flush().unwrap();
 
     let entry = &assets.meshes[0];
@@ -156,7 +161,7 @@ fn textures_are_uploaded_with_their_mips() {
     let rhi = backend(&session);
     let resources = Arc::clone(rhi.resources());
     let mut uploader = uploader(&*rhi);
-    let mut assets = RenderAssets::new(Arc::clone(&resources));
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(&resources));
     let rgba8 = vec![200; 5 * 3 * 4];
     let rgba16 = vec![100; 4 * 4 * 8];
     let images = [
@@ -186,7 +191,7 @@ fn textures_are_uploaded_with_their_mips() {
         ),
     ];
     for (width, height, format, color_space, pixels, alpha) in images {
-        assets
+        builder
             .add_texture(
                 &ImageData {
                     label: "texture",
@@ -201,6 +206,7 @@ fn textures_are_uploaded_with_their_mips() {
             )
             .unwrap();
     }
+    let assets = builder.finish(&mut uploader).unwrap();
     let upload = uploader.flush().unwrap();
     acquire(&*rhi, &upload);
 
@@ -227,8 +233,8 @@ fn textures_are_uploaded_with_their_mips() {
 fn samplers_are_shared() {
     let session = TestSession::new();
     let rhi = backend(&session);
-    let mut assets = RenderAssets::new(Arc::clone(rhi.resources()));
-    let repeating = assets.add_sampler(&Sampler::GLTF_DEFAULT).unwrap();
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(rhi.resources()));
+    let repeating = builder.add_sampler(&Sampler::GLTF_DEFAULT).unwrap();
     let clamped = Sampler {
         wrap_u: Wrap::ClampToEdge,
         ..Sampler::GLTF_DEFAULT
@@ -237,13 +243,107 @@ fn samplers_are_shared() {
         mipmap_mode: Some(MipmapMode::Disabled),
         ..Sampler::GLTF_DEFAULT
     };
-    let clamped = assets.add_sampler(&clamped).unwrap();
-    let without_mips = assets.add_sampler(&without_mips).unwrap();
+    let clamped = builder.add_sampler(&clamped).unwrap();
+    let without_mips = builder.add_sampler(&without_mips).unwrap();
     assert_ne!(repeating, clamped);
     assert_ne!(clamped, without_mips);
     assert_ne!(repeating, without_mips);
     assert_eq!(
-        assets.add_sampler(&Sampler::GLTF_DEFAULT).unwrap(),
+        builder.add_sampler(&Sampler::GLTF_DEFAULT).unwrap(),
         repeating
+    );
+}
+
+/// The material table holds each material as `pack` packs it, with each
+/// texture input reading every mip of its texture, or only the first if
+/// its sampler disables mips.
+#[test]
+fn materials_are_packed_into_the_table() {
+    let session = TestSession::new();
+    let rhi = backend(&session);
+    let resources = Arc::clone(rhi.resources());
+    let mut uploader = uploader(&*rhi);
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(&resources));
+    let pixels = vec![255; 4 * 4 * 4];
+    let texture = builder
+        .add_texture(
+            &ImageData {
+                label: "white",
+                width: 4,
+                height: 4,
+                format: ImageFormat::Rgba8,
+                color_space: ColorSpace::Srgb,
+                pixels: &pixels,
+                alpha: AlphaContent::Opacity,
+            },
+            &mut uploader,
+        )
+        .unwrap();
+    let trilinear = builder.add_sampler(&Sampler::GLTF_DEFAULT).unwrap();
+    let without_mips = builder
+        .add_sampler(&Sampler {
+            mipmap_mode: Some(MipmapMode::Disabled),
+            ..Sampler::GLTF_DEFAULT
+        })
+        .unwrap();
+    let read = |sampler| TextureInput {
+        texture,
+        sampler,
+        channel: Channel::Rgb,
+        scale: Vec4::ONE,
+        bias: Vec4::ZERO,
+        uv_set: 0,
+        transform: None,
+    };
+    let materials = [
+        SurfaceMaterial::default(),
+        SurfaceMaterial {
+            diffuse_color: Input {
+                value: Vec3::ONE,
+                texture: Some(read(trilinear)),
+            },
+            emissive_color: Input {
+                value: Vec3::ONE,
+                texture: Some(read(without_mips)),
+            },
+            ..SurfaceMaterial::default()
+        },
+    ];
+    for material in &materials {
+        builder.add_material(material);
+    }
+    let assets = builder.finish(&mut uploader).unwrap();
+    let upload = uploader.flush().unwrap();
+
+    let table = assets.material_table.expect("the materials have a table");
+    let contents = read_back(&*rhi, &upload, &[(table, Access::FragmentShaderRead)]);
+    let texture = assets.textures[0];
+    let every_mip = resources
+        .texture_index(texture, TextureView::sampled())
+        .unwrap()
+        .0;
+    let first_mip = resources
+        .texture_index(texture, TextureView::Sampled(Subresource::mip(0)))
+        .unwrap()
+        .0;
+    assert_ne!(every_mip, first_mip);
+    let sampler_slot =
+        |id: crate::SamplerId| resources.sampler_index(assets.samplers[id.0 as usize].1).0;
+    let expected: Vec<GpuMaterial> = materials
+        .iter()
+        .map(|surface| {
+            material::pack(surface, |input| {
+                let texture_slot = if input.sampler == without_mips {
+                    first_mip
+                } else {
+                    every_mip
+                };
+                (texture_slot, sampler_slot(input.sampler))
+            })
+        })
+        .collect();
+    assert_eq!(
+        contents[0],
+        bytemuck::cast_slice::<GpuMaterial, u8>(&expected)
     );
 }
