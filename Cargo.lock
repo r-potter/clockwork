@@ -535,7 +535,9 @@ name = "clockwork-renderer"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "clockwork-assets",
  "clockwork-diagnostics",
+ "clockwork-frame-graph",
  "clockwork-rhi",
  "clockwork-types",
  "glam",
