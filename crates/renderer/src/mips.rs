@@ -3,10 +3,12 @@
 //!
 //! [`generate`] is a pure function. Each level halves each dimension of the
 //! one above, rounding down, to 1×1, and is the 2×2 box filter of the level
-//! above as it's stored, so each level can be checked against the one
-//! before. sRGB colour is filtered in linear light, and 16-bit images
-//! become half floats in linear light, since `Rgba16Float` has no sRGB
-//! variant.
+//! above. Levels are filtered from the level above before it's rounded to
+//! its format, so rounding doesn't build up down the chain. Colour is
+//! weighted by alpha, so transparent texels' colour doesn't bleed into
+//! their neighbours'. sRGB colour is filtered in linear light, and 16-bit
+//! images become half floats in linear light, since `Rgba16Float` has no
+//! sRGB variant.
 
 use clockwork_rhi::Format;
 use clockwork_types::{ColorSpace, ImageFormat};
@@ -55,8 +57,11 @@ pub fn level_count(width: u32, height: u32) -> u32 {
 /// Makes `image`'s full mip chain, in the format [`texture_format`] gives.
 ///
 /// The first level of an 8-bit image is its pixels, as they are. Each
-/// later level is the box filter of the level above, decoded from the
-/// format to linear values, filtered, and encoded again.
+/// later level is the box filter of the level above in linear values,
+/// before the level above was rounded to the format, and is then encoded
+/// in the format. Alpha is averaged, and colour is averaged weighted by
+/// alpha, so a transparent texel's colour doesn't bleed into its
+/// neighbours'.
 ///
 /// # Panics
 ///
@@ -79,9 +84,14 @@ pub fn generate(image: &ImageData<'_>) -> MipChain {
         image.pixels.len()
     );
     let format = texture_format(image.format, image.color_space);
-    let first = match image.format {
-        ImageFormat::Rgba8 => image.pixels.to_vec(),
-        ImageFormat::Rgba16 => encode(format, &decode_rgba16(image.pixels, image.color_space)),
+    // The level above in linear values, before it was rounded to the
+    // format, which the next level is filtered from.
+    let (first, mut values) = match image.format {
+        ImageFormat::Rgba8 => (image.pixels.to_vec(), decode(format, image.pixels)),
+        ImageFormat::Rgba16 => {
+            let values = decode_rgba16(image.pixels, image.color_space);
+            (encode(format, &values), values)
+        }
     };
     let mut levels = vec![MipLevel {
         width: image.width,
@@ -91,15 +101,11 @@ pub fn generate(image: &ImageData<'_>) -> MipChain {
     for _ in 1..level_count(image.width, image.height) {
         let above = levels.last().expect("a chain has its first level");
         let (width, height) = (half_size(above.width), half_size(above.height));
-        let filtered = box_filter(
-            &decode(format, &above.texels),
-            (above.width, above.height),
-            (width, height),
-        );
+        values = box_filter(&values, (above.width, above.height), (width, height));
         levels.push(MipLevel {
             width,
             height,
-            texels: encode(format, &filtered),
+            texels: encode(format, &values),
         });
     }
     MipChain { format, levels }
@@ -131,19 +137,34 @@ fn footprint(index: u32, above: u32, below: u32) -> std::ops::Range<u32> {
 
 /// Box filters `texels`, a level of `above` texels, into a level of
 /// `below` texels, averaging each texel's [`footprint`].
+///
+/// Alpha is averaged, and colour is averaged weighted by alpha, as if it
+/// were premultiplied, so a transparent texel's colour, which can't be
+/// seen, doesn't bleed into an opaque neighbour's. Where the whole
+/// footprint is transparent, its colour is averaged unweighted, so it
+/// still has one.
 fn box_filter(texels: &[Vec4], above: (u32, u32), below: (u32, u32)) -> Vec<Vec4> {
+    let width = above.0 as usize;
     let mut filtered = Vec::with_capacity(below.0 as usize * below.1 as usize);
     for y in 0..below.1 {
         let rows = footprint(y, above.1, below.1);
         for x in 0..below.0 {
             let columns = footprint(x, above.0, below.0);
-            let mut sum = Vec4::ZERO;
+            let (mut sum, mut weighted) = (Vec4::ZERO, Vec4::ZERO);
             for row in rows.clone() {
                 for column in columns.clone() {
-                    sum += texels[(row * above.0 + column) as usize];
+                    let texel = texels[row as usize * width + column as usize];
+                    sum += texel;
+                    weighted += texel * texel.w;
                 }
             }
-            filtered.push(sum / (rows.len() * columns.len()) as f32);
+            let mean = sum / (rows.len() * columns.len()) as f32;
+            let colour = if sum.w > 0.0 {
+                weighted.truncate() / sum.w
+            } else {
+                mean.truncate()
+            };
+            filtered.push(colour.extend(mean.w));
         }
     }
     filtered
@@ -342,26 +363,64 @@ mod tests {
     }
 
     /// A black and white sRGB checker filters to mid-grey in linear light,
-    /// 188, rather than 128, and its alpha, which is linear, to 128.
+    /// 188, rather than 128. A linear one filters to 128.
     #[test]
     fn srgb_is_filtered_in_linear_light() {
-        let black = [0, 0, 0, 0];
-        let white = [255, 255, 255, 255];
+        let black = [0, 0, 0, 255];
+        let white = [255; 4];
         let (w, h, pixels, space) = rgba8(2, &[black, white, white, black], ColorSpace::Srgb);
         assert_eq!(
             chain_of(w, h, &pixels, space).levels[1].texels,
-            [188, 188, 188, 128]
+            [188, 188, 188, 255]
         );
         let (w, h, pixels, space) = rgba8(2, &[black, white, white, black], ColorSpace::Linear);
-        assert_eq!(chain_of(w, h, &pixels, space).levels[1].texels, [128; 4]);
+        assert_eq!(
+            chain_of(w, h, &pixels, space).levels[1].texels,
+            [128, 128, 128, 255]
+        );
+    }
+
+    /// Alpha is linear in an sRGB image too, so a checker of transparent
+    /// and opaque texels filters to 128.
+    #[test]
+    fn alpha_is_filtered_linearly() {
+        let (clear, opaque) = ([255, 255, 255, 0], [255; 4]);
+        let (w, h, pixels, space) = rgba8(2, &[clear, opaque, opaque, clear], ColorSpace::Srgb);
+        assert_eq!(
+            chain_of(w, h, &pixels, space).levels[1].texels,
+            [255, 255, 255, 128]
+        );
+    }
+
+    /// Colour is weighted by alpha, so a transparent texel's black doesn't
+    /// darken its opaque red neighbours, and a footprint that's transparent
+    /// throughout keeps the plain mean of its colour.
+    #[test]
+    fn transparent_colour_doesnt_bleed() {
+        let (red, clear) = ([255, 0, 0, 255], [0; 4]);
+        let (w, h, pixels, space) = rgba8(2, &[red, clear, clear, red], ColorSpace::Srgb);
+        assert_eq!(
+            chain_of(w, h, &pixels, space).levels[1].texels,
+            [255, 0, 0, 128]
+        );
+        let (white, clear) = ([255, 255, 255, 0], [0; 4]);
+        let (w, h, pixels, space) = rgba8(2, &[white, clear, clear, white], ColorSpace::Linear);
+        assert_eq!(
+            chain_of(w, h, &pixels, space).levels[1].texels,
+            [128, 128, 128, 0]
+        );
     }
 
     /// When a level is odd, the last texel below covers the edge texel too,
     /// so a row of three filters to their mean.
     #[test]
     fn odd_edges_are_filtered_in() {
-        let (w, h, pixels, space) = rgba8(3, &[[0; 4], [0; 4], [255; 4]], ColorSpace::Linear);
-        assert_eq!(chain_of(w, h, &pixels, space).levels[1].texels, [85; 4]);
+        let (black, white) = ([0, 0, 0, 255], [255; 4]);
+        let (w, h, pixels, space) = rgba8(3, &[black, black, white], ColorSpace::Linear);
+        assert_eq!(
+            chain_of(w, h, &pixels, space).levels[1].texels,
+            [85, 85, 85, 255]
+        );
     }
 
     /// The halves in a 16-bit chain's texels.
@@ -401,6 +460,7 @@ mod tests {
                 pixels: &pixels,
             });
             assert_eq!(chain.format, Format::Rgba16Float);
+            assert_eq!(chain.levels[0].texels.len(), 8);
             for (got, expected) in halves(&chain.levels[0].texels).into_iter().zip(expected) {
                 assert!(
                     (got - expected).abs() < 1e-3,
@@ -424,24 +484,63 @@ mod tests {
 
     /// A model of the box filter: each texel above adds to the texel below
     /// it, at half its coordinates, or the last texel if that's past the
-    /// edge.
+    /// edge. Its colour is weighted by its alpha, unless every texel adding
+    /// to that texel below is transparent.
     fn model_filter(above: &[Vec4], size: (u32, u32), below: (u32, u32)) -> Vec<Vec4> {
-        let mut sums = vec![(Vec4::ZERO, 0.0); below.0 as usize * below.1 as usize];
+        let mut sums = vec![(Vec4::ZERO, Vec4::ZERO, 0.0); below.0 as usize * below.1 as usize];
         for y in 0..size.1 {
             for x in 0..size.0 {
                 let (bx, by) = ((x / 2).min(below.0 - 1), (y / 2).min(below.1 - 1));
                 let sum = &mut sums[(by * below.0 + bx) as usize];
-                sum.0 += above[(y * size.0 + x) as usize];
-                sum.1 += 1.0;
+                let texel = above[(y * size.0 + x) as usize];
+                sum.0 += texel;
+                sum.1 += texel * texel.w;
+                sum.2 += 1.0;
             }
         }
-        sums.into_iter().map(|(sum, count)| sum / count).collect()
+        sums.into_iter()
+            .map(|(sum, weighted, count)| {
+                let colour = if sum.w > 0.0 {
+                    weighted.truncate() / sum.w
+                } else {
+                    sum.truncate() / count
+                };
+                colour.extend(sum.w / count)
+            })
+            .collect()
+    }
+
+    /// The model's chain from `first`, a level of `size` texels, in linear
+    /// values, each level filtered from the last without rounding.
+    fn model_chain(first: Vec<Vec4>, size: (u32, u32)) -> Vec<Vec<Vec4>> {
+        let mut levels = vec![first];
+        let mut size = size;
+        while size != (1, 1) {
+            let below = (half_size(size.0), half_size(size.1));
+            levels.push(model_filter(levels.last().expect("a level"), size, below));
+            size = below;
+        }
+        levels
+    }
+
+    /// `count` bytes from a fixed generator, seeded with `seed`.
+    fn random_bytes(seed: u64, count: u32) -> Vec<u8> {
+        let mut state = seed;
+        (0..count)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                (state >> 56) as u8
+            })
+            .collect()
     }
 
     proptest! {
         /// Every chain halves to 1×1, and each level's texels are within
-        /// one step of the box filter of the level above, decoded, by the
-        /// model.
+        /// one step of the model's, which filters each level from the one
+        /// above without rounding, so rounding can't build up down the
+        /// chain.
         #[test]
         fn levels_are_the_box_filter_of_the_level_above(
             width in 1u32..20,
@@ -450,13 +549,7 @@ mod tests {
             seed in any::<u64>(),
         ) {
             let color_space = if srgb { ColorSpace::Srgb } else { ColorSpace::Linear };
-            let mut state = seed;
-            let pixels: Vec<u8> = (0..width * height * 4)
-                .map(|_| {
-                    state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                    (state >> 56) as u8
-                })
-                .collect();
+            let pixels = random_bytes(seed, width * height * 4);
             let chain = chain_of(width, height, &pixels, color_space);
             let last = chain.levels.last().expect("a chain has a level");
             prop_assert_eq!((last.width, last.height), (1, 1));
@@ -467,16 +560,45 @@ mod tests {
                     (below.width, below.height),
                     (half_size(above.width), half_size(above.height))
                 );
-                let expected = encode(
-                    chain.format,
-                    &model_filter(
-                        &decode(chain.format, &above.texels),
-                        (above.width, above.height),
-                        (below.width, below.height),
-                    ),
-                );
-                for (got, expected) in below.texels.iter().zip(&expected) {
+            }
+            let model = model_chain(decode(chain.format, &pixels), (width, height));
+            prop_assert_eq!(model.len(), chain.levels.len());
+            for (level, values) in chain.levels.iter().zip(&model) {
+                let expected = encode(chain.format, values);
+                prop_assert_eq!(level.texels.len(), expected.len());
+                for (got, expected) in level.texels.iter().zip(&expected) {
                     prop_assert!(got.abs_diff(*expected) <= 1, "{} isn't {}", got, expected);
+                }
+            }
+        }
+
+        /// A 16-bit image's levels are the model's too, in half floats, to
+        /// within a half's precision.
+        #[test]
+        fn sixteen_bit_levels_are_the_box_filter_of_the_level_above(
+            width in 1u32..20,
+            height in 1u32..20,
+            srgb in any::<bool>(),
+            seed in any::<u64>(),
+        ) {
+            let color_space = if srgb { ColorSpace::Srgb } else { ColorSpace::Linear };
+            let pixels = random_bytes(seed, width * height * 8);
+            let chain = generate(&ImageData {
+                label: "test",
+                width,
+                height,
+                format: ImageFormat::Rgba16,
+                color_space,
+                pixels: &pixels,
+            });
+            let model = model_chain(decode_rgba16(&pixels, color_space), (width, height));
+            prop_assert_eq!(model.len(), chain.levels.len());
+            for (level, values) in chain.levels.iter().zip(&model) {
+                let got = halves(&level.texels);
+                let expected: Vec<f32> = values.iter().flat_map(|v| v.to_array()).collect();
+                prop_assert_eq!(got.len(), expected.len());
+                for (got, expected) in got.into_iter().zip(expected) {
+                    prop_assert!((got - expected).abs() <= 1e-3, "{} isn't {}", got, expected);
                 }
             }
         }
