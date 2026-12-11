@@ -85,6 +85,9 @@ gltf = { version = "1.4.1", default-features = false, features = [
     "names",
     "utils",
 ] }
+# Half floats, for 16-bit images uploaded as `Rgba16Float` (design 0005,
+# "Textures and mips").
+half = "2.7.1"
 # Decoding glTF files' images (design 0004, "Importing a glTF file"): only
 # PNG and JPEG, which core glTF allows.
 image = { version = "0.25.10", default-features = false, features = [
