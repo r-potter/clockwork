@@ -8,12 +8,16 @@ use clockwork_rhi::{
     Access, Barrier, Buffer, BufferDesc, BufferUsage, CommandList, GraphicsApi, MemoryLocation,
     QueueKind, RenderHardwareInterface, SubmitDesc, Upload, Uploader,
 };
-use clockwork_types::{Aabb, ColorSpace, ImageFormat, MipmapMode, Sampler, Wrap};
+use clockwork_rhi::{Subresource, TextureView};
+use clockwork_types::{Aabb, Channel, ColorSpace, ImageFormat, MipmapMode, Sampler, Wrap};
 use glam::{Vec2, Vec3, Vec4};
 
+use crate::material::{self, GpuMaterial};
 use crate::mesh::MeshLayout;
 use crate::texture::REPEATING_SAMPLER;
-use crate::{AlphaContent, ImageData, MeshData, RenderAssets};
+use crate::{
+    AlphaContent, ImageData, Input, MeshData, RenderAssets, SurfaceMaterial, TextureInput,
+};
 
 /// A headless Vulkan backend, failing the test on any warning it logs.
 fn backend(session: &TestSession) -> Box<dyn RenderHardwareInterface> {
@@ -244,4 +248,98 @@ fn samplers_are_shared() {
     assert_ne!(clamped, without_mips);
     assert_ne!(repeating, without_mips);
     assert_eq!(assets.add_sampler(&REPEATING_SAMPLER).unwrap(), repeating);
+}
+
+/// The material table holds each material as `pack` packs it, with each
+/// texture input reading every mip of its texture, or only the first if
+/// its sampler disables mips.
+#[test]
+fn materials_are_packed_into_the_table() {
+    let session = TestSession::new();
+    let rhi = backend(&session);
+    let resources = Arc::clone(rhi.resources());
+    let mut uploader = uploader(&*rhi);
+    let mut assets = RenderAssets::new(Arc::clone(&resources));
+    let pixels = vec![255; 4 * 4 * 4];
+    let texture = assets
+        .add_texture(
+            &ImageData {
+                label: "white",
+                width: 4,
+                height: 4,
+                format: ImageFormat::Rgba8,
+                color_space: ColorSpace::Srgb,
+                pixels: &pixels,
+                alpha: AlphaContent::Opacity,
+            },
+            &mut uploader,
+        )
+        .unwrap();
+    let trilinear = assets.add_sampler(&REPEATING_SAMPLER).unwrap();
+    let without_mips = assets
+        .add_sampler(&Sampler {
+            mipmap_mode: Some(MipmapMode::Disabled),
+            ..REPEATING_SAMPLER
+        })
+        .unwrap();
+    let read = |sampler| TextureInput {
+        texture,
+        sampler,
+        channel: Channel::Rgb,
+        scale: Vec4::ONE,
+        bias: Vec4::ZERO,
+        uv_set: 0,
+        transform: None,
+    };
+    let materials = [
+        SurfaceMaterial::default(),
+        SurfaceMaterial {
+            diffuse_color: Input {
+                value: Vec3::ONE,
+                texture: Some(read(trilinear)),
+            },
+            emissive_color: Input {
+                value: Vec3::ONE,
+                texture: Some(read(without_mips)),
+            },
+            ..SurfaceMaterial::default()
+        },
+    ];
+    for material in &materials {
+        assets.add_material(material);
+    }
+    assets.finish(&mut uploader).unwrap();
+    let upload = uploader.flush().unwrap();
+
+    let table = assets.material_table.expect("the materials have a table");
+    let contents = read_back(&*rhi, &upload, &[(table, Access::FragmentShaderRead)]);
+    let texture = assets.textures[0];
+    let every_mip = resources
+        .texture_index(texture, TextureView::sampled())
+        .unwrap()
+        .0;
+    let first_mip = resources
+        .texture_index(texture, TextureView::Sampled(Subresource::mip(0)))
+        .unwrap()
+        .0;
+    assert_ne!(every_mip, first_mip);
+    let sampler_slot =
+        |id: crate::SamplerId| resources.sampler_index(assets.samplers[id.0 as usize].1).0;
+    let expected: Vec<GpuMaterial> = materials
+        .iter()
+        .map(|surface| {
+            material::pack(surface, |input| {
+                let texture_slot = if input.sampler == without_mips {
+                    first_mip
+                } else {
+                    every_mip
+                };
+                (texture_slot, sampler_slot(input.sampler))
+            })
+        })
+        .collect();
+    assert_eq!(
+        contents[0],
+        bytemuck::cast_slice::<GpuMaterial, u8>(&expected)
+    );
 }
