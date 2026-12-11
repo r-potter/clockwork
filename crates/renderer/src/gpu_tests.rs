@@ -270,7 +270,7 @@ fn materials_are_packed_into_the_table() {
                 format: ImageFormat::Rgba8,
                 color_space: ColorSpace::Srgb,
                 pixels: &pixels,
-                coverage_threshold: None,
+                alpha: AlphaContent::Opacity,
             },
             &mut uploader,
         )
