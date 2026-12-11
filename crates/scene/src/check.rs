@@ -429,7 +429,7 @@ mod tests {
     use super::*;
     use crate::{
         Aabb, Camera, CameraId, Channel, ColorSpace, Image, ImageFormat, ImageId, Light, LightId,
-        LightKind, MaterialId, Mesh, MeshId, Node, NodeId, Sampler, Vertices,
+        LightKind, MaterialId, Mesh, MeshId, Node, NodeId, Sampler, Vertices, Wrap,
     };
 
     /// A scene that uses every kind of ID: a root with a child, a mesh
@@ -443,7 +443,13 @@ mod tests {
             bias: Vec4::ZERO,
             uv_set: 0,
             transform: None,
-            sampler: Sampler::default(),
+            sampler: Sampler {
+                mag_filter: None,
+                min_filter: None,
+                mipmap_mode: None,
+                wrap_u: Wrap::Repeat,
+                wrap_v: Wrap::Repeat,
+            },
         };
         let mut material = Material::default();
         material.diffuse_color.texture = Some(texture);

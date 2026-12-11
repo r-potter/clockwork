@@ -302,6 +302,18 @@ pub(crate) struct TextureRead {
     pub(crate) bias: Vec4,
 }
 
+/// What glTF gives a texture with no sampler: repeat wrapping, and
+/// filtering left to the renderer. The `gltf` crate applies it when it
+/// reads such a texture, so only the tests name it.
+#[cfg(test)]
+pub(crate) const DEFAULT_SAMPLER: Sampler = Sampler {
+    mag_filter: None,
+    min_filter: None,
+    mipmap_mode: None,
+    wrap_u: Wrap::Repeat,
+    wrap_v: Wrap::Repeat,
+};
+
 /// `sampler` as the model describes one. glTF's minification filter
 /// gives both the filter within a level and the mipmap mode, and filters
 /// the file doesn't give are left to the renderer.
@@ -423,7 +435,7 @@ mod tests {
             .map(|material| diffuse_texture(material).sampler)
             .collect();
 
-        assert_eq!(samplers[0], Sampler::default());
+        assert_eq!(samplers[0], DEFAULT_SAMPLER);
         for (index, (_, filter, mode)) in filters.into_iter().enumerate() {
             assert_eq!(
                 samplers[index + 1],
@@ -436,7 +448,7 @@ mod tests {
                 }
             );
         }
-        assert_eq!(samplers[7], Sampler::default());
+        assert_eq!(samplers[7], DEFAULT_SAMPLER);
     }
 
     /// A texture whose source is in an extension the importer can't decode

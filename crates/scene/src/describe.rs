@@ -230,11 +230,22 @@ fn write_material(out: &mut String, material: &Material) -> fmt::Result {
     Ok(())
 }
 
+/// The sampler [`texture_input`] leaves out: glTF's default, with repeat
+/// wrapping and filtering left to the renderer. It's only what's usual in
+/// a description, and the model gives a texture no default sampler.
+const USUAL_SAMPLER: Sampler = Sampler {
+    mag_filter: None,
+    min_filter: None,
+    mipmap_mode: None,
+    wrap_u: Wrap::Repeat,
+    wrap_v: Wrap::Repeat,
+};
+
 /// The texture `texture`: its image and channel, then how it's read, where
 /// that isn't the usual way. The usual way, which an importer gives a
 /// glTF texture unless the file says otherwise, is a linear colour space,
 /// a scale of one and a bias of zero, the first UV set, no UV transform,
-/// and glTF's default sampler, [`Sampler::default`]. These aren't all
+/// and glTF's default sampler, [`USUAL_SAMPLER`]. These aren't all
 /// `UsdUVTexture`'s defaults, whose colour space is `auto` and whose wrap
 /// modes are `useMetadata`. Scale and bias are compared as they're
 /// written, to four decimals.
@@ -269,7 +280,7 @@ fn texture_input(texture: &TextureInput) -> String {
             number(transform.scale.y)
         ));
     }
-    if texture.sampler != Sampler::default() {
+    if texture.sampler != USUAL_SAMPLER {
         text.push_str(&format!(" {}", sampler(&texture.sampler)));
     }
     text
@@ -445,7 +456,7 @@ mod tests {
             bias: Vec4::ZERO,
             uv_set: 0,
             transform: None,
-            sampler: Sampler::default(),
+            sampler: USUAL_SAMPLER,
         };
         let mut material = Material {
             name: Some("Wood".to_owned()),
@@ -775,20 +786,20 @@ bounds: unknown, since the scene isn't valid
                 mag_filter: Some(Filter::Nearest),
                 mipmap_mode: Some(MipmapMode::Disabled),
                 wrap_v: Wrap::ClampToEdge,
-                ..Sampler::default()
+                ..USUAL_SAMPLER
             },
         ));
         material.clearcoat.value = 0.5;
         material.clearcoat_roughness.value = 0.1;
         material.opacity.value = 0.5;
-        material.opacity.texture = Some(texture(0, Channel::A, Sampler::default()));
+        material.opacity.texture = Some(texture(0, Channel::A, USUAL_SAMPLER));
         material.occlusion.texture = Some(texture(
             1,
             Channel::R,
             Sampler {
                 min_filter: Some(Filter::Nearest),
                 mipmap_mode: Some(MipmapMode::Nearest),
-                ..Sampler::default()
+                ..USUAL_SAMPLER
             },
         ));
         let mut text = String::new();
@@ -824,7 +835,7 @@ bounds: unknown, since the scene isn't valid
             bias: Vec4::splat(-1.0e-7),
             uv_set: 0,
             transform: None,
-            sampler: Sampler::default(),
+            sampler: USUAL_SAMPLER,
         });
         write_material(&mut text, &material).expect("writing to a string doesn't fail");
         assert_eq!(text, ": normal image 0 rgb");

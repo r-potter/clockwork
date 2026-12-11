@@ -437,12 +437,13 @@ impl MaterialValues<'_> {
 #[cfg(test)]
 mod tests {
     use clockwork_assets::{AssetPath, MemorySource};
-    use clockwork_scene::{ImageId, Material, Sampler, TextureInput, UvTransform};
+    use clockwork_scene::{ImageId, Material, TextureInput, UvTransform};
     use glam::{Vec2, Vec3};
     use serde_json::{Value, json};
 
     use super::*;
     use crate::gltf_builder::GltfBuilder;
+    use crate::textures::DEFAULT_SAMPLER;
     use crate::{GeneratedData, ImportError, ImportedScene, import};
 
     /// glTF's `componentType` for `FLOAT`.
@@ -656,7 +657,7 @@ mod tests {
                 bias,
                 uv_set,
                 transform: None,
-                sampler: Sampler::default(),
+                sampler: DEFAULT_SAMPLER,
             })
         };
         let [blended, opaque] = &imported.scene.materials[..] else {
