@@ -13,7 +13,7 @@ use glam::{Vec2, Vec3, Vec4};
 
 use crate::mesh::MeshLayout;
 use crate::texture::REPEATING_SAMPLER;
-use crate::{ImageData, MeshData, RenderAssets};
+use crate::{AlphaContent, ImageData, MeshData, RenderAssets};
 
 /// A headless Vulkan backend, failing the test on any warning it logs.
 fn backend(session: &TestSession) -> Box<dyn RenderHardwareInterface> {
@@ -167,12 +167,26 @@ fn textures_are_uploaded_with_their_mips() {
             ImageFormat::Rgba8,
             ColorSpace::Srgb,
             &rgba8,
-            Some(0.5),
+            AlphaContent::Mask { threshold: 0.5 },
         ),
-        (5, 3, ImageFormat::Rgba8, ColorSpace::Linear, &rgba8, None),
-        (4, 4, ImageFormat::Rgba16, ColorSpace::Srgb, &rgba16, None),
+        (
+            5,
+            3,
+            ImageFormat::Rgba8,
+            ColorSpace::Linear,
+            &rgba8,
+            AlphaContent::Data,
+        ),
+        (
+            4,
+            4,
+            ImageFormat::Rgba16,
+            ColorSpace::Srgb,
+            &rgba16,
+            AlphaContent::Opacity,
+        ),
     ];
-    for (width, height, format, color_space, pixels, coverage_threshold) in images {
+    for (width, height, format, color_space, pixels, alpha) in images {
         assets
             .add_texture(
                 &ImageData {
@@ -182,7 +196,7 @@ fn textures_are_uploaded_with_their_mips() {
                     format,
                     color_space,
                     pixels,
-                    coverage_threshold,
+                    alpha,
                 },
                 &mut uploader,
             )
