@@ -10,13 +10,18 @@ workspace = true
 # The renderer (design 0005, "Architecture"): it draws a render snapshot
 # through the frame graph, and knows nothing of the scene model, the
 # importers or the ECS (ADR 0007). It shares plain value types with the
-# scene model through `clockwork-types` (ADR 0008). Its other dependencies,
-# the frame graph and `bytemuck`, come with the changes that first use them.
+# scene model through `clockwork-types` (ADR 0008). Its other dependency, the
+# frame graph, comes with the change that first uses it.
 [dependencies]
+bytemuck.workspace = true
 clockwork-rhi.workspace = true
 clockwork-types.workspace = true
 glam.workspace = true
 half.workspace = true
 
 [dev-dependencies]
+# A test session, which fails T1 tests on any warning a backend logs.
+clockwork-diagnostics = { workspace = true, features = ["test-support"] }
+# Backends configured as the RHI's own tests' are, for T1 tests.
+clockwork-rhi = { workspace = true, features = ["test-support"] }
 proptest.workspace = true

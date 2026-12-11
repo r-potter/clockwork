@@ -6,12 +6,17 @@
 //! (ADR 0007). The value types it shares with the scene model, such as
 //! cameras' lenses, are `clockwork-types`', re-exported here (ADR 0008).
 
+mod assets;
 mod camera;
 mod descriptions;
 mod framing;
+#[cfg(test)]
+mod gpu_tests;
+mod mesh;
 pub mod mips;
 
+pub use assets::{MeshId, RenderAssets};
 pub use camera::CameraView;
 pub use clockwork_types::{Aabb, ColorSpace, ImageFormat, Lens, Projection};
-pub use descriptions::{AlphaContent, ImageData};
+pub use descriptions::{AlphaContent, ImageData, MeshData};
 pub use framing::framing_camera;
