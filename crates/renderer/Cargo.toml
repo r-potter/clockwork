@@ -20,8 +20,13 @@ glam.workspace = true
 half.workspace = true
 
 [dev-dependencies]
+# Asset paths, for loading the T1 tests' technique.
+clockwork-assets.workspace = true
 # A test session, which fails T1 tests on any warning a backend logs.
 clockwork-diagnostics = { workspace = true, features = ["test-support"] }
 # Backends configured as the RHI's own tests' are, for T1 tests.
 clockwork-rhi = { workspace = true, features = ["test-support"] }
+# The frame graph, which runs the T1 tests' technique. The renderer's
+# recorders depend on it once they arrive.
+clockwork-frame-graph.workspace = true
 proptest.workspace = true

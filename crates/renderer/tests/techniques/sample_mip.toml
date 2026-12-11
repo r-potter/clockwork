@@ -1,0 +1,14 @@
+# Samples one mip of a texture at each of its texels' centres into an
+# output that mip's size, so the output is the mip's texels (design 0005,
+# `each_mip_is_sampled`). The recorder gives the texture, sampler and mip.
+
+[programs.sample_mip]
+source = "sample_mip.slang"
+vertex = "vertexMain"
+fragment = "fragmentMain"
+
+[[passes]]
+name = "sample"
+kind = "raster"
+recorder = "sample"
+colour = [{ texture = "output", load = "discard" }]
