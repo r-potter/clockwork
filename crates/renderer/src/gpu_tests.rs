@@ -275,11 +275,11 @@ fn materials_are_packed_into_the_table() {
             &mut uploader,
         )
         .unwrap();
-    let trilinear = assets.add_sampler(&Sampler::default()).unwrap();
+    let trilinear = assets.add_sampler(&REPEATING_SAMPLER).unwrap();
     let without_mips = assets
         .add_sampler(&Sampler {
             mipmap_mode: Some(MipmapMode::Disabled),
-            ..Sampler::default()
+            ..REPEATING_SAMPLER
         })
         .unwrap();
     let read = |sampler| TextureInput {
