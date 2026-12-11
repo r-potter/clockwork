@@ -4,6 +4,18 @@
 use clockwork_rhi::{AddressMode, Filter as RhiFilter, SamplerDesc};
 use clockwork_types::{Filter, MipmapMode, Sampler, Wrap};
 
+/// A sampler that repeats and leaves every filter to the renderer, which
+/// tests start from. `Sampler` has no default: each file format's importer
+/// gives its own.
+#[cfg(test)]
+pub(crate) const REPEATING_SAMPLER: Sampler = Sampler {
+    mag_filter: None,
+    min_filter: None,
+    mipmap_mode: None,
+    wrap_u: Wrap::Repeat,
+    wrap_v: Wrap::Repeat,
+};
+
 /// The RHI's description of `sampler`, labelled `label`.
 ///
 /// Filters the file leaves to the renderer are linear, and mips are
@@ -50,7 +62,7 @@ mod tests {
     /// Filters the file leaves to the renderer are trilinear.
     #[test]
     fn unspecified_filters_are_trilinear() {
-        let desc = sampler_desc(&Sampler::default(), "default");
+        let desc = sampler_desc(&REPEATING_SAMPLER, "default");
         assert_eq!(
             (desc.mag_filter, desc.min_filter, desc.mip_filter),
             (RhiFilter::Linear, RhiFilter::Linear, RhiFilter::Linear)
@@ -92,7 +104,7 @@ mod tests {
     fn disabled_mips_filter_nearest() {
         let disabled = Sampler {
             mipmap_mode: Some(MipmapMode::Disabled),
-            ..Sampler::default()
+            ..REPEATING_SAMPLER
         };
         assert_eq!(
             sampler_desc(&disabled, "disabled").mip_filter,

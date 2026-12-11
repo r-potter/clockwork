@@ -12,6 +12,7 @@ use clockwork_types::{Aabb, ColorSpace, ImageFormat, MipmapMode, Sampler, Wrap};
 use glam::{Vec2, Vec3, Vec4};
 
 use crate::mesh::MeshLayout;
+use crate::texture::REPEATING_SAMPLER;
 use crate::{ImageData, MeshData, RenderAssets};
 
 /// A headless Vulkan backend, failing the test on any warning it logs.
@@ -214,19 +215,19 @@ fn samplers_are_shared() {
     let session = TestSession::new();
     let rhi = backend(&session);
     let mut assets = RenderAssets::new(Arc::clone(rhi.resources()));
-    let repeating = assets.add_sampler(&Sampler::default()).unwrap();
+    let repeating = assets.add_sampler(&REPEATING_SAMPLER).unwrap();
     let clamped = Sampler {
         wrap_u: Wrap::ClampToEdge,
-        ..Sampler::default()
+        ..REPEATING_SAMPLER
     };
     let without_mips = Sampler {
         mipmap_mode: Some(MipmapMode::Disabled),
-        ..Sampler::default()
+        ..REPEATING_SAMPLER
     };
     let clamped = assets.add_sampler(&clamped).unwrap();
     let without_mips = assets.add_sampler(&without_mips).unwrap();
     assert_ne!(repeating, clamped);
     assert_ne!(clamped, without_mips);
     assert_ne!(repeating, without_mips);
-    assert_eq!(assets.add_sampler(&Sampler::default()).unwrap(), repeating);
+    assert_eq!(assets.add_sampler(&REPEATING_SAMPLER).unwrap(), repeating);
 }
