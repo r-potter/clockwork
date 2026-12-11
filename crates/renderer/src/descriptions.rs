@@ -23,4 +23,20 @@ pub struct ImageData<'a> {
     /// The pixels' bytes: `width × height` pixels, each
     /// [`format.pixel_size()`](ImageFormat::pixel_size) bytes.
     pub pixels: &'a [u8],
+    /// What the alpha channel holds, which decides how the mips filter
+    /// colour.
+    pub alpha: AlphaContent,
+}
+
+/// What an image's alpha channel holds. Only the caller knows: a material
+/// can read any channel of any image, so alpha may be opacity, or data
+/// packed beside unrelated colour, such as a height map in a normal map's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlphaContent {
+    /// Data, or nothing. Every channel is filtered on its own.
+    Data,
+    /// Opacity. Colour is weighted by alpha when filtered, as if
+    /// premultiplied, so transparent texels' colour doesn't bleed into
+    /// their neighbours'.
+    Opacity,
 }

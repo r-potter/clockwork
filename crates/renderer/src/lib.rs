@@ -13,5 +13,5 @@ pub mod mips;
 
 pub use camera::CameraView;
 pub use clockwork_types::{Aabb, ColorSpace, ImageFormat, Lens, Projection};
-pub use descriptions::ImageData;
+pub use descriptions::{AlphaContent, ImageData};
 pub use framing::framing_camera;
