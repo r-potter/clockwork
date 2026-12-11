@@ -10,6 +10,11 @@
 //! and 16-bit images become half floats in linear light, since
 //! `Rgba16Float` has no sRGB variant.
 //!
+//! An image a masked material reads its opacity from keeps its alpha
+//! coverage: each level's alpha is scaled so the fraction of texels at or
+//! above the material's threshold matches the first level's, by Castaño's
+//! method, so masked foliage doesn't thin out with distance.
+//!
 //! The image's own pixels are read as they're filtered, rather than
 //! decoded whole, so only the second level is ever held in linear values
 //! at once: a quarter of the image's texels, at 16 bytes each.
@@ -64,8 +69,19 @@ pub fn level_count(width: u32, height: u32) -> u32 {
 /// later level is the box filter of the level above in linear values,
 /// before the level above was rounded to the format, and is then encoded
 /// in the format. Alpha is averaged. Colour is averaged too, weighted by
-/// alpha if the image's [`AlphaContent`] is opacity, so a transparent
+/// alpha if the image's [`AlphaContent`] is opacity or a mask, so a transparent
 /// texel's colour doesn't bleed into its neighbours'.
+///
+/// If the image's alpha is a [`Mask`](AlphaContent::Mask) whose threshold
+/// is above 0 and at most 1, each later level's alpha is then scaled, so
+/// that the fraction of its texels whose alpha is at or above the
+/// threshold, as stored, is as close as it can be to the first level's.
+/// Matching the first level, rather than the level above, keeps errors
+/// from building up down the chain. Only the level as it's stored is
+/// scaled: the next level is filtered from the level above as it was
+/// before, so its colour, which alpha weights, is the same with a
+/// threshold as without. Any other threshold masks every level alike, so
+/// it's ignored.
 ///
 /// # Panics
 ///
@@ -100,6 +116,15 @@ pub fn generate(image: &ImageData<'_>) -> MipChain {
             texels
         }
     };
+    let coverage = match image.alpha {
+        AlphaContent::Mask { threshold } if threshold > 0.0 && threshold <= 1.0 => {
+            let covered = (0..count)
+                .filter(|&index| stored_alpha(format, pixel(index).w) >= threshold)
+                .count();
+            Some((threshold, covered as f32 / count as f32))
+        }
+        _ => None,
+    };
     let mut levels = vec![MipLevel {
         width: image.width,
         height: image.height,
@@ -117,14 +142,77 @@ pub fn generate(image: &ImageData<'_>) -> MipChain {
             None => box_filter(&pixel, sizes, image.alpha),
             Some(values) => box_filter(|index| values[index], sizes, image.alpha),
         };
+        let texels = match coverage {
+            None => encode(format, &filtered),
+            Some((threshold, target)) => {
+                let mut stored = filtered.clone();
+                let scale = coverage_scale(format, &stored, threshold, target);
+                for texel in &mut stored {
+                    texel.w = (texel.w * scale).min(1.0);
+                }
+                encode(format, &stored)
+            }
+        };
         levels.push(MipLevel {
             width,
             height,
-            texels: encode(format, &filtered),
+            texels,
         });
         values = Some(filtered);
     }
     MipChain { format, levels }
+}
+
+/// The fraction of `texels` whose alpha, multiplied by `scale`, is at or
+/// above `threshold` once it's stored in `format`, as a masked material
+/// reads it.
+fn coverage(format: Format, texels: &[Vec4], threshold: f32, scale: f32) -> f32 {
+    let covered = texels
+        .iter()
+        .filter(|texel| stored_alpha(format, (texel.w * scale).min(1.0)) >= threshold)
+        .count();
+    covered as f32 / texels.len() as f32
+}
+
+/// `alpha` as it reads once it's stored in `format`.
+fn stored_alpha(format: Format, alpha: f32) -> f32 {
+    match format {
+        Format::Rgba16Float => f16::from_f32(alpha).to_f32(),
+        _ => f32::from(unorm8(alpha)) / 255.0,
+    }
+}
+
+/// The scale of `texels`' alpha that brings their [`coverage`] at
+/// `threshold` closest to `target`, found by bisection, as Castaño's
+/// method does.
+///
+/// Coverage only grows with the scale. At 0 nothing is covered, and every
+/// texel with any alpha is once the smallest reaches the threshold, so the
+/// scale is searched between the two.
+fn coverage_scale(format: Format, texels: &[Vec4], threshold: f32, target: f32) -> f32 {
+    let smallest = texels
+        .iter()
+        .map(|texel| texel.w)
+        .filter(|&alpha| alpha > 0.0)
+        .fold(f32::INFINITY, f32::min);
+    if smallest.is_infinite() {
+        // No texel has any alpha, so no scale covers one.
+        return 1.0;
+    }
+    let (mut low, mut high) = (0.0, threshold / smallest);
+    for _ in 0..32 {
+        let middle = (low + high) / 2.0;
+        let covered = coverage(format, texels, threshold, middle);
+        if covered < target {
+            low = middle;
+        } else if covered > target {
+            high = middle;
+        } else {
+            return middle;
+        }
+    }
+    let error = |scale| (coverage(format, texels, threshold, scale) - target).abs();
+    if error(low) < error(high) { low } else { high }
 }
 
 /// The size of the next level along an axis of `size` texels.
@@ -155,7 +243,8 @@ fn footprint(index: u32, above: u32, below: u32) -> std::ops::Range<u32> {
 /// averaging each texel's [`footprint`]. `texel` gives each texel above,
 /// by index, in linear values.
 ///
-/// Alpha is averaged. Colour is averaged too, and if `alpha` is opacity,
+/// Alpha is averaged. Colour is averaged too, and if `alpha` is opacity
+/// or a mask,
 /// it's weighted by alpha, as if premultiplied, so a transparent texel's
 /// colour, which can't be seen, doesn't bleed into an opaque neighbour's.
 /// Where the whole footprint is transparent, its colour is averaged
@@ -181,7 +270,9 @@ fn box_filter(
             }
             let mean = sum / (rows.len() * columns.len()) as f32;
             let colour = match alpha {
-                AlphaContent::Opacity if sum.w > 0.0 => weighted.truncate() / sum.w,
+                AlphaContent::Opacity | AlphaContent::Mask { .. } if sum.w > 0.0 => {
+                    weighted.truncate() / sum.w
+                }
                 _ => mean.truncate(),
             };
             filtered.push(colour.extend(mean.w));
@@ -467,6 +558,58 @@ mod tests {
         );
     }
 
+    /// The texels of a chain's level whose alpha byte is at or above
+    /// `threshold`.
+    fn covered(level: &MipLevel, threshold: f32) -> usize {
+        level
+            .texels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|t| f32::from(t[3]) / 255.0 >= threshold)
+            .count()
+    }
+
+    /// A 4×4 mask with a quarter of its texels opaque, three in one corner
+    /// and one in the next, as foliage might be.
+    fn foliage() -> Vec<u8> {
+        let mut pixels = vec![0; 4 * 4 * 4];
+        for (x, y) in [(0, 0), (1, 0), (0, 1), (2, 0)] {
+            pixels[(y * 4 + x) * 4 + 3] = 255;
+        }
+        pixels
+    }
+
+    /// With a coverage threshold, the second level keeps the first's
+    /// quarter of texels above it: its corner, at 0.75, is scaled past 0.8,
+    /// and the next, at 0.25, isn't. As plain opacity, the box filter
+    /// leaves no texel above it.
+    #[test]
+    fn coverage_is_kept_at_the_threshold() {
+        let pixels = foliage();
+        let mask = |alpha| image(4, 4, &pixels, ColorSpace::Srgb, alpha);
+        assert_eq!(
+            covered(&generate(&mask(AlphaContent::Opacity)).levels[1], 0.8),
+            0
+        );
+        let chain = generate(&mask(AlphaContent::Mask { threshold: 0.8 }));
+        assert_eq!(covered(&chain.levels[0], 0.8), 4);
+        assert_eq!(covered(&chain.levels[1], 0.8), 1);
+        // Only alpha is scaled.
+        assert_eq!(chain.levels[1].texels[..3], [0, 0, 0]);
+    }
+
+    /// A threshold of 0 turns masking off, and one above 1 masks every
+    /// level alike, so neither changes the chain from plain opacity's.
+    #[test]
+    fn thresholds_outside_the_range_are_ignored() {
+        let pixels = foliage();
+        let mask = |alpha| generate(&image(4, 4, &pixels, ColorSpace::Linear, alpha));
+        let plain = mask(AlphaContent::Opacity);
+        assert_eq!(mask(AlphaContent::Mask { threshold: 0.0 }), plain);
+        assert_eq!(mask(AlphaContent::Mask { threshold: 1.5 }), plain);
+    }
+
     /// The halves in a 16-bit chain's texels.
     fn halves(texels: &[u8]) -> Vec<f32> {
         texels
@@ -529,7 +672,7 @@ mod tests {
 
     /// A model of the box filter: each texel above adds to the texel below
     /// it, at half its coordinates, or the last texel if that's past the
-    /// edge. If `alpha` is opacity, its colour is weighted by its alpha,
+    /// edge. If `alpha` is opacity or a mask, its colour is weighted by its alpha,
     /// unless every texel adding to that texel below is transparent.
     fn model_filter(
         above: &[Vec4],
@@ -551,7 +694,9 @@ mod tests {
         sums.into_iter()
             .map(|(sum, weighted, count)| {
                 let colour = match alpha {
-                    AlphaContent::Opacity if sum.w > 0.0 => weighted.truncate() / sum.w,
+                    AlphaContent::Opacity | AlphaContent::Mask { .. } if sum.w > 0.0 => {
+                        weighted.truncate() / sum.w
+                    }
                     _ => sum.truncate() / count,
                 };
                 colour.extend(sum.w / count)
@@ -662,6 +807,45 @@ mod tests {
                 prop_assert_eq!(got.len(), expected.len());
                 for (got, expected) in got.into_iter().zip(expected) {
                     prop_assert!((got - expected).abs() <= 1e-3, "{} isn't {}", got, expected);
+                }
+            }
+        }
+
+        /// With a coverage threshold, every level's texels at or above it
+        /// are within one of the first level's fraction of them, or of as
+        /// many as share one alpha value in the level, which a scale can't
+        /// split. Its colour is the same as plain opacity's.
+        #[test]
+        fn coverage_stays_within_a_texel_of_the_first_level(
+            width in 1u32..20,
+            height in 1u32..20,
+            threshold in 0.05f32..1.0,
+            seed in any::<u64>(),
+        ) {
+            let pixels = random_bytes(seed, width * height * 4);
+            let chain_with = |alpha| generate(&image(width, height, &pixels, ColorSpace::Linear, alpha));
+            let chain = chain_with(AlphaContent::Mask { threshold });
+            let plain = chain_with(AlphaContent::Opacity);
+            let first = &chain.levels[0];
+            let target = covered(first, threshold) as f32 / (first.width * first.height) as f32;
+            for (level, unscaled) in chain.levels.iter().zip(&plain.levels).skip(1) {
+                let mut groups = std::collections::HashMap::new();
+                for texel in unscaled.texels.as_chunks::<4>().0 {
+                    *groups.entry(texel[3]).or_insert(0usize) += 1;
+                }
+                let tied = groups.into_values().max().unwrap_or(1).max(1);
+                let count = (level.width * level.height) as f32;
+                let error = (covered(level, threshold) as f32 - target * count).abs();
+                prop_assert!(
+                    error <= tied as f32 + 1.0,
+                    "{}×{}: {} texels covered, not {}",
+                    level.width, level.height, covered(level, threshold), target * count
+                );
+                prop_assert_eq!(level.texels.len(), unscaled.texels.len());
+                for (i, (got, expected)) in level.texels.iter().zip(&unscaled.texels).enumerate() {
+                    if i % 4 != 3 {
+                        prop_assert_eq!(got, expected);
+                    }
                 }
             }
         }
