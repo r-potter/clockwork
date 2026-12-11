@@ -504,12 +504,33 @@ fn each_mip_is_sampled() {
     let linear = noise(7 * 2 * 4, 2);
     let wide = noise(3 * 5 * 8, 3);
     let images = [
-        (5, 3, ImageFormat::Rgba8, ColorSpace::Srgb, &srgb, Some(0.5)),
-        (7, 2, ImageFormat::Rgba8, ColorSpace::Linear, &linear, None),
-        (3, 5, ImageFormat::Rgba16, ColorSpace::Srgb, &wide, None),
+        (
+            5,
+            3,
+            ImageFormat::Rgba8,
+            ColorSpace::Srgb,
+            &srgb,
+            AlphaContent::Mask { threshold: 0.5 },
+        ),
+        (
+            7,
+            2,
+            ImageFormat::Rgba8,
+            ColorSpace::Linear,
+            &linear,
+            AlphaContent::Data,
+        ),
+        (
+            3,
+            5,
+            ImageFormat::Rgba16,
+            ColorSpace::Srgb,
+            &wide,
+            AlphaContent::Opacity,
+        ),
     ];
     let mut textures: Vec<(Texture, MipChain)> = Vec::new();
-    for (width, height, format, color_space, pixels, coverage_threshold) in images {
+    for (width, height, format, color_space, pixels, alpha) in images {
         let image = ImageData {
             label: "noise",
             width,
@@ -517,7 +538,7 @@ fn each_mip_is_sampled() {
             format,
             color_space,
             pixels,
-            coverage_threshold,
+            alpha,
         };
         assets.add_texture(&image, &mut uploader).unwrap();
         let texture = *assets.textures.last().unwrap();
