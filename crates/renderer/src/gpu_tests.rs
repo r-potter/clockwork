@@ -8,11 +8,12 @@ use clockwork_rhi::{
     Access, Barrier, Buffer, BufferDesc, BufferUsage, CommandList, GraphicsApi, MemoryLocation,
     QueueKind, RenderHardwareInterface, SubmitDesc, Upload, Uploader,
 };
-use clockwork_types::Aabb;
+use clockwork_types::{Aabb, ColorSpace, ImageFormat, MipmapMode, Sampler, Wrap};
 use glam::{Vec2, Vec3, Vec4};
 
 use crate::mesh::MeshLayout;
-use crate::{MeshData, RenderAssets};
+use crate::texture::REPEATING_SAMPLER;
+use crate::{AlphaContent, ImageData, MeshData, RenderAssets};
 
 /// A headless Vulkan backend, failing the test on any warning it logs.
 fn backend(session: &TestSession) -> Box<dyn RenderHardwareInterface> {
@@ -130,4 +131,117 @@ fn meshes_are_uploaded_as_laid_out() {
     let base = rhi.resources().buffer_address(entry.vertices);
     assert_eq!(contents[0], MeshLayout::of(&mesh).contents(&mesh, base));
     assert_eq!(contents[1], bytemuck::cast_slice::<u32, u8>(&[0, 1, 2]));
+}
+
+/// Waits for `upload`, then acquires it on the graphics queue, as the first
+/// frame that uses it would.
+fn acquire(rhi: &dyn RenderHardwareInterface, upload: &Upload) {
+    let graphics = rhi.queue(QueueKind::Graphics);
+    let mut commands = CommandList::new("acquire");
+    commands.barrier(&upload.acquire);
+    let done = graphics
+        .submit(SubmitDesc {
+            command_buffers: vec![graphics.translate_lists(&[&commands]).unwrap()],
+            wait_for: &[upload.timepoint],
+        })
+        .unwrap();
+    graphics.wait(done).unwrap();
+}
+
+/// Textures are created with their full mip chains, in their images'
+/// formats, and uploaded without a validation message, 8-bit and 16-bit,
+/// odd-sized and masked alike.
+#[test]
+fn textures_are_uploaded_with_their_mips() {
+    let session = TestSession::new();
+    let rhi = backend(&session);
+    let resources = Arc::clone(rhi.resources());
+    let mut uploader = uploader(&*rhi);
+    let mut assets = RenderAssets::new(Arc::clone(&resources));
+    let rgba8 = vec![200; 5 * 3 * 4];
+    let rgba16 = vec![100; 4 * 4 * 8];
+    let images = [
+        (
+            5,
+            3,
+            ImageFormat::Rgba8,
+            ColorSpace::Srgb,
+            &rgba8,
+            AlphaContent::Mask { threshold: 0.5 },
+        ),
+        (
+            5,
+            3,
+            ImageFormat::Rgba8,
+            ColorSpace::Linear,
+            &rgba8,
+            AlphaContent::Data,
+        ),
+        (
+            4,
+            4,
+            ImageFormat::Rgba16,
+            ColorSpace::Srgb,
+            &rgba16,
+            AlphaContent::Opacity,
+        ),
+    ];
+    for (width, height, format, color_space, pixels, alpha) in images {
+        assets
+            .add_texture(
+                &ImageData {
+                    label: "texture",
+                    width,
+                    height,
+                    format,
+                    color_space,
+                    pixels,
+                    alpha,
+                },
+                &mut uploader,
+            )
+            .unwrap();
+    }
+    let upload = uploader.flush().unwrap();
+    acquire(&*rhi, &upload);
+
+    let infos: Vec<_> = assets
+        .textures
+        .iter()
+        .map(|&texture| resources.texture_info(texture))
+        .collect();
+    let formats: Vec<_> = infos.iter().map(|info| info.format).collect();
+    assert_eq!(
+        formats,
+        [
+            clockwork_rhi::Format::Rgba8Srgb,
+            clockwork_rhi::Format::Rgba8Unorm,
+            clockwork_rhi::Format::Rgba16Float
+        ]
+    );
+    let mips: Vec<_> = infos.iter().map(|info| info.mip_levels).collect();
+    assert_eq!(mips, [3, 3, 3]);
+}
+
+/// Samplers with the same description are shared, and others aren't.
+#[test]
+fn samplers_are_shared() {
+    let session = TestSession::new();
+    let rhi = backend(&session);
+    let mut assets = RenderAssets::new(Arc::clone(rhi.resources()));
+    let repeating = assets.add_sampler(&REPEATING_SAMPLER).unwrap();
+    let clamped = Sampler {
+        wrap_u: Wrap::ClampToEdge,
+        ..REPEATING_SAMPLER
+    };
+    let without_mips = Sampler {
+        mipmap_mode: Some(MipmapMode::Disabled),
+        ..REPEATING_SAMPLER
+    };
+    let clamped = assets.add_sampler(&clamped).unwrap();
+    let without_mips = assets.add_sampler(&without_mips).unwrap();
+    assert_ne!(repeating, clamped);
+    assert_ne!(clamped, without_mips);
+    assert_ne!(repeating, without_mips);
+    assert_eq!(assets.add_sampler(&REPEATING_SAMPLER).unwrap(), repeating);
 }
