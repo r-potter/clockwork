@@ -20,14 +20,16 @@ use clockwork_rhi::{
     TextureCopy, TextureDataLayout, TextureDesc, TextureDimension, TextureUsage, TextureView,
 };
 use clockwork_types::{Aabb, Channel, ColorSpace, Filter, ImageFormat, MipmapMode, Sampler, Wrap};
-use glam::{Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 
+use crate::draws::DrawState;
+use crate::gpu_frame::{FrameConstants, GpuInstance, GpuLight};
 use crate::material::{self, AlphaMode, GpuMaterial};
 use crate::mesh::MeshLayout;
 use crate::mips::{self, MipChain};
 use crate::{
-    AlphaContent, ImageData, Input, MeshData, RenderAssetsBuilder, SurfaceMaterial, TextureId,
-    TextureInput,
+    AlphaContent, ImageData, Input, Instance, Light, LightKind, MeshData, RenderAssetsBuilder,
+    RenderSnapshot, SceneFrame, SurfaceMaterial, TextureId, TextureInput,
 };
 
 /// A headless Vulkan backend, failing the test on any warning it logs.
@@ -610,4 +612,156 @@ fn each_mip_is_sampled() {
             }
         }
     }
+}
+
+/// `prepare` writes the frame's constants, instances and lights into
+/// transient memory, as `FrameConstants`, `GpuInstance` and `GpuLight`
+/// lay them out, and gives each draw the addresses of its constants,
+/// instance, mesh and material, and its mesh's index buffer, with blended
+/// instances apart from the others.
+#[test]
+fn prepare_writes_the_frame() {
+    let session = TestSession::new();
+    let rhi = backend(&session);
+    let resources = Arc::clone(rhi.resources());
+    let mut uploader = uploader(&*rhi);
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(&resources));
+    let positions = [Vec3::ZERO, Vec3::X, Vec3::Y];
+    let mesh = builder
+        .add_mesh(
+            &MeshData {
+                label: "triangle",
+                positions: &positions,
+                normals: &[Vec3::Z; 3],
+                tangents: None,
+                uvs: [None, None],
+                colors: None,
+                indices: &[0, 1, 2],
+                bounds: Aabb::from_points(positions).unwrap(),
+            },
+            &mut uploader,
+        )
+        .unwrap();
+    let opaque = builder.add_material(&SurfaceMaterial::default());
+    let blended = builder.add_material(&SurfaceMaterial {
+        opacity: Input::constant(0.5),
+        ..SurfaceMaterial::default()
+    });
+    let assets = builder.finish(&mut uploader).unwrap();
+    acquire(&*rhi, &uploader.flush().unwrap());
+
+    let instance = |material, x: f32| Instance {
+        mesh,
+        material,
+        transform: Mat4::from_translation(Vec3::new(x, 0.0, -2.0)),
+        double_sided: false,
+    };
+    let snapshot = RenderSnapshot {
+        instances: vec![instance(blended, 1.0), instance(opaque, -1.0)],
+        lights: vec![
+            Light {
+                kind: LightKind::Directional { illuminance: 3.0 },
+                colour: Vec3::ONE,
+                transform: Mat4::IDENTITY,
+            },
+            Light {
+                kind: LightKind::Point {
+                    intensity: 10.0,
+                    range: Some(5.0),
+                },
+                colour: Vec3::X,
+                transform: Mat4::from_translation(Vec3::Y),
+            },
+        ],
+        ev100: 1.0,
+        ..RenderSnapshot::default()
+    };
+    let extent = Extent2d {
+        width: 64,
+        height: 32,
+    };
+    let transient = resources.begin_transient_frame();
+    let mut frame = SceneFrame::default();
+    frame
+        .prepare(&assets, &snapshot, &transient, extent)
+        .unwrap();
+
+    assert_eq!((frame.opaque.len(), frame.blended.len()), (1, 1));
+    let entry = &assets.meshes[0];
+    let table = resources.buffer_address(assets.material_table.unwrap()).0;
+    for (draw, material) in [(frame.opaque[0], 0), (frame.blended[0], 1)] {
+        let push = draw.push_data;
+        assert_eq!(push.frame, frame.constants);
+        assert_eq!(push.mesh, resources.buffer_address(entry.vertices).0);
+        assert_eq!(
+            push.material,
+            table + material * size_of::<GpuMaterial>() as u64
+        );
+        assert_eq!(draw.indices, resources.buffer_address(entry.indices));
+        assert_eq!(draw.index_count, 3);
+    }
+    let instances = frame.blended[0].push_data.instance;
+    assert_eq!(
+        frame.opaque[0].push_data.instance,
+        instances + size_of::<GpuInstance>() as u64
+    );
+    let unmasked = DrawState {
+        masked: false,
+        double_sided: false,
+        mirrored: false,
+    };
+    assert_eq!(
+        (frame.opaque[0].state, frame.blended[0].state),
+        (unmasked, unmasked)
+    );
+
+    // The lights' address is in the constants, so they're read back first.
+    let read = |address: u64, size: usize| -> Vec<u8> {
+        let readback = resources
+            .create_buffer(&BufferDesc {
+                label: "readback",
+                size: size as u64,
+                usage: BufferUsage::COPIES,
+                location: MemoryLocation::Readback,
+            })
+            .unwrap();
+        let graphics = rhi.queue(QueueKind::Graphics);
+        let mut commands = CommandList::new("read back");
+        commands.copy_buffer(
+            clockwork_rhi::GpuAddress(address),
+            resources.buffer_address(readback),
+            size as u64,
+        );
+        commands.barrier(&[Barrier::buffer(
+            readback,
+            Access::CopyWrite,
+            Access::HostRead,
+        )]);
+        let done = graphics
+            .submit(SubmitDesc {
+                command_buffers: vec![graphics.translate_lists(&[&commands]).unwrap()],
+                wait_for: &[],
+            })
+            .unwrap();
+        graphics.wait(done).unwrap();
+        let mut bytes = vec![0; size];
+        resources.read_buffer(readback, 0, &mut bytes).unwrap();
+        resources.destroy_buffer(readback);
+        bytes
+    };
+    let constants: FrameConstants =
+        bytemuck::pod_read_unaligned(&read(frame.constants, size_of::<FrameConstants>()));
+    let lights = clockwork_rhi::GpuAddress(constants.lights);
+    assert_eq!(constants, FrameConstants::new(&snapshot, 2.0, lights));
+    let expected: Vec<GpuLight> = snapshot.lights.iter().map(GpuLight::new).collect();
+    assert_eq!(
+        read(lights.0, 2 * size_of::<GpuLight>()),
+        bytemuck::cast_slice::<GpuLight, u8>(&expected)
+    );
+    let expected: Vec<GpuInstance> = snapshot.instances.iter().map(GpuInstance::new).collect();
+    assert_eq!(
+        read(instances, 2 * size_of::<GpuInstance>()),
+        bytemuck::cast_slice::<GpuInstance, u8>(&expected)
+    );
+    resources.end_transient_frame(transient);
 }

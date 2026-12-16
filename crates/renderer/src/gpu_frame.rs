@@ -4,13 +4,6 @@
 //! Each structure is laid out as its namesake in the shaders is, with a
 //! size assertion beside it. Matrices are column-major, as `glam` stores
 //! them. `SceneFrame::prepare` writes them into the transient frame.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`SceneFrame::prepare` writes them, later in render-technique"
-    )
-)]
 
 use std::mem::size_of;
 

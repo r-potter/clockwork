@@ -61,7 +61,7 @@ fn next_id(len: usize) -> u32 {
 #[derive(Debug)]
 pub struct RenderAssets {
     /// Where the assets are created.
-    resources: Arc<dyn GpuResources>,
+    pub(crate) resources: Arc<dyn GpuResources>,
     /// Every mesh, by [`MeshId`].
     pub(crate) meshes: Vec<MeshEntry>,
     /// Every texture, by [`TextureId`].
@@ -100,23 +100,9 @@ pub(crate) struct MeshEntry {
     /// Its indices, in GPU-only memory.
     pub(crate) indices: Buffer,
     /// How many indices it has: three per triangle.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "`SceneFrame::prepare` reads it, later in render-technique"
-        )
-    )]
     pub(crate) index_count: u32,
     /// The bounding box of its positions, which blended instances are
     /// sorted by.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "`SceneFrame::prepare` reads it, later in render-technique"
-        )
-    )]
     pub(crate) bounds: Aabb,
 }
 
