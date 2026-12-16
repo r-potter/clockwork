@@ -6,6 +6,11 @@ source = "scene.slang"
 vertex = "depthVertex"
 fragment = "depthFragment"
 
+[programs.depth-masked]
+source = "scene.slang"
+vertex = "depthMaskedVertex"
+fragment = "depthMaskedFragment"
+
 [programs.forward]
 source = "scene.slang"
 vertex = "forwardVertex"

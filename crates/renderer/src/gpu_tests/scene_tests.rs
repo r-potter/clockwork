@@ -18,7 +18,7 @@ use clockwork_rhi::{
     MemoryLocation, QueueKind, RenderHardwareInterface, SubmitDesc, TextureCopy, TextureDataLayout,
     TextureDesc, TextureDimension, TextureUsage, Upload,
 };
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
 use super::{backend, uploader};
 use crate::reference::{self, SurfacePoint, ToneCurve, View};
@@ -231,6 +231,18 @@ fn add_quad(
     half: f32,
     z: f32,
 ) -> MeshId {
+    add_coloured_quad(builder, uploader, half, z, None)
+}
+
+/// As [`add_quad`], with `colors` at its corners, if given: at the bottom
+/// left, bottom right, top right and top left.
+fn add_coloured_quad(
+    builder: &mut RenderAssetsBuilder,
+    uploader: &mut clockwork_rhi::Uploader,
+    half: f32,
+    z: f32,
+    colors: Option<&[Vec4; 4]>,
+) -> MeshId {
     let positions = [
         Vec3::new(-half, -half, z),
         Vec3::new(half, -half, z),
@@ -251,7 +263,7 @@ fn add_quad(
                 normals: &[Vec3::Z; 4],
                 tangents: None,
                 uvs: [Some(&uvs), None],
-                colors: None,
+                colors: colors.map(|colors| colors.as_slice()),
                 indices: &[0, 1, 2, 0, 2, 3],
                 bounds: Aabb::from_points(positions).unwrap(),
             },
@@ -319,18 +331,23 @@ fn is_inside(x: u32, y: u32, centre: Vec2, half: f32) -> bool {
     (position - centre).abs().max_element() < half
 }
 
+/// Whether every channel of `texel` is within [`TOLERANCE`] of
+/// `expected`'s.
+fn is_close(texel: [u8; 3], expected: [u8; 3]) -> bool {
+    texel
+        .iter()
+        .zip(expected)
+        .all(|(&got, expected)| got.abs_diff(expected) <= TOLERANCE)
+}
+
 /// Asserts that every texel of `texels` is within [`TOLERANCE`] of
 /// `expected`'s for its column and row, naming the first that isn't.
 fn assert_texels(texels: &[[u8; 3]], expected: impl Fn(u32, u32) -> [u8; 3], what: &str) {
     for (index, texel) in (0..).zip(texels) {
         let (x, y) = (index % SIZE, index / SIZE);
         let expected = expected(x, y);
-        let close = texel
-            .iter()
-            .zip(expected)
-            .all(|(&got, expected)| got.abs_diff(expected) <= TOLERANCE);
         assert!(
-            close,
+            is_close(*texel, expected),
             "{what}: texel ({x}, {y}) is {texel:?}, but the reference gives {expected:?}"
         );
     }
@@ -571,5 +588,203 @@ fn double_sided_and_mirrored_instances_face_the_camera() {
             }
         },
         "quads seen from behind and mirrored",
+    );
+}
+
+/// A masked quad whose vertex alpha rises from 0 at its left edge to 1 at
+/// its right, with a threshold of 0.5, in front of an opaque quad: the
+/// opaque quad is seen through its left half, where both passes discard
+/// it, and it's shaded over its right half (design 0005, R7 and R8).
+#[test]
+fn masked_materials_discard() {
+    let mut renderer = SceneRenderer::new(crate::TECHNIQUE);
+    let mut uploader = uploader(renderer.rhi());
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(renderer.rhi().resources()));
+    let (clear, solid) = (Vec4::new(1.0, 1.0, 1.0, 0.0), Vec4::ONE);
+    let front = add_coloured_quad(
+        &mut builder,
+        &mut uploader,
+        1.0,
+        0.5,
+        Some(&[clear, solid, solid, clear]),
+    );
+    let back = add_quad(&mut builder, &mut uploader, 1.5, -1.0);
+    let masked = SurfaceMaterial {
+        diffuse_color: Input::constant(Vec3::new(0.2, 0.6, 0.9)),
+        opacity: Input::constant(1.0),
+        opacity_threshold: 0.5,
+        ..SurfaceMaterial::default()
+    };
+    let opaque = SurfaceMaterial {
+        diffuse_color: Input::constant(Vec3::new(0.9, 0.5, 0.1)),
+        ..SurfaceMaterial::default()
+    };
+    let masked_id = builder.add_material(&masked);
+    let opaque_id = builder.add_material(&opaque);
+    let assets = builder.finish(&mut uploader).unwrap();
+    let uploads = [uploader.flush().unwrap()];
+
+    let instance = |mesh, material| Instance {
+        mesh,
+        material,
+        transform: Mat4::IDENTITY,
+        double_sided: false,
+    };
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances: vec![instance(front, masked_id), instance(back, opaque_id)],
+        lights: vec![light(
+            LightKind::Directional { illuminance: 4.0 },
+            Vec3::ONE,
+            Vec3::ZERO,
+            Vec3::new(0.2, -0.3, -1.0),
+        )],
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &uploads, &snapshot);
+    let [masked_surface, opaque_surface] = [&masked, &opaque].map(surface_point);
+    let curve = ToneCurve::PbrNeutral;
+    for (index, texel) in (0..).zip(&texels) {
+        let (x, y) = (index % SIZE, index / SIZE);
+        // The alpha interpolated at the texel's centre. Those within a
+        // rounding error of the threshold could go either way.
+        let alpha = (texel_position(x, y, 0.0).x + 1.0) / 2.0;
+        if (alpha - masked.opacity_threshold).abs() < 0.02 {
+            continue;
+        }
+        let expected = if alpha < masked.opacity_threshold {
+            expected_texel(
+                &opaque_surface,
+                texel_position(x, y, -1.0),
+                &snapshot,
+                curve,
+            )
+        } else {
+            expected_texel(&masked_surface, texel_position(x, y, 0.5), &snapshot, curve)
+        };
+        assert!(
+            is_close(*texel, expected),
+            "texel ({x}, {y}), of alpha {alpha}, is {texel:?}, but the reference gives \
+             {expected:?}"
+        );
+    }
+}
+
+/// A layer of the blending test: a quad of half-width `half` about
+/// `centre`, at depth `z`, with `surface`'s shading and `opacity`.
+struct Layer {
+    /// The quad's centre, on X and Y.
+    centre: Vec2,
+    /// The quad's half-width.
+    half: f32,
+    /// The plane it's in.
+    z: f32,
+    /// Its material's constants, which the reference shades.
+    material: SurfaceMaterial,
+    /// Its opacity, or 1 for an opaque quad.
+    opacity: f32,
+}
+
+/// Two overlapping blended quads in front of an opaque one, listed nearest
+/// first, and one behind it: the two in front are blended over the opaque
+/// quad, furthest first, as the reference blends their exposed radiance,
+/// and the one behind is hidden (design 0005, R7).
+#[test]
+fn blended_materials_blend_over_opaque() {
+    let mut renderer = SceneRenderer::new(crate::TECHNIQUE);
+    let mut uploader = uploader(renderer.rhi());
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(renderer.rhi().resources()));
+    let tinted = |colour: Vec3, opacity: f32| SurfaceMaterial {
+        diffuse_color: Input::constant(colour),
+        opacity: Input::constant(opacity),
+        ..SurfaceMaterial::default()
+    };
+    // Nearest first, as the instances are listed.
+    let layers = [
+        Layer {
+            centre: Vec2::new(-0.25, 0.0),
+            half: 0.5,
+            z: 0.5,
+            material: tinted(Vec3::new(0.9, 0.1, 0.1), 0.4),
+            opacity: 0.4,
+        },
+        Layer {
+            centre: Vec2::new(0.25, 0.0),
+            half: 0.5,
+            z: 0.0,
+            material: tinted(Vec3::new(0.1, 0.2, 0.9), 0.6),
+            opacity: 0.6,
+        },
+        Layer {
+            centre: Vec2::ZERO,
+            half: 1.5,
+            z: -1.0,
+            material: tinted(Vec3::new(0.6, 0.6, 0.6), 1.0),
+            opacity: 1.0,
+        },
+        Layer {
+            centre: Vec2::ZERO,
+            half: 1.5,
+            z: -1.5,
+            material: tinted(Vec3::new(0.1, 0.9, 0.1), 0.5),
+            opacity: 0.5,
+        },
+    ];
+    let instances: Vec<Instance> = layers
+        .iter()
+        .map(|layer| Instance {
+            mesh: add_quad(&mut builder, &mut uploader, layer.half, 0.0),
+            material: builder.add_material(&layer.material),
+            transform: Mat4::from_translation(layer.centre.extend(layer.z)),
+            double_sided: false,
+        })
+        .collect();
+    let assets = builder.finish(&mut uploader).unwrap();
+    let uploads = [uploader.flush().unwrap()];
+
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances,
+        lights: vec![light(
+            LightKind::Point {
+                intensity: 3.0,
+                range: None,
+            },
+            Vec3::ONE,
+            Vec3::new(0.0, 0.4, 1.5),
+            Vec3::NEG_Z,
+        )],
+        ev100: 0.5,
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &uploads, &snapshot);
+    let scale = exposure_scale(snapshot.ev100, snapshot.camera.lens.exposure);
+    assert_texels(
+        &texels,
+        |x, y| {
+            // From the opaque quad, which covers the frame, towards the
+            // camera.
+            let mut hdr = Vec3::ZERO;
+            for layer in layers[..3].iter().rev() {
+                if !is_inside(x, y, layer.centre, layer.half) {
+                    continue;
+                }
+                let view = View {
+                    position: texel_position(x, y, layer.z),
+                    normal: Vec3::Z,
+                    to_viewer: Vec3::Z,
+                };
+                let radiance = reference::radiance(
+                    &surface_point(&layer.material),
+                    &view,
+                    &snapshot.lights,
+                    &snapshot.ambient,
+                );
+                let exposed = reference::exposed(radiance, scale);
+                hdr = exposed * layer.opacity + hdr * (1.0 - layer.opacity);
+            }
+            reference::srgb8(ToneCurve::PbrNeutral.apply(hdr))
+        },
+        "blended quads over an opaque one",
     );
 }

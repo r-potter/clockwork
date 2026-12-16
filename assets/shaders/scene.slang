@@ -93,6 +93,47 @@ void depthFragment()
 {
 }
 
+// The masked prepass's vertex: where it is, and what its fragment
+// shader reads opacity with.
+struct MaskedDepthVertex
+{
+    // In clip space.
+    float4 position : SV_Position;
+    // UV set 0.
+    float2 uv0 : TEXCOORD0;
+    // UV set 1.
+    float2 uv1 : TEXCOORD1;
+    // The vertex colour's alpha, which multiplies opacity.
+    float alpha : COLOR;
+};
+
+[shader("vertex")]
+MaskedDepthVertex depthMaskedVertex(uint vertex: SV_VertexID)
+{
+    Uvs uvs = readUvs(vertex);
+    MaskedDepthVertex output;
+    output.position = place(vertex).clip;
+    output.uv0 = uvs.uv0;
+    output.uv1 = uvs.uv1;
+    output.alpha = readColour(vertex).a;
+    return output;
+}
+
+// The masked prepass's fragment shader: discards a fragment whose opacity
+// is below its material's threshold, as the forward pass does, so neither
+// writes depth nor shades where the material is cut out.
+[shader("fragment")]
+void depthMaskedFragment(MaskedDepthVertex input)
+{
+    GpuMaterial* material = push.material;
+    Uvs uvs = { input.uv0, input.uv1 };
+    float opacity = readInput(material->opacity, uvs).x * input.alpha;
+    if (opacity < material->opacityThreshold)
+    {
+        discard;
+    }
+}
+
 // The forward pass's vertex.
 struct ForwardVertex
 {
