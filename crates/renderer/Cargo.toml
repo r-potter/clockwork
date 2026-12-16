@@ -27,4 +27,11 @@ clockwork-assets.workspace = true
 clockwork-diagnostics = { workspace = true, features = ["test-support"] }
 # Backends configured as the RHI's own tests' are, for T1 tests.
 clockwork-rhi = { workspace = true, features = ["test-support"] }
+# The `record` benchmark's harness.
+criterion.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "record"
+# Criterion has its own harness.
+harness = false
