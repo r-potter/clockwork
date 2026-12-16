@@ -1,6 +1,7 @@
 //! Clockwork application entry point: the platform layer, above the engine's
 //! crates (ADR 0006).
 
+mod loading;
 mod scene_view;
 mod triangle;
 mod viewer;
@@ -38,6 +39,10 @@ use winit::window::{Window, WindowId};
 use crate::triangle::{TECHNIQUE, Triangle};
 use crate::workers::Rayon;
 
+/// The scene shown without `--scene`, in the assets directory (design
+/// 0005, "Loading and residency").
+const DEFAULT_SCENE: &str = "scenes/BoxTextured/BoxTextured.gltf";
+
 /// Title of the application window.
 const WINDOW_TITLE: &str = "Clockwork";
 
@@ -72,10 +77,15 @@ struct Options {
     /// if any warning or error was logged.
     #[arg(long)]
     fail_on_warnings: bool,
-    /// The directory of assets: techniques, in techniques/, and their
-    /// shaders, in shaders/. [default: the source tree's assets/]
+    /// The directory of assets: techniques, in techniques/, their shaders,
+    /// in shaders/, and the default scene, in scenes/. [default: the source
+    /// tree's assets/]
     #[arg(long, value_name = "DIR")]
     assets: Option<PathBuf>,
+    /// The glTF file to show, a .gltf or .glb, imported on a thread of its
+    /// own. [default: BoxTextured, in the assets' scenes/]
+    #[arg(long, value_name = "PATH")]
+    scene: Option<PathBuf>,
 }
 
 impl Options {
@@ -97,6 +107,18 @@ impl Options {
         self.assets
             .clone()
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"))
+    }
+
+    /// The scene file to show: `--scene`, or the default scene in the
+    /// directory of assets.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the application loads it, later in render-viewer")
+    )]
+    fn scene(&self) -> PathBuf {
+        self.scene
+            .clone()
+            .unwrap_or_else(|| self.assets().join(DEFAULT_SCENE))
     }
 }
 
@@ -610,6 +632,7 @@ mod tests {
                 exit_after_frames: None,
                 fail_on_warnings: false,
                 assets: None,
+                scene: None,
             }
         );
     }
@@ -633,6 +656,7 @@ mod tests {
             "--exit-after-frames",
             "--fail-on-warnings",
             "--assets",
+            "--scene",
         ] {
             assert!(help.contains(option), "{option} missing from:\n{help}");
         }
@@ -712,6 +736,32 @@ mod tests {
             parse(&[]).unwrap().assets(),
             Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")
         );
+    }
+
+    /// `--scene` names the scene file, which is the default scene in the
+    /// directory of assets without it, wherever that is.
+    #[test]
+    fn scene_names_the_file() {
+        let options = parse(&["--scene", "scenes/Sponza.gltf"]).unwrap();
+        assert_eq!(options.scene(), Path::new("scenes/Sponza.gltf"));
+        assert_eq!(
+            parse(&[]).unwrap().scene(),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("assets/scenes/BoxTextured/BoxTextured.gltf")
+        );
+        assert_eq!(
+            parse(&["--assets", "packaged"]).unwrap().scene(),
+            Path::new("packaged/scenes/BoxTextured/BoxTextured.gltf")
+        );
+    }
+
+    /// The default scene is in the source tree's assets, and imports.
+    #[test]
+    fn the_default_scene_imports() {
+        let scene = parse(&[]).unwrap().scene();
+        let imported =
+            clockwork_import::import_file(&scene).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(imported.scene.meshes.len(), 1);
     }
 
     /// Options that don't exist are errors.
