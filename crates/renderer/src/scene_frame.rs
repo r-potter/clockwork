@@ -6,13 +6,6 @@
 //! with the addresses, index buffer and render state it needs. It copies
 //! what it needs from the residency, so the frame borrows nothing, and the
 //! application keeps one from frame to frame, reusing its lists.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the scene's recorders read the frame, later in render-technique"
-    )
-)]
 
 use std::mem::size_of;
 
