@@ -11,6 +11,7 @@ mod camera;
 mod descriptions;
 mod exposure;
 mod framing;
+mod gpu_frame;
 #[cfg(test)]
 mod gpu_tests;
 mod material;
