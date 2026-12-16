@@ -42,8 +42,9 @@ pub fn recorders() -> Recorders<SceneFrame> {
     recorders
 }
 
-/// Records the depth prepass: the frame's opaque and masked draws, with
-/// the `depth` program.
+/// Records the depth prepass: the frame's opaque draws, with the `depth`
+/// program, then its masked draws, with the `depth-masked` program, which
+/// discards where they're cut out.
 ///
 /// # Errors
 ///
@@ -58,9 +59,18 @@ fn record_depth(
     commands: &mut RasterCommands<'_>,
 ) -> RhiResult<()> {
     check_prepared(frame);
-    commands.bind_program(pass.program("depth"));
     let base = RenderState::default().depth(Some(PREPASS_DEPTH));
-    draw_all(commands, base, &frame.opaque);
+    // Draws are sorted by state, which orders masked draws last.
+    let first_masked = frame.opaque.partition_point(|draw| !draw.state.masked);
+    let (opaque, masked) = frame.opaque.split_at(first_masked);
+    if !opaque.is_empty() {
+        commands.bind_program(pass.program("depth"));
+        draw_all(commands, base, opaque);
+    }
+    if !masked.is_empty() {
+        commands.bind_program(pass.program("depth-masked"));
+        draw_all(commands, base, masked);
+    }
     Ok(())
 }
 
