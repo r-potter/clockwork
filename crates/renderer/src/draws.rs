@@ -7,13 +7,6 @@
 //! shaded once whatever the order. Blended instances are sorted back to
 //! front by their meshes' bounds' centres, as blending over what's behind
 //! needs.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`SceneFrame::prepare` sorts with it, later in render-technique"
-    )
-)]
 
 use glam::Mat4;
 

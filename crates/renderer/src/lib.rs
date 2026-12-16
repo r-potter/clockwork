@@ -18,6 +18,7 @@ mod gpu_tests;
 mod material;
 mod mesh;
 pub mod mips;
+mod scene_frame;
 mod snapshot;
 mod texture;
 
@@ -31,4 +32,5 @@ pub use descriptions::{AlphaContent, ImageData, MeshData};
 pub use exposure::{exposure_scale, metered_ev100};
 pub use framing::framing_camera;
 pub use material::{Input, SurfaceMaterial, TextureInput};
+pub use scene_frame::SceneFrame;
 pub use snapshot::{AmbientLight, Instance, Light, RenderSnapshot};
