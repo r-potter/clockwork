@@ -1,0 +1,57 @@
+# A scene: a depth prepass, forward UsdPreviewSurface shading into an HDR
+# target, and tone mapping to the output (design 0005).
+
+[programs.depth]
+source = "scene.slang"
+vertex = "depthVertex"
+fragment = "depthFragment"
+
+[programs.forward]
+source = "scene.slang"
+vertex = "forwardVertex"
+fragment = "forwardFragment"
+
+[programs.background]
+source = "scene.slang"
+vertex = "backgroundVertex"
+fragment = "backgroundFragment"
+
+[programs.tonemap]
+source = "tonemap.slang"
+vertex = "fullscreenVertex"
+fragment = "tonemapFragment"
+
+[samplers.nearest]
+filter = "nearest"
+address = "clamp-to-edge"
+
+[textures.depth]
+format = "depth32-float"
+size = "output"
+
+[textures.hdr]
+format = "rgba16-float"
+size = "output"
+
+[[passes]]
+name = "depth"
+kind = "raster"
+recorder = "depth"
+depth = { texture = "depth", load = { clear = 0.0 } }
+
+[[passes]]
+name = "forward"
+kind = "raster"
+recorder = "forward"
+colour = [{ texture = "hdr", load = { clear = [0.0, 0.0, 0.0, 1.0] } }]
+depth = { texture = "depth", load = "keep" }
+
+[[passes]]
+name = "tonemap"
+kind = "fullscreen"
+program = "tonemap"
+bindings = [
+  { texture = "hdr", access = "fragment-shader-sampled-read" },
+  { sampler = "nearest" },
+]
+colour = [{ texture = "output", load = "discard" }]
