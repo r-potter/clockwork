@@ -62,7 +62,7 @@ If none has it, the build fails with a message naming all three. Changing `SLANG
 6. **Benchmarks that need no GPU, once:** `cargo test` with each by name (`--bench allocator --bench compile`), which runs each benchmark once, untimed, in debug, so one whose setup stops working fails the check (see "Benchmarks" below).
 7. **Tests that need no GPU:** `cargo test --workspace -- --skip gpu_tests`. With `--gpu`, every tier instead (see "GPU tests" below).
 8. **Sample tests**, with `--samples` only: `cargo test --workspace -- --include-ignored sample_tests --skip gpu_tests`, without `--skip gpu_tests` with `--gpu` (see "Samples" below), then the `import` benchmark once, untimed, as in step 6.
-9. **Smoke runs**, with `--gpu` only: the application in a window under each window system (see "Smoke runs" below).
+9. **Smoke runs**, with `--gpu` only: the application in a window under each window system, showing the default scene and then a fixture (see "Smoke runs" below).
 
 Options:
 
@@ -85,6 +85,12 @@ cargo run -- --exit-after-frames 300 --fail-on-warnings
 ```
 
 It stops after a number of frames, not a time, so that a slow machine or a virtual display can't make it flaky. `--fail-on-warnings` requires validation, and fails the run on any counted warning or error, from any subsystem or dependency (see "The application's options" below).
+
+Each window system has a second smoke run, which shows a fixture scene rather than the default BoxTextured: the quad from the importer's tests, which has a texture, a light and a camera, so the run imports a file from outside the assets, lights it with the file's own light, and views it through the file's camera (design 0005, R13):
+
+```sh
+cargo run -- --exit-after-frames 300 --fail-on-warnings --scene crates/import/testdata/quad.gltf
+```
 
 `--gpu` runs one for each window system the platform supports (ADR 0003), each with the variables that would let `winit` choose another window system unset:
 
