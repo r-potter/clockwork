@@ -9,6 +9,7 @@
 mod assets;
 mod camera;
 mod descriptions;
+mod draws;
 mod exposure;
 mod framing;
 mod gpu_frame;

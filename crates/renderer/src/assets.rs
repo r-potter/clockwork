@@ -16,9 +16,9 @@ use clockwork_rhi::{
     Subresource, Texture, TextureCopy, TextureDesc, TextureDimension, TextureUsage, TextureView,
     Uploader,
 };
-use clockwork_types::Sampler;
+use clockwork_types::{Aabb, Sampler};
 
-use crate::material::{self, GpuMaterial, Slots, SurfaceMaterial, TextureInput};
+use crate::material::{self, AlphaMode, GpuMaterial, Slots, SurfaceMaterial, TextureInput};
 use crate::mesh::{self, MeshLayout};
 use crate::{ImageData, MeshData, mips, texture};
 
@@ -72,6 +72,9 @@ pub struct RenderAssets {
     /// The packed materials, by [`MaterialId`], in GPU-only memory, or
     /// `None` if there are none.
     pub(crate) material_table: Option<Buffer>,
+    /// How each material's fragments are combined, by [`MaterialId`], which
+    /// decides how its instances are drawn.
+    pub(crate) alpha_modes: Vec<AlphaMode>,
 }
 
 /// Builds a [`RenderAssets`]: meshes, textures and samplers are uploaded as
@@ -96,6 +99,25 @@ pub(crate) struct MeshEntry {
     pub(crate) vertices: Buffer,
     /// Its indices, in GPU-only memory.
     pub(crate) indices: Buffer,
+    /// How many indices it has: three per triangle.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "`SceneFrame::prepare` reads it, later in render-technique"
+        )
+    )]
+    pub(crate) index_count: u32,
+    /// The bounding box of its positions, which blended instances are
+    /// sorted by.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "`SceneFrame::prepare` reads it, later in render-technique"
+        )
+    )]
+    pub(crate) bounds: Aabb,
 }
 
 impl RenderAssetsBuilder {
@@ -108,6 +130,7 @@ impl RenderAssetsBuilder {
                 textures: Vec::new(),
                 samplers: Vec::new(),
                 material_table: None,
+                alpha_modes: Vec::new(),
             },
             materials: Vec::new(),
         }
@@ -155,7 +178,13 @@ impl RenderAssetsBuilder {
                 return Err(error);
             }
         };
-        self.assets.meshes.push(MeshEntry { vertices, indices });
+        self.assets.meshes.push(MeshEntry {
+            vertices,
+            indices,
+            index_count: u32::try_from(mesh.indices.len())
+                .expect("a mesh has fewer than 2³² indices"),
+            bounds: mesh.bounds,
+        });
         let contents = layout.contents(mesh, self.assets.resources.buffer_address(vertices));
         uploader.upload_buffer(vertices, 0, &contents, Access::VertexShaderRead)?;
         uploader.upload_buffer(
@@ -292,6 +321,11 @@ impl RenderAssetsBuilder {
     /// view, or the table can't be created or uploaded. What the builder
     /// created is destroyed.
     pub fn finish(mut self, uploader: &mut Uploader) -> RhiResult<RenderAssets> {
+        self.assets.alpha_modes = self
+            .materials
+            .iter()
+            .map(SurfaceMaterial::alpha_mode)
+            .collect();
         if self.materials.is_empty() {
             return Ok(self.assets);
         }

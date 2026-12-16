@@ -22,7 +22,7 @@ use clockwork_rhi::{
 use clockwork_types::{Aabb, Channel, ColorSpace, Filter, ImageFormat, MipmapMode, Sampler, Wrap};
 use glam::{Vec2, Vec3, Vec4};
 
-use crate::material::{self, GpuMaterial};
+use crate::material::{self, AlphaMode, GpuMaterial};
 use crate::mesh::MeshLayout;
 use crate::mips::{self, MipChain};
 use crate::{
@@ -147,6 +147,7 @@ fn meshes_are_uploaded_as_laid_out() {
     let base = rhi.resources().buffer_address(entry.vertices);
     assert_eq!(contents[0], MeshLayout::of(&mesh).contents(&mesh, base));
     assert_eq!(contents[1], bytemuck::cast_slice::<u32, u8>(&[0, 1, 2]));
+    assert_eq!((entry.index_count, entry.bounds), (3, mesh.bounds));
 }
 
 /// Waits for `upload`, then acquires it on the graphics queue, as the first
@@ -327,6 +328,7 @@ fn materials_are_packed_into_the_table() {
     let assets = builder.finish(&mut uploader).unwrap();
     let upload = uploader.flush().unwrap();
 
+    assert_eq!(assets.alpha_modes, [AlphaMode::Opaque; 2]);
     let table = assets.material_table.expect("the materials have a table");
     let contents = read_back(&*rhi, &upload, &[(table, Access::FragmentShaderRead)]);
     let texture = assets.textures[0];
