@@ -3,7 +3,6 @@
 
 mod loading;
 mod scene_view;
-mod triangle;
 mod viewer;
 mod workers;
 
@@ -20,10 +19,12 @@ use clockwork_diagnostics::{DiagnosticCounter, Session, SessionLayer, is_session
 use clockwork_frame_graph::{
     Assets, ExecuteError, Frame, FrameGraph, OutputDesc, Recorders, Technique, WorkerPool,
 };
+use clockwork_renderer::{RenderAssets, RenderAssetsBuilder, RenderSnapshot, SceneFrame};
 use clockwork_rhi::{
     BackendOptions, GpuTimepoint, GraphicsApi, PresentDesc, QueueKind, RenderHardwareInterface,
-    RhiError, Upload, Validation, ValidationFeatures, WindowSize, WindowTarget,
+    RhiError, Upload, Uploader, Validation, ValidationFeatures, WindowSize, WindowTarget,
 };
+use glam::Vec2;
 use tracing::level_filters::LevelFilter;
 use tracing::{info, trace};
 use tracing_subscriber::filter::{FilterExt, filter_fn};
@@ -32,11 +33,14 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use crate::triangle::{TECHNIQUE, Triangle};
+use crate::loading::SceneLoader;
+use crate::scene_view::SceneView;
+use crate::viewer::{ControlEvent, Key, MouseButton, ToneMapping, ViewerControls};
 use crate::workers::Rayon;
 
 /// The scene shown without `--scene`, in the assets directory (design
@@ -111,10 +115,6 @@ impl Options {
 
     /// The scene file to show: `--scene`, or the default scene in the
     /// directory of assets.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the application loads it, later in render-viewer")
-    )]
     fn scene(&self) -> PathBuf {
         self.scene
             .clone()
@@ -227,6 +227,7 @@ fn run(options: &Options, session: &Session) -> Result<()> {
         backend_options,
         options.exit_after_frames,
         Assets::new(options.assets()),
+        options.scene(),
         Rayon::new()?,
     );
     event_loop
@@ -280,21 +281,38 @@ struct App {
     exit_after_frames: Option<u64>,
     /// Where the techniques and their shaders are.
     assets: Assets,
+    /// The scene file to show.
+    scene_path: PathBuf,
     /// What the frame graph loads techniques, records passes and
     /// translates their lists on.
     workers: Rayon,
-    /// The recorders of the passes the graph doesn't record itself.
-    recorders: Recorders<Triangle>,
+    /// The scene technique's recorders.
+    recorders: Recorders<SceneFrame>,
+    /// Each frame's draws, which the recorders read, kept from frame to
+    /// frame so its lists' allocations are reused.
+    scene_frame: SceneFrame,
+    /// The viewer's controls.
+    controls: ViewerControls,
+    /// The tone mapping the running technique draws with.
+    tone_mapping: ToneMapping,
+    /// The scene's instances, lights and cameras: none until it arrives.
+    view: SceneView,
+    /// The uploads of the scene's residency, until a frame acquires them.
+    uploads: Vec<Upload>,
+    /// Where the pointer was when it last moved, if it's in the window.
+    pointer: Option<Vec2>,
     /// Created when the application is first resumed.
     window: Option<Arc<Window>>,
-    /// Renders each frame with the triangle's technique. Created with
-    /// `rhi`, and declared before it so that it's dropped first, even if
-    /// `exiting` doesn't run, and none of its resources is reported as
-    /// leaked.
+    /// Loads the scene, until it arrives. Created with `rhi`, and declared
+    /// before it so that it's dropped first, even if `exiting` doesn't
+    /// run, and what it's building is destroyed before the backend.
+    loader: Option<SceneLoader>,
+    /// Renders each frame with the scene technique. Created with `rhi`,
+    /// and declared before it, as `loader` is.
     frame_graph: Option<FrameGraph>,
-    /// What's drawn each frame, which the triangle's recorder reads.
-    /// Created with `rhi`, and declared before it, as `frame_graph` is.
-    triangle: Option<Triangle>,
+    /// The scene's residency, empty until it arrives. Created with `rhi`,
+    /// and declared before it, as `loader` is.
+    scene_assets: Option<RenderAssets>,
     /// Renders to `window`. Created along with it.
     rhi: Option<Box<dyn RenderHardwareInterface>>,
     /// The timepoints of the frames submitted and maybe not yet complete,
@@ -311,23 +329,33 @@ struct App {
 
 impl App {
     /// An application that will create its backend with `options`, once the
-    /// event loop first resumes it, load its technique from `assets` on
-    /// `workers`, and exit after `exit_after_frames` frames, if that's set.
+    /// event loop first resumes it, load its techniques from `assets` on
+    /// `workers`, load the scene at `scene_path`, and exit after
+    /// `exit_after_frames` frames, if that's set.
     fn new(
         options: BackendOptions,
         exit_after_frames: Option<u64>,
         assets: Assets,
+        scene_path: PathBuf,
         workers: Rayon,
     ) -> Self {
         Self {
             options,
             exit_after_frames,
             assets,
+            scene_path,
             workers,
-            recorders: triangle::recorders(),
+            recorders: clockwork_renderer::recorders(),
+            scene_frame: SceneFrame::default(),
+            controls: ViewerControls::default(),
+            tone_mapping: ToneMapping::default(),
+            view: SceneView::default(),
+            uploads: Vec::new(),
+            pointer: None,
             window: None,
+            loader: None,
             frame_graph: None,
-            triangle: None,
+            scene_assets: None,
             rhi: None,
             in_flight: VecDeque::new(),
             last_frame_start: None,
@@ -337,7 +365,8 @@ impl App {
     }
 
     /// Creates the window, the renderer backend that renders to it, and
-    /// the frame graph, running the triangle's technique.
+    /// the frame graph, running the scene technique, and starts loading
+    /// the scene.
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let attributes = Window::default_attributes().with_title(WINDOW_TITLE);
         let window = Arc::new(
@@ -353,30 +382,54 @@ impl App {
             &self.options,
         )?;
         info!("using {:?} backend", rhi.api());
-        let triangle = Triangle::new(&*rhi)?;
-        let technique = Technique::load(
-            &AssetPath::new(TECHNIQUE)?,
-            &self.assets,
-            rhi.resources(),
-            &self.workers,
-        )
-        .context("failed to load the triangle's technique")?;
         let queues = QueueKind::ALL.map(|kind| Arc::clone(rhi.queue(kind)));
         let mut frame_graph = FrameGraph::new(Arc::clone(rhi.resources()), queues, "frame");
-        frame_graph.set_technique(technique);
+        frame_graph.set_technique(self.load_technique(&*rhi, self.tone_mapping)?);
+        // Frames draw nothing from these assets until the scene's arrive.
+        let mut uploader = Uploader::new(
+            Arc::clone(rhi.resources()),
+            Arc::clone(rhi.queue(QueueKind::Transfer)),
+            Arc::clone(rhi.queue(QueueKind::Graphics)),
+            "empty scene",
+        );
+        let empty = RenderAssetsBuilder::new(Arc::clone(rhi.resources())).finish(&mut uploader)?;
+        let loader = SceneLoader::start(self.scene_path.clone(), &*rhi)?;
 
         self.window = Some(window);
         self.rhi = Some(rhi);
         self.frame_graph = Some(frame_graph);
-        self.triangle = Some(triangle);
+        self.scene_assets = Some(empty);
+        self.loader = Some(loader);
         Ok(())
     }
 
-    /// Runs one frame: updates the game state, then renders it.
+    /// The scene technique that tone maps with `tone_mapping`, loaded on
+    /// `rhi`.
     ///
     /// # Errors
     ///
-    /// Returns an error if rendering fails.
+    /// Returns an error if the technique doesn't load.
+    fn load_technique(
+        &self,
+        rhi: &dyn RenderHardwareInterface,
+        tone_mapping: ToneMapping,
+    ) -> Result<Technique> {
+        let path = tone_mapping.technique();
+        Technique::load(
+            &AssetPath::new(path)?,
+            &self.assets,
+            rhi.resources(),
+            &self.workers,
+        )
+        .with_context(|| format!("failed to load the technique {path}"))
+    }
+
+    /// Runs one frame: updates the view, then renders it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the scene failed to load, its technique doesn't
+    /// load, or rendering fails.
     fn frame(&mut self) -> Result<()> {
         let start = Instant::now();
         let delta = self
@@ -386,11 +439,49 @@ impl App {
         self.frame_count += 1;
         trace!(frame = self.frame_count, ?delta, "starting frame");
 
-        self.update(delta);
+        self.update(delta)?;
         self.render()
     }
 
-    /// Renders the triangle to a surface image and presents it, once the frame
+    /// Advances the view by `delta`, the time since the previous frame:
+    /// takes the scene if it has arrived, flies the camera, and installs
+    /// the technique for the tone mapping if it changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the scene failed to load, or the technique
+    /// doesn't load.
+    fn update(&mut self, delta: Duration) -> Result<()> {
+        if let Some(loaded) = self.loader.as_mut().and_then(SceneLoader::try_take) {
+            let loaded = loaded?;
+            self.loader = None;
+            let view = loaded.view;
+            self.controls
+                .set_scene(view.cameras().to_vec(), view.bounds(), view.metered_ev100());
+            info!(
+                "the scene is resident, metered at EV100 {:.1}",
+                self.controls.ev100()
+            );
+            self.view = view;
+            self.uploads = loaded.assets.uploads;
+            self.scene_assets = Some(loaded.assets.assets);
+        }
+        self.controls.update(delta);
+        let tone_mapping = self.controls.tone_mapping();
+        if tone_mapping != self.tone_mapping
+            && let Some(rhi) = &self.rhi
+        {
+            let technique = self.load_technique(&**rhi, tone_mapping)?;
+            if let Some(frame_graph) = &mut self.frame_graph {
+                frame_graph.set_technique(technique);
+            }
+            self.tone_mapping = tone_mapping;
+            info!("tone mapping with {tone_mapping:?}");
+        }
+        Ok(())
+    }
+
+    /// Renders the scene to a surface image and presents it, once the frame
     /// [`FRAMES_IN_FLIGHT`] before it is complete. Nothing is drawn if
     /// there's no image to draw to, such as while the window is minimised.
     /// If the window's surface was lost, it's recreated, and the frame is
@@ -401,8 +492,8 @@ impl App {
     /// Returns an error if rendering fails, or a lost surface can't be
     /// recreated.
     fn render(&mut self) -> Result<()> {
-        let (Some(rhi), Some(frame_graph), Some(triangle)) =
-            (&mut self.rhi, &mut self.frame_graph, &mut self.triangle)
+        let (Some(rhi), Some(frame_graph), Some(scene_assets)) =
+            (&mut self.rhi, &mut self.frame_graph, &self.scene_assets)
         else {
             return Ok(());
         };
@@ -411,15 +502,25 @@ impl App {
             let oldest = self.in_flight.pop_front().expect("a frame is in flight");
             graphics.wait(oldest)?;
         }
+        let snapshot = self
+            .view
+            .snapshot(self.controls.camera(), self.controls.ev100());
         let rendered = draw_frame(
             &mut **rhi,
             frame_graph,
             &self.recorders,
-            triangle,
+            &mut self.scene_frame,
+            scene_assets,
+            snapshot,
+            &self.uploads,
             &self.workers,
         );
         match rendered {
-            Ok(Some(timepoint)) => self.in_flight.push_back(timepoint),
+            Ok(Some(timepoint)) => {
+                // The frame acquired the uploads, so later ones needn't.
+                self.uploads.clear();
+                self.in_flight.push_back(timepoint);
+            }
             Ok(None) => {}
             Err(ExecuteError::Rhi(RhiError::SurfaceLost)) => self.recreate_surface()?,
             Err(err) => return Err(err.into()),
@@ -448,9 +549,38 @@ impl App {
             .is_some_and(|frames| self.frame_count >= frames)
     }
 
-    /// Advances the game state by `delta`, the time since the previous frame.
-    fn update(&mut self, _delta: Duration) {
-        // TODO: update the game state.
+    /// Feeds the controls what `event` means to them, if anything.
+    fn control(&mut self, event: &WindowEvent) {
+        let control = match event {
+            WindowEvent::MouseInput { state, button, .. } => {
+                control_button(*button).map(|button| match state {
+                    ElementState::Pressed => ControlEvent::ButtonPressed(button),
+                    ElementState::Released => ControlEvent::ButtonReleased(button),
+                })
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let position = Vec2::new(position.x as f32, position.y as f32);
+                let last = self.pointer.replace(position);
+                last.map(|last| ControlEvent::PointerMoved(position - last))
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.pointer = None;
+                None
+            }
+            WindowEvent::MouseWheel { delta, .. } => Some(ControlEvent::Scrolled(notches(*delta))),
+            WindowEvent::KeyboardInput { event, .. } if !event.repeat => match event.physical_key {
+                PhysicalKey::Code(code) => control_key(code).map(|key| match event.state {
+                    ElementState::Pressed => ControlEvent::KeyPressed(key),
+                    ElementState::Released => ControlEvent::KeyReleased(key),
+                }),
+                PhysicalKey::Unidentified(_) => None,
+            },
+            WindowEvent::Focused(false) => Some(ControlEvent::FocusLost),
+            _ => None,
+        };
+        if let Some(control) = control {
+            self.controls.handle(control);
+        }
     }
 
     /// Stores `err` to be returned from `main`, and stops the event loop.
@@ -460,40 +590,95 @@ impl App {
     }
 }
 
-/// Renders a frame with `frame_graph`, recording its passes with
-/// `recorders`, which read `triangle`, on `workers`, to a surface image from
-/// `rhi`, and presents it. Returns the frame's timepoint, or `None` if there
-/// was no image to render to. The first frame acquires the triangle's
-/// upload, and waits for it.
+/// The controls' button for a `winit` mouse button, or `None` for one they
+/// don't use.
+fn control_button(button: winit::event::MouseButton) -> Option<MouseButton> {
+    match button {
+        winit::event::MouseButton::Left => Some(MouseButton::Left),
+        winit::event::MouseButton::Middle => Some(MouseButton::Middle),
+        winit::event::MouseButton::Right => Some(MouseButton::Right),
+        _ => None,
+    }
+}
+
+/// The controls' key for a physical key, or `None` for one they don't use.
+/// The physical key is matched, not the character it types, so `=` brightens
+/// without Shift, and the controls are where they are on any layout.
+fn control_key(code: KeyCode) -> Option<Key> {
+    Some(match code {
+        KeyCode::ShiftLeft | KeyCode::ShiftRight => Key::Shift,
+        KeyCode::KeyW => Key::W,
+        KeyCode::KeyA => Key::A,
+        KeyCode::KeyS => Key::S,
+        KeyCode::KeyD => Key::D,
+        KeyCode::KeyQ => Key::Q,
+        KeyCode::KeyE => Key::E,
+        KeyCode::KeyF => Key::F,
+        KeyCode::KeyC => Key::C,
+        KeyCode::KeyT => Key::T,
+        KeyCode::Equal | KeyCode::NumpadAdd => Key::Brighter,
+        KeyCode::Minus | KeyCode::NumpadSubtract => Key::Darker,
+        _ => return None,
+    })
+}
+
+/// How many pixels of a touchpad's scrolling make a notch of a wheel.
+const PIXELS_PER_NOTCH: f64 = 50.0;
+
+/// How many notches of the wheel `delta` is, positive away from the user.
+fn notches(delta: MouseScrollDelta) -> f32 {
+    match delta {
+        MouseScrollDelta::LineDelta(_, lines) => lines,
+        MouseScrollDelta::PixelDelta(pixels) => (pixels.y / PIXELS_PER_NOTCH) as f32,
+    }
+}
+
+/// Renders a frame of `snapshot`, drawing from `scene_assets`, with
+/// `frame_graph`, recording its passes with `recorders`, which read
+/// `scene_frame`, on `workers`, to a surface image from `rhi`, and presents
+/// it. The frame acquires `uploads`. Returns the frame's timepoint, or
+/// `None` if there was no image to render to.
 ///
 /// # Errors
 ///
-/// Returns an error if acquiring, compiling, executing or presenting fails.
+/// Returns an error if acquiring, preparing, compiling, executing or
+/// presenting fails.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a frame's inputs, each borrowed from a different field"
+)]
 fn draw_frame(
     rhi: &mut dyn RenderHardwareInterface,
     frame_graph: &mut FrameGraph,
-    recorders: &Recorders<Triangle>,
-    triangle: &mut Triangle,
+    recorders: &Recorders<SceneFrame>,
+    scene_frame: &mut SceneFrame,
+    scene_assets: &RenderAssets,
+    snapshot: &RenderSnapshot,
+    uploads: &[Upload],
     workers: &dyn WorkerPool,
 ) -> Result<Option<GpuTimepoint>, ExecuteError> {
     let Some(image) = rhi.acquire_surface_image()? else {
         return Ok(None);
     };
     let resources = Arc::clone(rhi.resources());
-    let uploads: Vec<Upload> = triangle.take_upload().into_iter().collect();
     let transient = resources.begin_transient_frame();
-    let executed = frame_graph.execute(
-        &Frame {
-            output: image.texture,
-            imports: &[],
-            uploads: &uploads,
-            transient: &transient,
-        },
-        &OutputDesc::surface(image.format, image.extent),
-        recorders,
-        triangle,
-        workers,
-    );
+    let executed = scene_frame
+        .prepare(scene_assets, snapshot, &transient, image.extent)
+        .map_err(ExecuteError::Rhi)
+        .and_then(|()| {
+            frame_graph.execute(
+                &Frame {
+                    output: image.texture,
+                    imports: &[],
+                    uploads,
+                    transient: &transient,
+                },
+                &OutputDesc::surface(image.format, image.extent),
+                recorders,
+                scene_frame,
+                workers,
+            )
+        });
     // Every list is translated, so the frame's transient memory can end.
     resources.end_transient_frame(transient);
     let batch = executed?;
@@ -574,10 +759,12 @@ impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         // Destroy the backend, and with it the window surface and swapchain,
         // while the event loop's connection to the window system is still
-        // open. The frame graph's and the triangle's resources are destroyed
-        // first, so none is reported as leaked.
+        // open. The loading thread is joined, and the frame graph's and the
+        // scene's resources are destroyed, first, so none is reported as
+        // leaked.
+        self.loader = None;
         self.frame_graph = None;
-        self.triangle = None;
+        self.scene_assets = None;
         self.rhi = None;
     }
 
@@ -594,7 +781,7 @@ impl ApplicationHandler for App {
                     rhi.resize(window_size(size));
                 }
             }
-            _ => {}
+            event => self.control(&event),
         }
     }
 }
@@ -863,5 +1050,68 @@ mod tests {
             "failing because of --fail-on-warnings: 0 errors and 1 warning were logged"
         );
         assert!(check_warnings(1, 0, true).is_err());
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    //! Tests of what `winit`'s input means to the viewer's controls (R14).
+
+    use winit::dpi::PhysicalPosition;
+
+    use super::*;
+
+    /// The keys the controls use are found by where they are, and the
+    /// exposure keys have their numeric keypad equivalents.
+    #[test]
+    fn keys_map_to_the_controls() {
+        assert_eq!(control_key(KeyCode::KeyW), Some(Key::W));
+        assert_eq!(control_key(KeyCode::KeyT), Some(Key::T));
+        assert_eq!(control_key(KeyCode::ShiftLeft), Some(Key::Shift));
+        assert_eq!(control_key(KeyCode::ShiftRight), Some(Key::Shift));
+        assert_eq!(control_key(KeyCode::Equal), Some(Key::Brighter));
+        assert_eq!(control_key(KeyCode::NumpadAdd), Some(Key::Brighter));
+        assert_eq!(control_key(KeyCode::Minus), Some(Key::Darker));
+        assert_eq!(control_key(KeyCode::NumpadSubtract), Some(Key::Darker));
+    }
+
+    /// Keys the controls don't use are ignored.
+    #[test]
+    fn other_keys_are_ignored() {
+        assert_eq!(control_key(KeyCode::KeyZ), None);
+        assert_eq!(control_key(KeyCode::Escape), None);
+    }
+
+    /// The three buttons the controls use map to theirs, and others are
+    /// ignored.
+    #[test]
+    fn buttons_map_to_the_controls() {
+        assert_eq!(
+            control_button(winit::event::MouseButton::Left),
+            Some(MouseButton::Left)
+        );
+        assert_eq!(
+            control_button(winit::event::MouseButton::Middle),
+            Some(MouseButton::Middle)
+        );
+        assert_eq!(
+            control_button(winit::event::MouseButton::Right),
+            Some(MouseButton::Right)
+        );
+        assert_eq!(control_button(winit::event::MouseButton::Back), None);
+    }
+
+    /// A wheel's lines are notches, and a touchpad's pixels are scaled to
+    /// them, both positive away from the user.
+    #[test]
+    fn scrolling_is_counted_in_notches() {
+        assert_eq!(notches(MouseScrollDelta::LineDelta(0.0, 2.0)), 2.0);
+        assert_eq!(
+            notches(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
+                0.0,
+                -PIXELS_PER_NOTCH
+            ))),
+            -1.0
+        );
     }
 }

@@ -12,13 +12,6 @@
 //! one is active moves the free camera from where it was. Keys also change
 //! the exposure and the tone mapping, which the controls hold for the
 //! application to read.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the application feeds the controls events, later in render-viewer"
-    )
-)]
 
 use std::time::Duration;
 

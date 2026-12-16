@@ -2,13 +2,6 @@
 //! imports a scene file, logs the import's report, builds the scene's
 //! residency and view, and sends them to the main thread, which draws the
 //! background until they arrive.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the application starts the loading thread, later in render-viewer"
-    )
-)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
