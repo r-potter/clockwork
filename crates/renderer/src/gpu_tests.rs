@@ -1,4 +1,7 @@
-//! T1 tests of residency, on a headless backend (design 0005, "Test plan").
+//! T1 tests of the renderer, on a headless backend (design 0005, "Test
+//! plan"): residency here, and the scene technique in `scene_tests`.
+
+mod scene_tests;
 
 use std::path::Path;
 use std::sync::Arc;

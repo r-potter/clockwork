@@ -138,16 +138,22 @@ Each frame:
 [programs.depth]
 source = "scene.slang"
 vertex = "depthVertex"
+fragment = "depthFragment"
 
 [programs.depth-masked]
 source = "scene.slang"
-vertex = "depthVertex"
+vertex = "depthMaskedVertex"
 fragment = "depthMaskedFragment"
 
 [programs.forward]
 source = "scene.slang"
 vertex = "forwardVertex"
 fragment = "forwardFragment"
+
+[programs.background]
+source = "scene.slang"
+vertex = "backgroundVertex"
+fragment = "backgroundFragment"
 
 [programs.tonemap]
 source = "tonemap.slang"
@@ -193,7 +199,7 @@ colour = [{ texture = "output", load = "discard" }]
 The forward pass's clear colour is replaced by the snapshot's background. The recorder draws a fullscreen triangle at depth 0 first, since the technique's clear value is fixed. This is equivalent, and keeps the background in the snapshot. The depth prepass is worth having because shading is the forward pass's whole cost. With the prepass, each pixel is shaded once, whatever order opaque instances are drawn in.
 
 **Depth.** The prepass clears to 0 and tests `Greater`, as reverse-Z requires. The forward pass tests `GreaterOrEqual` with writes off, so it shades only the surface the prepass kept:
-- **Opaque instances** use the `depth` program, which has no fragment stage.
+- **Opaque instances** use the `depth` program, whose fragment stage is empty.
 - **Masked instances** use `depth-masked`, which samples opacity and discards below the threshold. The forward pass repeats the test, so its result matches.
 - **Both passes' vertex shaders** call one function that computes the position, marked `precise`, so the prepass and the forward pass compute the same depth.
 
@@ -589,3 +595,4 @@ Filled in at close-out.
 | 2026-12-16 | Revised during `render-technique`, after review: `metered_ev100` sums illuminance in `f64`, so lights at the centre of tiny bounds, whose squared distance underflows an `f32`, meter a high EV100 rather than overflowing to the 0 of an unlit scene. It still ignores a point or spot light's range and a spot's cone, which `TODO.md` tracks ("Shading") |
 | 2026-12-16 | Revised during `render-technique`, filling in what "GPU data" left open. The push data is `DrawPushData`. `GpuInstance`'s normal matrix is the cofactor matrix of the transform's linear part, signed so mirrored instances' normals point outwards: the inverse transpose up to a positive scale, which the shaders normalize away, but with no division, so a transform that flattens a mesh keeps its plane's normals rather than becoming infinite. `GpuLight` holds the inverse of its range, 0 for none, rather than the range, and a point or directional light has cone scale 0 and offset 1, so the shaders apply the range window and cone attenuation to every light without a special case or an infinity. `FrameConstants` holds the camera as a homogeneous eye, its position with w 1 for a perspective camera, or the direction it looks from with w 0 for an orthographic one, so the shaders find the direction to the viewer for either projection. Matrices are column-major, as `glam` stores them ("GPU data") |
 | 2026-12-16 | Revised during `render-technique`, filling in what "Shading" left open, with the CPU reference. Lambertian diffuse is weighted by 1 − E, where E is the specular lobe's albedo by Karis' approximation, clamped to [0, 1], for direct and ambient light alike, so diffuse and specular together stay within 3% of the white furnace's bound. Weighting by 1 − F(v·h) instead let a smooth dielectric seen at a grazing angle reflect 22% more than it received. Roughness is clamped to at least 0.045, as Filament does, and a point or spot light's squared distance to at least 10⁻⁴ m². Specular ambient light is the sky's radiance if the reflected direction points up, and the ground's otherwise ("Shading") |
+| 2026-12-16 | Revised during `render-technique`, filling in what "The technique" left open. The frame graph's raster programs need a fragment stage, so the opaque prepass's `depth` program has an empty `depthFragment`, and its `depthVertex` writes only the position, since an output nothing reads is a validation warning. The masked prepass has its own vertex entry point, which writes the UVs and vertex alpha its fragment shader reads. Both, and `forwardVertex`, compute the position with one `precise` function. The background is drawn by its own program, `background`, with a fullscreen triangle at depth 0 that reads the frame's constants through a draw's push data. The shaders test a mesh's attribute addresses for null through their two 32-bit halves, since comparing a pointer with null needs the `shaderInt64` feature, which the RHI doesn't enable, and padding is in 32-bit words for the same reason ("The technique", "GPU data") |
