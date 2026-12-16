@@ -35,6 +35,6 @@ pub use descriptions::{AlphaContent, ImageData, MeshData};
 pub use exposure::{exposure_scale, metered_ev100};
 pub use framing::framing_camera;
 pub use material::{Input, SurfaceMaterial, TextureInput};
-pub use recorders::{TECHNIQUE, recorders};
+pub use recorders::{AGX_TECHNIQUE, TECHNIQUE, recorders};
 pub use scene_frame::SceneFrame;
 pub use snapshot::{AmbientLight, Instance, Light, RenderSnapshot};

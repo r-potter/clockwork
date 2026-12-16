@@ -21,6 +21,11 @@ use crate::scene_frame::PreparedDraw;
 /// The technique that draws scenes, in the assets directory.
 pub const TECHNIQUE: &str = "techniques/scene.toml";
 
+/// The technique that draws scenes tone mapped with AgX rather than PBR
+/// Neutral, in the assets directory. It has the same passes as
+/// [`TECHNIQUE`], so the same recorders draw it.
+pub const AGX_TECHNIQUE: &str = "techniques/scene-agx.toml";
+
 /// The depth prepass's test: reverse-Z's, keeping the nearest surface.
 const PREPASS_DEPTH: DepthTest = DepthTest {
     compare: CompareOp::Greater,
