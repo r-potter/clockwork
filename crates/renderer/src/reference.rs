@@ -259,6 +259,105 @@ pub(crate) fn exposed(radiance: Vec3, scale: f32) -> Vec3 {
     (radiance * scale).clamp(Vec3::ZERO, Vec3::splat(65504.0))
 }
 
+/// A tone curve, which takes exposed radiance to display-linear colour in
+/// [0, 1], as `tonemap.slang`'s fragment entry points do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToneCurve {
+    /// Khronos PBR Neutral, the default.
+    PbrNeutral,
+    /// Sobotka's AgX, with its "Base" look.
+    Agx,
+}
+
+impl ToneCurve {
+    /// `colour`, exposed, tone mapped.
+    pub(crate) fn apply(self, colour: Vec3) -> Vec3 {
+        match self {
+            Self::PbrNeutral => pbr_neutral(colour),
+            Self::Agx => agx(colour),
+        }
+    }
+}
+
+/// Khronos PBR Neutral, as its specification's GLSL gives it: an offset
+/// that darkens the shadows a little, then above 0.76 a compression of
+/// the peak channel towards 1, desaturating as it compresses.
+fn pbr_neutral(colour: Vec3) -> Vec3 {
+    const START_COMPRESSION: f32 = 0.8 - 0.04;
+    const DESATURATION: f32 = 0.15;
+    let x = colour.min_element();
+    let offset = if x < 0.08 { x - 6.25 * x * x } else { 0.04 };
+    let colour = colour - offset;
+    let peak = colour.max_element();
+    if peak < START_COMPRESSION {
+        return colour;
+    }
+    let d = 1.0 - START_COMPRESSION;
+    let new_peak = 1.0 - d * d / (peak + d - START_COMPRESSION);
+    let colour = colour * (new_peak / peak);
+    let g = 1.0 - 1.0 / (DESATURATION * (peak - new_peak) + 1.0);
+    colour.lerp(Vec3::splat(new_peak), g)
+}
+
+/// The matrix into AgX's working space, by columns, as Blender's AgX
+/// gives it for Rec. 709 primaries.
+const AGX_INSET: [Vec3; 3] = [
+    Vec3::new(0.842_479_06, 0.042_328_24, 0.042_375_655),
+    Vec3::new(0.078_433_6, 0.878_468_6, 0.078_433_6),
+    Vec3::new(0.079_223_745, 0.079_166_13, 0.879_143),
+];
+
+/// The matrix out of AgX's working space, by columns: [`AGX_INSET`]'s
+/// inverse.
+const AGX_OUTSET: [Vec3; 3] = [
+    Vec3::new(1.196_879, -0.052_896_85, -0.052_971_635),
+    Vec3::new(-0.098_020_88, 1.151_903_1, -0.098_043_45),
+    Vec3::new(-0.099_029_74, -0.098_961_18, 1.151_073_7),
+];
+
+/// The least and greatest exposures AgX's log encoding covers, in stops
+/// from mid grey's 0.18.
+const AGX_EV_RANGE: (f32, f32) = (-12.473_93, 4.026_069);
+
+/// Sobotka's AgX with its "Base" look, through the published polynomial
+/// fit of its log curve: into its working space, a log encoding over
+/// [`AGX_EV_RANGE`], the curve, out of its working space, and decoded
+/// with a 2.2 gamma to display-linear light.
+fn agx(colour: Vec3) -> Vec3 {
+    let times =
+        |columns: [Vec3; 3], v: Vec3| columns[0] * v.x + columns[1] * v.y + columns[2] * v.z;
+    let (low, high) = AGX_EV_RANGE;
+    let encoded = times(AGX_INSET, colour).map(|value| {
+        let stops = if value > 0.0 { value.log2() } else { low };
+        (stops.clamp(low, high) - low) / (high - low)
+    });
+    let curved = encoded.map(|x| {
+        let x2 = x * x;
+        let x4 = x2 * x2;
+        15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x
+            - 0.002_32
+    });
+    times(AGX_OUTSET, curved).map(|value| value.max(0.0).powf(2.2))
+}
+
+/// `value`, display-linear, encoded with the sRGB transfer function, as
+/// an sRGB output's format encodes it.
+pub(crate) fn srgb_encode(value: f32) -> f32 {
+    let value = value.clamp(0.0, 1.0);
+    if value <= 0.003_130_8 {
+        value * 12.92
+    } else {
+        1.055 * value.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// `colour`, display-linear, as an 8-bit sRGB texel's red, green and blue.
+pub(crate) fn srgb8(colour: Vec3) -> [u8; 3] {
+    colour
+        .to_array()
+        .map(|value| (srgb_encode(value) * 255.0).round() as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use std::f32::consts::FRAC_PI_4;
@@ -518,5 +617,85 @@ mod tests {
         assert_eq!(read(&input, texel), Vec4::new(0.5, 0.0, 0.0, 0.0));
         input.channel = Channel::Rgb;
         assert!(read(&input, texel).abs_diff_eq(Vec4::new(-0.8, 0.5, 0.0, 0.0), 1e-6));
+    }
+    /// PBR Neutral matches values worked from its specification's GLSL:
+    /// mid tones lose only the 0.04 offset, shadows a smaller one, and a
+    /// bright colour's peak is compressed below 1 and desaturated.
+    #[test]
+    fn pbr_neutral_matches_its_specification() {
+        let cases = [
+            (Vec3::splat(0.5), Vec3::splat(0.46)),
+            (
+                Vec3::new(0.05, 0.2, 0.3),
+                Vec3::new(0.015_625, 0.165_625, 0.265_625),
+            ),
+            (
+                Vec3::new(2.0, 1.0, 0.5),
+                Vec3::new(0.96, 0.534_091, 0.321_136),
+            ),
+        ];
+        for (input, expected) in cases {
+            let mapped = ToneCurve::PbrNeutral.apply(input);
+            assert!(mapped.abs_diff_eq(expected, 1e-5), "{input}: {mapped}");
+        }
+    }
+
+    /// AgX matches values worked from its published fit: black stays
+    /// black, mid grey brightens to about 0.214, and a saturated colour
+    /// keeps its hue.
+    #[test]
+    fn agx_matches_its_published_fit() {
+        let cases = [
+            (Vec3::ZERO, Vec3::ZERO),
+            (
+                Vec3::splat(0.18),
+                Vec3::new(0.214_467, 0.214_533, 0.214_537),
+            ),
+            (
+                Vec3::new(1.0, 0.1, 0.01),
+                Vec3::new(0.681_348, 0.161_113, 0.055_78),
+            ),
+        ];
+        for (input, expected) in cases {
+            let mapped = ToneCurve::Agx.apply(input);
+            assert!(mapped.abs_diff_eq(expected, 1e-4), "{input}: {mapped}");
+        }
+    }
+
+    /// At 65504, the forward pass's clamp, both curves are finite and
+    /// white, to within AgX's fit, which reaches 0.9965.
+    #[test]
+    fn both_curves_are_white_at_the_clamp() {
+        for curve in [ToneCurve::PbrNeutral, ToneCurve::Agx] {
+            let mapped = curve.apply(Vec3::splat(65504.0));
+            assert!(mapped.is_finite(), "{curve:?}: {mapped}");
+            assert!(mapped.abs_diff_eq(Vec3::ONE, 0.004), "{curve:?}: {mapped}");
+            assert_eq!(
+                srgb8(mapped).map(|value| value >= 254),
+                [true; 3],
+                "{curve:?}"
+            );
+        }
+    }
+
+    /// Both curves brighten as their input does.
+    #[test]
+    fn both_curves_increase() {
+        for curve in [ToneCurve::PbrNeutral, ToneCurve::Agx] {
+            let mut last = -1.0;
+            for step in 0..200 {
+                let grey = curve.apply(Vec3::splat(1.1f32.powi(step) * 1e-4)).y;
+                assert!(grey >= last, "{curve:?} at step {step}: {grey} < {last}");
+                last = grey;
+            }
+        }
+    }
+
+    /// The sRGB encoding is linear near black, 0.5 encodes as 188, and 1
+    /// as 255.
+    #[test]
+    fn srgb_encodes_with_its_transfer_function() {
+        assert!((srgb_encode(0.002) - 0.025_84).abs() < 1e-6);
+        assert_eq!(srgb8(Vec3::new(0.0, 0.5, 1.0)), [0, 188, 255]);
     }
 }
