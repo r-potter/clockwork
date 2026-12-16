@@ -1,0 +1,156 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"ABeautifulGame\")"
+---
+nodes:
+  0 "King_B" at (-0.0314, 0.0175, 0.2201) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 "King_W" at (-0.0318, 0.0175, -0.2203) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 1
+  2 "Queen_B" at (0.0307, 0.0176, 0.2198) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 2
+  3 "Queen_W" at (0.0309, 0.0169, -0.2203) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 3
+  4 "Chessboard" mesh 4
+  5 "Pawn_Body_W1" at (0.2185, 0.0149, -0.1560) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    6 "Pawn_Top_W1" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  7 "Pawn_Body_W2" at (0.1563, 0.0149, -0.1561) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    8 "Pawn_Top_W2" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  9 "Pawn_Body_W3" at (0.0936, 0.0149, -0.0941) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    10 "Pawn_Top_W3" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  11 "Pawn_Body_W4" at (0.0312, 0.0149, -0.0312) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    12 "Pawn_Top_W4" at (-0.0312, -0.0149, 0.0312) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  13 "Pawn_Body_W5" at (-0.0312, 0.0149, -0.1564) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    14 "Pawn_Top_W5" at (-0.0312, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  15 "Pawn_Body_W6" at (-0.0938, 0.0149, -0.1562) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    16 "Pawn_Top_W6" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  17 "Pawn_Body_W7" at (-0.1564, 0.0149, -0.1564) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    18 "Pawn_Top_W7" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  19 "Pawn_Body_W8" at (-0.2192, 0.0149, -0.1563) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+    20 "Pawn_Top_W8" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+  21 "Pawn_Body_B1" at (-0.2192, 0.0149, 0.1564) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    22 "Pawn_Top_B1" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  23 "Pawn_Body_B2" at (-0.1567, 0.0149, 0.1562) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    24 "Pawn_Top_B2" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  25 "Pawn_Body_B3" at (-0.0938, 0.0149, 0.1563) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    26 "Pawn_Top_B3" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  27 "Pawn_Body_B4" at (-0.0313, 0.0149, 0.0936) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    28 "Pawn_Top_B4" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  29 "Pawn_Body_B5" at (0.0312, 0.0149, 0.1563) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    30 "Pawn_Top_B5" at (-0.0312, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  31 "Pawn_Body_B6" at (0.0938, 0.0149, 0.1561) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    32 "Pawn_Top_B6" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  33 "Pawn_Body_B7" at (0.1561, 0.0149, 0.1563) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    34 "Pawn_Top_B7" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  35 "Pawn_Body_B8" at (0.2188, 0.0149, 0.1563) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+    36 "Pawn_Top_B8" at (-0.0313, -0.0149, 0.0313) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+  37 "Castle_B1" at (-0.2188, 0.0180, 0.2196) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 9
+  38 "Castle_B2" at (0.2200, 0.0180, 0.2196) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 9
+  39 "Castle_W1" at (0.2197, 0.0168, -0.2197) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 10
+  40 "Castle_W2" at (-0.2186, 0.0171, -0.2200) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 10
+  41 "Knight_B1" at (-0.1568, 0.0170, 0.2200) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 11
+  42 "Knight_B2" at (0.1585, 0.0170, 0.2197) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 11
+  43 "Knight_W1" at (0.1581, 0.0170, -0.2210) rotated (0.0000, -1.0000, 0.0000, 0.0000) scaled (1.0000, 1.0000, 1.0000) mesh 12
+  44 "Knight_W2" at (-0.1567, 0.0170, -0.2201) rotated (0.0000, -1.0000, 0.0000, 0.0000) scaled (1.0000, 1.0000, 1.0000) mesh 12
+  45 "Bishop_B1" at (-0.0940, 0.0170, 0.2191) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 13
+  46 "Bishop_B2" at (0.0895, 0.0170, 0.2195) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 13
+  47 "Bishop_W1" at (0.0903, 0.0170, -0.2176) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 14
+  48 "Bishop_W2" at (-0.0942, 0.0170, -0.2206) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 14
+meshes:
+  0 "King_Shared"
+    submesh 0: material 0, 29097 vertices, 40480 triangles, 1 UV set, tangents, bounds (-0.0280, 0.0000, -0.0280)..(0.0280, 0.1515, 0.0280)
+  1 "King_Shared"
+    submesh 0: material 1, 29097 vertices, 40480 triangles, 1 UV set, tangents, bounds (-0.0280, 0.0000, -0.0280)..(0.0280, 0.1515, 0.0280)
+  2 "Queen_Shared"
+    submesh 0: material 2, 20990 vertices, 34368 triangles, 1 UV set, tangents, bounds (-0.0267, 0.0000, -0.0267)..(0.0267, 0.1361, 0.0267)
+  3 "Queen_Shared"
+    submesh 0: material 3, 20990 vertices, 34368 triangles, 1 UV set, tangents, bounds (-0.0267, 0.0000, -0.0267)..(0.0267, 0.1361, 0.0267)
+  4 "Chessboard"
+    submesh 0: material 4, 113225 vertices, 92416 triangles, 1 UV set, tangents, bounds (-0.3527, 0.0000, -0.3527)..(0.3527, 0.0185, 0.3527)
+  5 "Pawn_Body_Shared"
+    submesh 0: material 5, 25957 vertices, 47232 triangles, 1 UV set, tangents, bounds (-0.0210, 0.0000, -0.0210)..(0.0210, 0.0498, 0.0210)
+  6 "Pawn_Top_Shared"
+    submesh 0: material 6, 1131 vertices, 2208 triangles, 1 UV set, tangents, bounds (0.0204, 0.0593, -0.0421)..(0.0421, 0.0814, -0.0204)
+  7 "Pawn_Body_Shared"
+    submesh 0: material 7, 25957 vertices, 47232 triangles, 1 UV set, tangents, bounds (-0.0210, 0.0000, -0.0210)..(0.0210, 0.0498, 0.0210)
+  8 "Pawn_Top_Shared"
+    submesh 0: material 8, 1131 vertices, 2208 triangles, 1 UV set, tangents, bounds (0.0204, 0.0593, -0.0421)..(0.0421, 0.0814, -0.0204)
+  9 "Castle_Shared"
+    submesh 0: material 9, 24193 vertices, 30528 triangles, 1 UV set, tangents, bounds (-0.0268, 0.0000, -0.0268)..(0.0268, 0.0971, 0.0268)
+  10 "Castle_Shared"
+    submesh 0: material 10, 24193 vertices, 30528 triangles, 1 UV set, tangents, bounds (-0.0268, 0.0000, -0.0268)..(0.0268, 0.0971, 0.0268)
+  11 "Knight_Shared"
+    submesh 0: material 11, 6432 vertices, 11184 triangles, 1 UV set, tangents, bounds (-0.0250, -0.0004, -0.0321)..(0.0250, 0.0997, 0.0281)
+  12 "Knight_Shared"
+    submesh 0: material 12, 6432 vertices, 11184 triangles, 1 UV set, tangents, bounds (-0.0250, -0.0004, -0.0321)..(0.0250, 0.0997, 0.0281)
+  13 "Bishop_Shared"
+    submesh 0: material 13, 42273 vertices, 75056 triangles, 1 UV set, tangents, bounds (-0.0243, -0.0004, -0.0243)..(0.0243, 0.1236, 0.0243)
+  14 "Bishop_Shared"
+    submesh 0: material 14, 42273 vertices, 75056 triangles, 1 UV set, tangents, bounds (-0.0243, -0.0004, -0.0243)..(0.0243, 0.1236, 0.0243)
+materials:
+  0 "King_Black": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 1 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 1 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 1 r sampler mag linear min linear mip linear wrap repeat repeat
+  1 "King_White": diffuse_color (1.0000, 1.0000, 1.0000) image 3 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 4 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 4 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 5 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 4 r sampler mag linear min linear mip linear wrap repeat repeat
+  2 "Queen_Black": diffuse_color (1.0000, 1.0000, 1.0000) image 6 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 7 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 7 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 8 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 7 r sampler mag linear min linear mip linear wrap repeat repeat
+  3 "Queen_White": diffuse_color (1.0000, 1.0000, 1.0000) image 9 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 10 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 10 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 11 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 10 r sampler mag linear min linear mip linear wrap repeat repeat
+  4 "Chessboard": diffuse_color (1.0000, 1.0000, 1.0000) image 12 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 13 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 13 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 14 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 13 r sampler mag linear min linear mip linear wrap repeat repeat
+  5 "Pawn_Body_White": diffuse_color (1.0000, 1.0000, 1.0000) image 15 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 16 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 16 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 17 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 16 r sampler mag linear min linear mip linear wrap repeat repeat
+  6 "Pawn_Top_White": diffuse_color (1.0000, 1.0000, 0.8280), metallic 1.0000 image 16 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 16 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 17 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  7 "Pawn_Body_Black": diffuse_color (1.0000, 1.0000, 1.0000) image 18 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 16 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 16 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 17 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 16 r sampler mag linear min linear mip linear wrap repeat repeat
+  8 "Pawn_Top_Black": diffuse_color (0.2995, 0.5000, 0.4500), metallic 1.0000 image 16 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 16 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 17 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat
+  9 "Castle_Black": diffuse_color (1.0000, 1.0000, 1.0000) image 19 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 20 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 20 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 21 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 20 r sampler mag linear min linear mip linear wrap repeat repeat
+  10 "Castle_White": diffuse_color (1.0000, 1.0000, 1.0000) image 22 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 20 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 20 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 21 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 20 r sampler mag linear min linear mip linear wrap repeat repeat
+  11 "Knight_Black": diffuse_color (1.0000, 1.0000, 1.0000) image 23 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 24 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 24 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 25 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 24 r sampler mag linear min linear mip linear wrap repeat repeat
+  12 "Knight_White": diffuse_color (1.0000, 1.0000, 1.0000) image 26 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 24 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 24 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 25 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 24 r sampler mag linear min linear mip linear wrap repeat repeat
+  13 "Bishop_Black": diffuse_color (1.0000, 1.0000, 1.0000) image 27 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 28 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 28 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 29 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 28 r sampler mag linear min linear mip linear wrap repeat repeat
+  14 "Bishop_White": diffuse_color (1.0000, 1.0000, 1.0000) image 30 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 31 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 31 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 32 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 31 r sampler mag linear min linear mip linear wrap repeat repeat
+images:
+  0 "King_black_base_color" 2048x2048 rgba8
+  1 "King_black_ORM" 2048x2048 rgba8
+  2 "King_black_normal" 2048x2048 rgba8
+  3 "King_white_base_color" 2048x2048 rgba8
+  4 "King_white_ORM" 2048x2048 rgba8
+  5 "King_white_normal" 2048x2048 rgba8
+  6 "Queen_black_base_color" 2048x2048 rgba8
+  7 "Queen_black_ORM" 2048x2048 rgba8
+  8 "Queen_black_normal" 2048x2048 rgba8
+  9 "Queen_white_base_color" 2048x2048 rgba8
+  10 "Queen_white_ORM" 2048x2048 rgba8
+  11 "Queen_white_normal" 2048x2048 rgba8
+  12 "Chessboard_base_color" 2048x2048 rgba8
+  13 "Chessboard_ORM" 2048x2048 rgba8
+  14 "Chessboard_normal" 2048x2048 rgba8
+  15 "Pawn_white_base_color" 2048x2048 rgba8
+  16 "Pawn_ORM" 2048x2048 rgba8
+  17 "Pawn_normal" 2048x2048 rgba8
+  18 "Pawn_black_base_color" 2048x2048 rgba8
+  19 "Castle_black_base_color" 2048x2048 rgba8
+  20 "Castle_ORM" 2048x2048 rgba8
+  21 "Castle_normal" 2048x2048 rgba8
+  22 "Castle_white_base_color" 2048x2048 rgba8
+  23 "Knight_black_base_color" 2048x2048 rgba8
+  24 "Knight_ORM" 2048x2048 rgba8
+  25 "Knight_normal" 2048x2048 rgba8
+  26 "Knight_white_base_color" 2048x2048 rgba8
+  27 "Bishop_black_base_color" 2048x2048 rgba8
+  28 "Bishop_black_ORM" 2048x2048 rgba8
+  29 "Bishop_black_normal" 2048x2048 rgba8
+  30 "Bishop_white_base_color" 2048x2048 rgba8
+  31 "Bishop_white_ORM" 2048x2048 rgba8
+  32 "Bishop_white_normal" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-0.3527, 0.0000, -0.3527)..(0.3527, 0.1690, 0.3527)
+report:
+  /extensionsUsed: KHR_materials_transmission isn't supported, so what it adds is left out
+  /extensionsUsed: KHR_materials_volume isn't supported, so what it adds is left out
+  /meshes/0/primitives/0: generated tangents
+  /meshes/1/primitives/0: generated tangents
+  /meshes/2/primitives/0: generated tangents
+  /meshes/3/primitives/0: generated tangents
+  /meshes/4/primitives/0: generated tangents
+  /meshes/6/primitives/0: generated tangents
+  /meshes/5/primitives/0: generated tangents
+  /meshes/8/primitives/0: generated tangents
+  /meshes/7/primitives/0: generated tangents
+  /meshes/9/primitives/0: generated tangents
+  /meshes/10/primitives/0: generated tangents
+  /meshes/11/primitives/0: generated tangents
+  /meshes/12/primitives/0: generated tangents
+  /meshes/13/primitives/0: generated tangents
+  /meshes/14/primitives/0: generated tangents

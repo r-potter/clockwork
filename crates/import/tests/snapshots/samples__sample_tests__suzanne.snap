@@ -1,0 +1,19 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"Suzanne\")"
+---
+nodes:
+  0 "Suzanne" mesh 0
+meshes:
+  0 "Suzanne"
+    submesh 0: material 0, 11808 vertices, 3936 triangles, 1 UV set, bounds (-1.3369, -0.9746, -0.8008)..(1.3369, 0.9502, 0.8257)
+materials:
+  0 "Suzanne": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g
+images:
+  0 "Suzanne_BaseColor.png" 1024x1024 rgba8
+  1 "Suzanne_MetallicRoughness.png" 1024x1024 rgba8
+cameras:
+lights:
+bounds: (-1.3369, -0.9746, -0.8008)..(1.3369, 0.9502, 0.8257)
+report:
+  /meshes/0/primitives/0: skipped attribute TANGENT, since its material has no normal map to use it with

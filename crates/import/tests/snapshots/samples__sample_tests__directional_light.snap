@@ -1,0 +1,29 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"DirectionalLight\")"
+---
+nodes:
+  0 "m0%_r0%" at (-0.6000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (3.0000, 3.0000, 3.0000) mesh 0
+  1 "m0%_r16%" at (0.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (3.0000, 3.0000, 3.0000) mesh 1
+  2 "m0%_r33%" at (0.6000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (3.0000, 3.0000, 3.0000) mesh 2
+  3 "Sun_Orientation" light 0
+  4 "Generated Camera" at (0.0000, 0.0000, 2.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) camera 0
+meshes:
+  0 "Sphere.098"
+    submesh 0: material 0, 5374 vertices, 10600 triangles, 0 UV sets, bounds (-0.0723, -0.0723, -0.0723)..(0.0723, 0.0723, 0.0723)
+  1 "Sphere.099"
+    submesh 0: material 1, 5374 vertices, 10600 triangles, 0 UV sets, bounds (-0.0723, -0.0723, -0.0723)..(0.0723, 0.0723, 0.0723)
+  2 "Sphere.100"
+    submesh 0: material 2, 5374 vertices, 10600 triangles, 0 UV sets, bounds (-0.0723, -0.0723, -0.0723)..(0.0723, 0.0723, 0.0723)
+materials:
+  0 "mat_0.001": diffuse_color (0.6000, 0.6000, 0.6000), roughness 0.0000
+  1 "mat_1.001": diffuse_color (0.6000, 0.6000, 0.6000), roughness 0.1600
+  2 "mat_2.001": diffuse_color (0.6000, 0.6000, 0.6000), roughness 0.3300
+images:
+cameras:
+  0 "Generated Camera": perspective, focal length 35.6138, aperture 42.6480x24.0000, clipping 0.3000..5.0000, aspect 1.7770
+lights:
+  0 "Sun": directional 1.0000 lx, colour (0.9000, 0.8000, 0.1000)
+bounds: (-0.8170, -0.2170, -0.2170)..(0.8169, 0.2170, 0.2170)
+report:
+  (empty)

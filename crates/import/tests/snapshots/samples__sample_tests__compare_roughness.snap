@@ -1,0 +1,23 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"CompareRoughness\")"
+---
+nodes:
+  0 "GeoSphere001" at (-0.5500, 0.0000, 0.0000) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 "GeoSphere002" at (0.5500, 0.0000, 0.0000) rotated (-0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) mesh 1
+meshes:
+  0 "GeoSphere001"
+    submesh 0: material 0, 673 vertices, 1280 triangles, 1 UV set, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+  1 "GeoSphere002"
+    submesh 0: material 1, 673 vertices, 1280 triangles, 1 UV set, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+materials:
+  0 "glTF Logo": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, roughness 0.0000
+  1 "glTF Logo Roughness": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, metallic 0.0000 image 1 b scale (0.0000, 0.0000, 0.0000, 0.0000), roughness 0.5000 image 1 g scale (0.5000, 0.5000, 0.5000, 0.5000)
+images:
+  0 "Compare_Roughness_img0.jpg" 2048x1024 rgba8
+  1 "Compare_Roughness_img1.jpg" 2048x1024 rgba8
+cameras:
+lights:
+bounds: (-1.0500, -0.5000, -0.5000)..(1.0500, 0.5000, 0.5000)
+report:
+  (empty)

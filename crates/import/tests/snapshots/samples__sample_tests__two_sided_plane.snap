@@ -1,0 +1,20 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"TwoSidedPlane\")"
+---
+nodes:
+  0 "TwoSidedPlane" mesh 0
+meshes:
+  0 "TwoSidedPlane"
+    submesh 0: material 0, 6 vertices, 2 triangles, 1 UV set, tangents, double-sided, bounds (-1.0000, 0.0000, -1.0000)..(1.0000, 0.0000, 1.0000)
+materials:
+  0 "TwoSidedPlane": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000)
+images:
+  0 "TwoSidedPlane_BaseColor.png" 256x256 rgba8
+  1 "TwoSidedPlane_MetallicRoughness.png" 256x256 rgba8
+  2 "TwoSidedPlane_Normal.png" 256x256 rgba8
+cameras:
+lights:
+bounds: (-1.0000, 0.0000, -1.0000)..(1.0000, 0.0000, 1.0000)
+report:
+  (empty)

@@ -1,0 +1,21 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"BoomBox\")"
+---
+nodes:
+  0 "BoomBox" at (0.0000, 0.0000, 0.0000) rotated (0.0000, 1.0000, 0.0000, 0.0000) scaled (1.0000, 1.0000, 1.0000) mesh 0
+meshes:
+  0 "BoomBox"
+    submesh 0: material 0, 3575 vertices, 6036 triangles, 1 UV set, tangents, bounds (-0.0099, -0.0098, -0.0101)..(0.0099, 0.0098, 0.0101)
+materials:
+  0 "BoomBox_Mat": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, emissive_color (1.0000, 1.0000, 1.0000) image 3 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000), occlusion 1.0000 image 1 r
+images:
+  0 "BoomBox_baseColor.png" 2048x2048 rgba8
+  1 "BoomBox_occlusionRoughnessMetallic.png" 2048x2048 rgba8
+  2 "BoomBox_normal.png" 2048x2048 rgba8
+  3 "BoomBox_emissive.png" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-0.0099, -0.0098, -0.0101)..(0.0099, 0.0098, 0.0101)
+report:
+  (empty)

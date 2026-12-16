@@ -1,0 +1,28 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"AntiqueCamera\")"
+---
+nodes:
+  0 "camera" at (0.0000, 0.0000, 0.0000) rotated (0.0000, -0.7071, 0.0000, 0.7071) scaled (0.5700, 0.5700, 0.5700) mesh 0
+  1 "tripod" at (0.0000, 0.0000, 0.0000) rotated (0.0000, -0.7071, 0.0000, 0.7071) scaled (0.5700, 0.5700, 0.5700) mesh 1
+meshes:
+  0 "camera_uv"
+    submesh 0: material 0, 14714 vertices, 13946 triangles, 1 UV set, tangents, bounds (-1.8917, 9.3952, -1.2003)..(1.8917, 12.6450, 1.2003)
+  1 "tripod_uv"
+    submesh 0: material 1, 6512 vertices, 6120 triangles, 1 UV set, tangents, bounds (-3.3243, -0.0014, -1.7042)..(2.6308, 9.5066, 2.8525)
+materials:
+  0 "camera": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000)
+  1 "tripod": diffuse_color (1.0000, 1.0000, 1.0000) image 3 rgb srgb, metallic 1.0000 image 4 b, roughness 1.0000 image 4 g, normal image 5 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000)
+images:
+  0 "camera_camera_BaseColor" 2048x2048 rgba8
+  1 "camera_camera_Roughness" 2048x2048 rgba8
+  2 "camera_camera_Normal" 2048x2048 rgba8
+  3 "camera_tripod_BaseColor" 2048x2048 rgba8
+  4 "camera_tripod_Roughness" 2048x2048 rgba8
+  5 "camera_tripod_Normal" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-1.6260, -0.0008, -1.8950)..(0.9715, 7.2081, 1.4996)
+report:
+  /meshes/1/primitives/0: generated tangents
+  /meshes/0/primitives/0: generated tangents

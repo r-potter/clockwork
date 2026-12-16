@@ -1,0 +1,38 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"EmissiveStrengthTest\")"
+---
+nodes:
+  0 "Cube4" mesh 0
+  1 "MeterGrid" at (0.0000, 0.0000, -2.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 1
+  2 "Cube2" at (-3.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 2
+  3 "Cube1" at (-6.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 3
+  4 "Cube8" at (3.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 4
+  5 "Cube16" at (6.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+meshes:
+  0 "Cube"
+    submesh 0: material 0, 24 vertices, 12 triangles, 0 UV sets, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+  1 "Plane"
+    submesh 0: material 1, 68 vertices, 30 triangles, 1 UV set, bounds (-8.0026, -6.0011, 0.0000)..(8.0011, 4.0094, 3.9989)
+  2 "Cube.001"
+    submesh 0: material 2, 24 vertices, 12 triangles, 0 UV sets, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+  3 "Cube.002"
+    submesh 0: material 3, 24 vertices, 12 triangles, 0 UV sets, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+  4 "Cube.003"
+    submesh 0: material 4, 24 vertices, 12 triangles, 0 UV sets, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+  5 "Cube.004"
+    submesh 0: material 5, 24 vertices, 12 triangles, 0 UV sets, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+materials:
+  0 "Emit4": diffuse_color (0.0000, 0.0000, 0.0000), emissive_color (0.4000, 2.0000, 3.6000), roughness 0.8000
+  1 "FlatBackdrop": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat
+  2 "Emit2": diffuse_color (0.0000, 0.0000, 0.0000), emissive_color (0.2000, 1.0000, 1.8000), roughness 0.8000
+  3 "Emit1": diffuse_color (0.0000, 0.0000, 0.0000), emissive_color (0.1000, 0.5000, 0.9000), roughness 0.8000
+  4 "Emit8": diffuse_color (0.0000, 0.0000, 0.0000), emissive_color (0.8000, 4.0000, 7.2000), roughness 0.8000
+  5 "Emit16": diffuse_color (0.0000, 0.0000, 0.0000), emissive_color (1.6000, 8.0000, 14.4000), roughness 0.8000
+images:
+  0 "PlainGrid" 256x256 rgba8
+cameras:
+lights:
+bounds: (-8.0026, -6.0011, -2.0000)..(8.0011, 4.0094, 1.9989)
+report:
+  (empty)

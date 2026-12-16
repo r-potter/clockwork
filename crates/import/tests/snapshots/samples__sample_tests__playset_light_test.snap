@@ -1,0 +1,68 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"PlaysetLightTest\")"
+---
+nodes:
+  0 "lights"
+    1 "light1" at (0.6518, 0.7440, 0.6551) rotated (-0.0025, 0.4983, 0.7071, 0.5017) scaled (1.0000, 1.0000, 1.0000) light 0
+  2 "scene"
+    3 "abacus" at (0.4518, 0.0046, -0.4872) rotated (0.0000, -0.2893, 0.0000, 0.9572) scaled (1.0000, 1.0000, 1.0000) mesh 0
+    4 "ball" at (-0.0057, 0.0000, 0.5212) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 1
+    5 "Camera" at (-0.0060, 1.1229, 2.2031) rotated (-0.2283, -0.0034, -0.0008, 0.9736) scaled (1.0000, 1.0000, 1.0000) camera 0
+    6 "carpet" mesh 2
+    7 "giraffe" at (-0.0856, 0.0266, -0.0550) rotated (0.0709, -0.2792, -0.6912, 0.6627) scaled (1.0000, 1.0000, 1.0000) mesh 3
+    8 "lamp" at (-0.5849, 0.0040, -0.6097) rotated (0.0000, -0.3810, 0.0000, 0.9246) scaled (1.0000, 1.0000, 1.0000) mesh 4
+      9 "lamp_emissive" mesh 5
+        10 "LEDlight" at (0.1165, 0.1239, 0.0009) rotated (-0.6538, 0.2694, 0.2694, 0.6538) scaled (1.0000, 1.0000, 1.0000) light 1
+meshes:
+  0 "Mesh_0.001"
+    submesh 0: material 0, 42203 vertices, 56231 triangles, 1 UV set, tangents, bounds (-0.1789, -0.0001, -0.0885)..(0.1789, 0.3230, 0.0885)
+  1 "Mesh_0.002"
+    submesh 0: material 1, 17409 vertices, 28782 triangles, 1 UV set, tangents, bounds (-0.0594, 0.0000, -0.0578)..(0.0594, 0.1003, 0.0578)
+  2 "ProcessedGeometry"
+    submesh 0: material 2, 112 vertices, 110 triangles, 1 UV set, tangents, bounds (-0.6648, 0.0003, -0.6653)..(0.6650, 0.0068, 0.6652)
+  3 "Mesh_0"
+    submesh 0: material 3, 17674 vertices, 29408 triangles, 1 UV set, tangents, bounds (-0.0289, 0.0000, -0.0325)..(0.0289, 0.1672, 0.0325)
+  4 "Mesh_0.3065"
+    submesh 0: material 4, 6194 vertices, 7930 triangles, 1 UV set, tangents, bounds (0.0465, 0.0000, -0.0701)..(0.1865, 0.0194, 0.0699)
+  5 "Mesh_0.003"
+    submesh 0: material 5, 3940 vertices, 7232 triangles, 1 UV set, bounds (-0.0036, 0.0143, -0.1199)..(0.2364, 0.2365, 0.1200)
+materials:
+  0 "Material_0.001": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min linear mip linear wrap clamp clamp, metallic 1.0000 image 1 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 1 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap clamp clamp, occlusion 1.0000 image 3 r sampler mag linear min linear mip linear wrap clamp clamp
+  1 "Material_0.002": diffuse_color (1.0000, 1.0000, 1.0000) image 4 rgb srgb sampler mag linear min linear mip linear wrap clamp clamp, metallic 1.0000 image 5 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 5 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 6 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap clamp clamp, occlusion 1.0000 image 7 r sampler mag linear min linear mip linear wrap clamp clamp
+  2 "SimplygonCastMaterial.002": diffuse_color (1.0000, 1.0000, 1.0000) image 8 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 9 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 9 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 10 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 9 r sampler mag linear min linear mip linear wrap repeat repeat
+  3 "Material_0": diffuse_color (1.0000, 1.0000, 1.0000) image 11 rgb srgb sampler mag linear min linear mip linear wrap clamp clamp, metallic 1.0000 image 12 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 12 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 13 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap clamp clamp, occlusion 1.0000 image 14 r sampler mag linear min linear mip linear wrap clamp clamp
+  4 "Material_0.3065": diffuse_color (1.0000, 1.0000, 1.0000) image 15 rgb srgb sampler mag linear min linear mip linear wrap clamp clamp, metallic 0.0000 image 16 b scale (0.0000, 0.0000, 0.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 16 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 17 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap clamp clamp, occlusion 1.0000 image 18 r sampler mag linear min linear mip linear wrap clamp clamp
+  5 "emissive": diffuse_color (0.8000, 0.8000, 0.8000), emissive_color (1500.0000, 1500.0000, 1500.0000)
+images:
+  0 "Image_0" 1210x1210 rgba8
+  1 "Image_2" 1210x1210 rgba8
+  2 "Image_1" 1210x1210 rgba8
+  3 "Image_3" 605x605 rgba8
+  4 "material0_basecolor" 1438x1438 rgba8
+  5 "material0_metallic_roughness" 1438x1438 rgba8
+  6 "material0_normal" 1438x1438 rgba8
+  7 "material0_occlusion" 719x719 rgba8
+  8 "Basecolor_0" 1680x1680 rgba8
+  9 "Metalness_0" 1680x1680 rgba8
+  10 "Normals_0" 1680x1680 rgba8
+  11 "material0_basecolor" 1688x1688 rgba8
+  12 "material0_metallic_roughness" 1688x1688 rgba8
+  13 "material0_normal" 1688x1688 rgba8
+  14 "material0_occlusion" 844x844 rgba8
+  15 "material0_basecolor" 2048x2048 rgba8
+  16 "material0_metallic_roughness" 2048x2048 rgba8
+  17 "material0_normal" 2048x2048 rgba8
+  18 "material0_occlusion" 1024x1024 rgba8
+cameras:
+  0 "Camera.001": perspective, focal length 59.2593, aperture 42.6667x24.0000, clipping 0.1000..1000.0000, aspect 1.7778
+lights:
+  0 "directional_light_1": directional 512.2500 lx, colour (1.0000, 1.0000, 1.0000)
+  1 "LEDlight": point 1500.0000 cd, range unlimited, colour (1.0000, 1.0000, 1.0000)
+bounds: (-0.6720, -0.0105, -0.6974)..(0.6650, 0.3276, 0.6652)
+report:
+  /meshes/0/primitives/0: generated tangents
+  /meshes/1/primitives/0: generated tangents
+  /meshes/2/primitives/0: generated tangents
+  /meshes/3/primitives/0: generated tangents
+  /meshes/5/primitives/0: generated tangents

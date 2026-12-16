@@ -411,6 +411,14 @@ Outstanding tasks and future work.
       library, `upAxis` and `metersPerUnit`, meshes with subsets and
       primvars, transforms, `UsdPreviewSurface` read directly, cameras,
       `UsdLux`, and USD samples. The viewer can then show what it imports.
+- [ ] **Import files whose animations use `KHR_animation_pointer`.**
+      The Khronos sample LightVisibility doesn't import at all: its
+      animation channels target a JSON pointer rather than a node, so
+      they have no `node`, and the `gltf` crate's parser fails with
+      "missing field `node`". Animations aren't imported, so the file's
+      scene could be. Find whether the crate can skip or accept such
+      channels, or whether the importer must strip them before parsing,
+      then add LightVisibility to the samples.
 - [ ] **Resume `graph-queues` once scenes can be rendered.** Design
       0003's slice is deferred until `0005-scene-rendering` is
       implemented (ADR 0007), since the `Overlap` schedule and its

@@ -1,0 +1,27 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"TextureLinearInterpolationTest\")"
+---
+nodes:
+  0 at (-1.5000, -1.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 at (1.5000, -1.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 1
+  2 at (-3.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (6.0000, 3.0000, 1.0000) mesh 2
+meshes:
+  0
+    submesh 0: material 0, 205 vertices, 320 triangles, 0 UV sets, bounds (-1.0000, -1.0000, -1.0000)..(1.0000, 1.0000, 1.0000)
+  1
+    submesh 0: material 1, 205 vertices, 320 triangles, 1 UV set, bounds (-1.0000, -1.0000, -1.0000)..(1.0000, 1.0000, 1.0000)
+  2
+    submesh 0: material 2, 4 vertices, 2 triangles, 1 UV set, double-sided, bounds (0.0000, 0.0000, 0.0000)..(1.0000, 1.0000, 0.0000)
+materials:
+  0: diffuse_color (0.0000, 0.0000, 0.0000), emissive_color (0.0000, 0.5000, 0.0000), metallic 1.0000, roughness 1.0000
+  1: diffuse_color (0.0000, 0.0000, 0.0000), emissive_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min linear mip none wrap repeat repeat, metallic 1.0000, roughness 1.0000
+  2: diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb, emissive_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb, metallic 1.0000, roughness 1.0000, opacity 1.0000 image 1 a srgb, opacity_threshold 0.5000
+images:
+  0 "0_0_0-0_255_0.png" 2x1 rgba8
+  1 "TestLabels.png" 512x256 rgba8
+cameras:
+lights:
+bounds: (-3.0000, -2.0000, -1.0000)..(3.0000, 3.0000, 1.0000)
+report:
+  /meshes/2/primitives/0: generated flat normals
