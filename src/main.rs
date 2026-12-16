@@ -17,7 +17,8 @@ use clap::Parser;
 use clockwork_assets::AssetPath;
 use clockwork_diagnostics::{DiagnosticCounter, Session, SessionLayer, is_session_span};
 use clockwork_frame_graph::{
-    Assets, ExecuteError, Frame, FrameGraph, OutputDesc, Recorders, Technique, WorkerPool,
+    Assets, ExecuteError, Frame, FrameGraph, OutputDesc, PassTiming, Recorders, Technique,
+    WorkerPool,
 };
 use clockwork_renderer::{RenderAssets, RenderAssetsBuilder, RenderSnapshot, SceneFrame};
 use clockwork_rhi::{
@@ -26,7 +27,7 @@ use clockwork_rhi::{
 };
 use glam::Vec2;
 use tracing::level_filters::LevelFilter;
-use tracing::{info, trace};
+use tracing::{debug, info, trace};
 use tracing_subscriber::filter::{FilterExt, filter_fn};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -54,6 +55,9 @@ const WINDOW_TITLE: &str = "Clockwork";
 /// frame waits for the one two before it, so the CPU records one frame while
 /// the GPU renders the one before.
 const FRAMES_IN_FLIGHT: usize = 2;
+
+/// How often the frame graph's pass timings are logged, at `DEBUG`.
+const TIMINGS_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Clockwork, a small game engine.
 ///
@@ -323,6 +327,9 @@ struct App {
     last_frame_start: Option<Instant>,
     /// The number of frames run so far.
     frame_count: u64,
+    /// When the pass timings were last logged, or `None` before they first
+    /// are.
+    timings_logged: Option<Instant>,
     /// An error that stopped the event loop, returned from `main`.
     error: Option<anyhow::Error>,
 }
@@ -360,6 +367,7 @@ impl App {
             in_flight: VecDeque::new(),
             last_frame_start: None,
             frame_count: 0,
+            timings_logged: None,
             error: None,
         }
     }
@@ -440,7 +448,27 @@ impl App {
         trace!(frame = self.frame_count, ?delta, "starting frame");
 
         self.update(delta)?;
-        self.render()
+        self.render()?;
+        self.log_timings(start);
+        Ok(())
+    }
+
+    /// Logs the frame graph's latest pass timings at `DEBUG`, if
+    /// [`TIMINGS_INTERVAL`] has passed since they were last logged at
+    /// `now`. Nothing is logged before the first frame's timings are read
+    /// back.
+    fn log_timings(&mut self, now: Instant) {
+        if self
+            .timings_logged
+            .is_some_and(|logged| now - logged < TIMINGS_INTERVAL)
+        {
+            return;
+        }
+        let Some(timings) = self.frame_graph.as_ref().and_then(FrameGraph::timings) else {
+            return;
+        };
+        debug!("GPU time: {}", timings_summary(timings.passes()));
+        self.timings_logged = Some(now);
     }
 
     /// Advances the view by `delta`, the time since the previous frame:
@@ -631,6 +659,24 @@ fn notches(delta: MouseScrollDelta) -> f32 {
         MouseScrollDelta::LineDelta(_, lines) => lines,
         MouseScrollDelta::PixelDelta(pixels) => (pixels.y / PIXELS_PER_NOTCH) as f32,
     }
+}
+
+/// Each of `passes`' GPU times in milliseconds, in the order they ran, then
+/// their total. A pass whose queue can't write timestamps has none, and
+/// isn't counted.
+fn timings_summary(passes: &[PassTiming]) -> String {
+    let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
+    let mut summary = String::new();
+    for timing in passes {
+        let time = timing.duration.map_or_else(
+            || "untimed".to_owned(),
+            |duration| format!("{:.3} ms", milliseconds(duration)),
+        );
+        summary.push_str(&format!("{} {time}, ", timing.pass));
+    }
+    let total = passes.iter().filter_map(|timing| timing.duration).sum();
+    summary.push_str(&format!("{:.3} ms in all", milliseconds(total)));
+    summary
 }
 
 /// Renders a frame of `snapshot`, drawing from `scene_assets`, with
@@ -1112,6 +1158,41 @@ mod control_tests {
                 -PIXELS_PER_NOTCH
             ))),
             -1.0
+        );
+    }
+}
+
+#[cfg(test)]
+mod timings_tests {
+    //! Tests of the pass timings the viewer logs (R15).
+
+    use super::*;
+
+    /// A pass named `pass` that took `micros` microseconds, or has no time.
+    fn timing(pass: &str, micros: Option<u64>) -> PassTiming {
+        PassTiming {
+            pass: pass.to_owned(),
+            duration: micros.map(Duration::from_micros),
+        }
+    }
+
+    /// Each pass is listed in order, in milliseconds, then their total.
+    #[test]
+    fn the_summary_lists_each_pass_and_the_total() {
+        let passes = [timing("depth", Some(120)), timing("forward", Some(1500))];
+        assert_eq!(
+            timings_summary(&passes),
+            "depth 0.120 ms, forward 1.500 ms, 1.620 ms in all"
+        );
+    }
+
+    /// A pass with no time is listed as untimed, and left out of the total.
+    #[test]
+    fn untimed_passes_are_listed_but_not_counted() {
+        let passes = [timing("upload", None), timing("forward", Some(250))];
+        assert_eq!(
+            timings_summary(&passes),
+            "upload untimed, forward 0.250 ms, 0.250 ms in all"
         );
     }
 }
