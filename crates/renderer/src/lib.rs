@@ -18,6 +18,8 @@ mod gpu_tests;
 mod material;
 mod mesh;
 pub mod mips;
+#[cfg(test)]
+mod reference;
 mod scene_frame;
 mod snapshot;
 mod texture;
