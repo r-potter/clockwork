@@ -23,9 +23,10 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use super::{backend, uploader};
 use crate::reference::{self, SurfacePoint, ToneCurve, View};
 use crate::{
-    Aabb, CameraView, Input, Instance, Lens, Light, LightKind, MaterialId, MeshData, MeshId,
-    Projection, RenderAssets, RenderAssetsBuilder, RenderSnapshot, SceneFrame, SurfaceMaterial,
-    exposure_scale, recorders,
+    Aabb, AlphaContent, CameraView, Channel, ColorSpace, Filter, ImageData, ImageFormat, Input,
+    Instance, Lens, Light, LightKind, MaterialId, MeshData, MeshId, MipmapMode, Projection,
+    RenderAssets, RenderAssetsBuilder, RenderSnapshot, Sampler, SceneFrame, SurfaceMaterial,
+    TextureId, TextureInput, UvTransform, Wrap, exposure_scale, recorders,
 };
 
 /// The output's width and height, in texels.
@@ -243,6 +244,19 @@ fn add_coloured_quad(
     z: f32,
     colors: Option<&[Vec4; 4]>,
 ) -> MeshId {
+    add_quad_with(builder, uploader, half, z, colors, None)
+}
+
+/// As [`add_coloured_quad`], with `tangent` at every corner, if given.
+fn add_quad_with(
+    builder: &mut RenderAssetsBuilder,
+    uploader: &mut clockwork_rhi::Uploader,
+    half: f32,
+    z: f32,
+    colors: Option<&[Vec4; 4]>,
+    tangent: Option<Vec4>,
+) -> MeshId {
+    let tangents = tangent.map(|tangent| [tangent; 4]);
     let positions = [
         Vec3::new(-half, -half, z),
         Vec3::new(half, -half, z),
@@ -261,7 +275,7 @@ fn add_coloured_quad(
                 label: "quad",
                 positions: &positions,
                 normals: &[Vec3::Z; 4],
-                tangents: None,
+                tangents: tangents.as_ref().map(|tangents| tangents.as_slice()),
                 uvs: [Some(&uvs), None],
                 colors: colors.map(|colors| colors.as_slice()),
                 indices: &[0, 1, 2, 0, 2, 3],
@@ -786,5 +800,298 @@ fn blended_materials_blend_over_opaque() {
             reference::srgb8(ToneCurve::PbrNeutral.apply(hdr))
         },
         "blended quads over an opaque one",
+    );
+}
+
+/// Adds a `width` by `height` RGBA8 texture of `pixels`, in `color_space`,
+/// whose alpha is data.
+fn add_texture(
+    builder: &mut RenderAssetsBuilder,
+    uploader: &mut clockwork_rhi::Uploader,
+    (width, height): (u32, u32),
+    color_space: ColorSpace,
+    pixels: &[u8],
+) -> TextureId {
+    builder
+        .add_texture(
+            &ImageData {
+                label: "texture",
+                width,
+                height,
+                format: ImageFormat::Rgba8,
+                color_space,
+                pixels,
+                alpha: AlphaContent::Data,
+            },
+            uploader,
+        )
+        .unwrap()
+}
+
+/// A nearest sampler, wrapping as `wrap` on both axes.
+fn nearest(wrap: Wrap) -> Sampler {
+    Sampler {
+        mag_filter: Some(Filter::Nearest),
+        min_filter: Some(Filter::Nearest),
+        mipmap_mode: Some(MipmapMode::Nearest),
+        wrap_u: wrap,
+        wrap_v: wrap,
+    }
+}
+
+/// An 8-bit sRGB value decoded to linear light, as an sRGB format decodes
+/// it.
+fn srgb_decode(value: u8) -> f32 {
+    let value = f32::from(value) / 255.0;
+    if value <= 0.040_45 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The texel of a 2×2 texture of `pixels` a nearest, repeating sampler
+/// reads at `uv`, as RGBA, each channel through `decode`.
+fn nearest_texel(pixels: &[u8; 16], uv: Vec2, decode: impl Fn(u8) -> f32) -> Vec4 {
+    let wrapped = uv - uv.floor();
+    let (column, row) = ((wrapped.x * 2.0) as usize, (wrapped.y * 2.0) as usize);
+    let start = (row * 2 + column) * 4;
+    Vec4::from_array(std::array::from_fn(|channel| {
+        decode(pixels[start + channel])
+    }))
+}
+
+/// A quad filling the frame, its diffuse colour read from an sRGB texture
+/// with a scale and bias, and its roughness and metallic from two channels
+/// of a linear texture through a UV transform, matches the reference at
+/// every texel: sRGB texels are decoded, linear ones aren't, and each
+/// input reads its own channel (design 0005, R8).
+#[test]
+fn textures_are_sampled_in_their_colour_spaces() {
+    let mut renderer = SceneRenderer::new(crate::TECHNIQUE);
+    let mut uploader = uploader(renderer.rhi());
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(renderer.rhi().resources()));
+    let quad = add_quad(&mut builder, &mut uploader, 1.0, 0.0);
+    #[rustfmt::skip]
+    let colours: [u8; 16] = [
+        200, 40, 30, 255,   30, 180, 60, 255,
+        40, 60, 220, 255,   128, 128, 128, 255,
+    ];
+    #[rustfmt::skip]
+    let data: [u8; 16] = [
+        0, 40, 0, 0,     0, 230, 255, 0,
+        0, 128, 128, 0,  0, 80, 30, 0,
+    ];
+    let srgb = add_texture(
+        &mut builder,
+        &mut uploader,
+        (2, 2),
+        ColorSpace::Srgb,
+        &colours,
+    );
+    let linear = add_texture(
+        &mut builder,
+        &mut uploader,
+        (2, 2),
+        ColorSpace::Linear,
+        &data,
+    );
+    let sampler = builder.add_sampler(&nearest(Wrap::Repeat)).unwrap();
+    let diffuse = TextureInput {
+        texture: srgb,
+        sampler,
+        channel: Channel::Rgb,
+        scale: Vec4::splat(0.9),
+        bias: Vec4::splat(0.02),
+        uv_set: 0,
+        transform: None,
+    };
+    let shifted = Some(UvTransform {
+        offset: Vec2::new(0.5, 0.0),
+        rotation: 0.0,
+        scale: Vec2::ONE,
+    });
+    let roughness = TextureInput {
+        texture: linear,
+        channel: Channel::G,
+        scale: Vec4::ONE,
+        bias: Vec4::ZERO,
+        transform: shifted,
+        ..diffuse.clone()
+    };
+    let metallic = TextureInput {
+        channel: Channel::B,
+        ..roughness.clone()
+    };
+    let material = SurfaceMaterial {
+        diffuse_color: Input {
+            value: Vec3::ZERO,
+            texture: Some(diffuse.clone()),
+        },
+        roughness: Input {
+            value: 0.0,
+            texture: Some(roughness.clone()),
+        },
+        metallic: Input {
+            value: 0.0,
+            texture: Some(metallic.clone()),
+        },
+        ..SurfaceMaterial::default()
+    };
+    let id = builder.add_material(&material);
+    let assets = builder.finish(&mut uploader).unwrap();
+    let uploads = [uploader.flush().unwrap()];
+
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances: vec![Instance {
+            mesh: quad,
+            material: id,
+            transform: Mat4::IDENTITY,
+            double_sided: false,
+        }],
+        lights: vec![light(
+            LightKind::Point {
+                intensity: 2.0,
+                range: None,
+            },
+            Vec3::ONE,
+            Vec3::new(0.3, -0.2, 1.2),
+            Vec3::NEG_Z,
+        )],
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &uploads, &snapshot);
+    let linear_decode = |value: u8| f32::from(value) / 255.0;
+    assert_texels(
+        &texels,
+        |x, y| {
+            let position = texel_position(x, y, 0.0);
+            // The quad's UVs run from (0, 0) at its top left to (1, 1) at
+            // its bottom right.
+            let uv = Vec2::new((position.x + 1.0) / 2.0, (1.0 - position.y) / 2.0);
+            let read = |input: &TextureInput, pixels: &[u8; 16], decode: &dyn Fn(u8) -> f32| {
+                let uv = reference::transformed_uv(input, uv);
+                reference::read(input, nearest_texel(pixels, uv, decode))
+            };
+            let surface = SurfacePoint {
+                diffuse: read(&diffuse, &colours, &srgb_decode).truncate(),
+                roughness: read(&roughness, &data, &linear_decode).x,
+                metallic: read(&metallic, &data, &linear_decode).x,
+                ..SurfacePoint::default()
+            };
+            expected_texel(&surface, position, &snapshot, ToneCurve::PbrNeutral)
+        },
+        "a textured quad",
+    );
+}
+
+/// Quads in each quarter of the frame, lit from the left: with a normal
+/// map tilted 30° towards +X, the quad whose mesh has tangents is shaded
+/// with the tilted normal, and the one whose mesh has none with its vertex
+/// normal, ignoring the map; a flat normal map matches no map (design
+/// 0005, R8).
+#[test]
+fn normal_maps_tilt_shading() {
+    let mut renderer = SceneRenderer::new(crate::TECHNIQUE);
+    let mut uploader = uploader(renderer.rhi());
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(renderer.rhi().resources()));
+    let tangent = Some(Vec4::new(1.0, 0.0, 0.0, 1.0));
+    let with_tangents = add_quad_with(&mut builder, &mut uploader, 0.5, 0.0, None, tangent);
+    let without_tangents = add_quad(&mut builder, &mut uploader, 0.5, 0.0);
+    let encode = |value: f32| ((value * 0.5 + 0.5) * 255.0).round() as u8;
+    let tilt = 30.0_f32.to_radians();
+    let tilted_pixel = [encode(tilt.sin()), encode(0.0), encode(tilt.cos()), 255];
+    let flat_pixel = [encode(0.0), encode(0.0), encode(1.0), 255];
+    let sampler = builder.add_sampler(&nearest(Wrap::ClampToEdge)).unwrap();
+    let mut normal_map = |pixel: [u8; 4]| {
+        let texture = add_texture(
+            &mut builder,
+            &mut uploader,
+            (2, 2),
+            ColorSpace::Linear,
+            &pixel.repeat(4),
+        );
+        TextureInput {
+            texture,
+            sampler,
+            channel: Channel::Rgb,
+            scale: Vec4::splat(2.0),
+            bias: Vec4::splat(-1.0),
+            uv_set: 0,
+            transform: None,
+        }
+    };
+    let unmapped = SurfaceMaterial {
+        diffuse_color: Input::constant(Vec3::splat(0.7)),
+        roughness: Input::constant(0.35),
+        ..SurfaceMaterial::default()
+    };
+    let tilted_map = SurfaceMaterial {
+        normal: Some(normal_map(tilted_pixel)),
+        ..unmapped.clone()
+    };
+    let flat_map = SurfaceMaterial {
+        normal: Some(normal_map(flat_pixel)),
+        ..unmapped.clone()
+    };
+    let [tilted_id, flat_id, unmapped_id] =
+        [&tilted_map, &flat_map, &unmapped].map(|material| builder.add_material(material));
+    let assets = builder.finish(&mut uploader).unwrap();
+    let uploads = [uploader.flush().unwrap()];
+
+    let decoded = Vec3::from_array(std::array::from_fn(|channel| {
+        f32::from(tilted_pixel[channel]) / 255.0 * 2.0 - 1.0
+    }));
+    let tilted = decoded.normalize();
+    // Each quarter's centre, mesh and material, and the normal it's shaded
+    // with.
+    let quarters = [
+        (Vec2::new(-0.5, 0.5), with_tangents, tilted_id, tilted),
+        (Vec2::new(0.5, 0.5), without_tangents, tilted_id, Vec3::Z),
+        (Vec2::new(-0.5, -0.5), with_tangents, flat_id, Vec3::Z),
+        (Vec2::new(0.5, -0.5), with_tangents, unmapped_id, Vec3::Z),
+    ];
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances: quarters
+            .iter()
+            .map(|&(centre, mesh, material, _)| Instance {
+                mesh,
+                material,
+                transform: Mat4::from_translation(centre.extend(0.0)),
+                double_sided: false,
+            })
+            .collect(),
+        lights: vec![light(
+            LightKind::Directional { illuminance: 5.0 },
+            Vec3::ONE,
+            Vec3::ZERO,
+            Vec3::new(-0.8, 0.0, -1.0),
+        )],
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &uploads, &snapshot);
+    // Every material shades alike but for its normal map.
+    let surface = surface_point(&unmapped);
+    let scale = exposure_scale(snapshot.ev100, snapshot.camera.lens.exposure);
+    assert_texels(
+        &texels,
+        |x, y| {
+            let position = texel_position(x, y, 0.0);
+            let &(_, _, _, normal) = quarters
+                .iter()
+                .find(|&&(centre, ..)| is_inside(x, y, centre, 0.5))
+                .expect("the quarters cover the frame");
+            let view = View {
+                position,
+                normal,
+                to_viewer: Vec3::Z,
+            };
+            let radiance =
+                reference::radiance(&surface, &view, &snapshot.lights, &snapshot.ambient);
+            reference::srgb8(ToneCurve::PbrNeutral.apply(reference::exposed(radiance, scale)))
+        },
+        "normal-mapped quads, with and without tangents, and a flat map",
     );
 }
