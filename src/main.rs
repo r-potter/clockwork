@@ -3,6 +3,7 @@
 
 mod scene_view;
 mod triangle;
+mod viewer;
 mod workers;
 
 use std::collections::VecDeque;
