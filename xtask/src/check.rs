@@ -4,8 +4,8 @@
 //! 1. the prerequisites check (see [`crate::prerequisites`])
 //! 2. the commands from [`steps`]: formatting, clippy in debug and release,
 //!    rustdoc, each crate built on its own, and the tests: those that need no
-//!    GPU, or, with `--gpu`, every tier, followed by a smoke run under each
-//!    window system
+//!    GPU, or, with `--gpu`, every tier, followed by two smoke runs under
+//!    each window system: one of the default scene, and one of a fixture
 //!
 //! The list of commands is built by a pure function, so it's tested without
 //! running anything.
@@ -95,6 +95,10 @@ const SMOKE_RUN_ARGS: [&str; 5] = [
     "--fail-on-warnings",
 ];
 
+/// The scene each window system's second smoke run shows, with `--scene`,
+/// relative to the workspace's root (R13 in design 0005).
+const SMOKE_RUN_SCENE: &str = "crates/import/testdata/quad.gltf";
+
 /// One command that `cargo xtask check` runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Step {
@@ -139,22 +143,32 @@ impl Step {
     }
 
     /// The step for `run`: the application under its window system, with
-    /// `display_env` set, except for the variables `run` unsets.
-    fn smoke_run(run: &SmokeRun, display_env: &[(&'static str, String)]) -> Self {
-        let name = match run.window_system {
-            WindowSystem::Win32 => "smoke run under Win32",
-            WindowSystem::Wayland => "smoke run under Wayland",
-            WindowSystem::X11 => "smoke run under X11",
+    /// `display_env` set, except for the variables `run` unsets, showing
+    /// `scene`, or the default scene if it's `None`.
+    fn smoke_run(
+        run: &SmokeRun,
+        display_env: &[(&'static str, String)],
+        scene: Option<&str>,
+    ) -> Self {
+        let window_system = match run.window_system {
+            WindowSystem::Win32 => "Win32",
+            WindowSystem::Wayland => "Wayland",
+            WindowSystem::X11 => "X11",
         };
-        Self {
-            env: display_env
-                .iter()
-                .filter(|(key, _)| !run.unset.contains(key))
-                .cloned()
-                .collect(),
-            unset: run.unset.to_vec(),
-            ..Self::cargo(name, &SMOKE_RUN_ARGS)
-        }
+        let mut step = match scene {
+            None => Self::cargo(&format!("smoke run under {window_system}"), &SMOKE_RUN_ARGS),
+            Some(scene) => Self::cargo(
+                &format!("smoke run under {window_system} with --scene"),
+                &[&SMOKE_RUN_ARGS[..], &["--scene", scene]].concat(),
+            ),
+        };
+        step.env = display_env
+            .iter()
+            .filter(|(key, _)| !run.unset.contains(key))
+            .cloned()
+            .collect();
+        step.unset = run.unset.to_vec();
+        step
     }
 }
 
@@ -268,11 +282,9 @@ pub(crate) fn steps(
         ));
     }
     if options.wants_smoke_runs() {
-        steps.extend(
-            smoke_runs
-                .iter()
-                .map(|run| Step::smoke_run(run, display_env)),
-        );
+        steps.extend(smoke_runs.iter().flat_map(|run| {
+            [None, Some(SMOKE_RUN_SCENE)].map(|scene| Step::smoke_run(run, display_env, scene))
+        }));
     }
     steps
 }
@@ -571,19 +583,42 @@ mod tests {
         assert_eq!(default[..default.len() - 1], gpu[..gpu.len() - 1]);
     }
 
-    /// `--gpu` adds a smoke run for each window system after the tests, so
-    /// that a broken test fails before a window opens.
+    /// `--gpu` adds two smoke runs for each window system after the tests,
+    /// one of the default scene and one with `--scene`, so that a broken
+    /// test fails before a window opens.
     #[test]
-    fn gpu_ends_with_a_smoke_run_per_window_system() {
+    fn gpu_ends_with_smoke_runs_per_window_system() {
         let names = names_for(GPU);
         assert_eq!(
-            names[names.len() - 3..],
+            names[names.len() - 5..],
             [
                 "tests, including GPU tests",
                 "smoke run under Wayland",
+                "smoke run under Wayland with --scene",
                 "smoke run under X11",
+                "smoke run under X11 with --scene",
             ]
         );
+    }
+
+    /// The second smoke run shows the fixture scene, with the same
+    /// arguments otherwise.
+    #[test]
+    fn scene_smoke_runs_show_the_fixture() {
+        let x11 = step_for(GPU, "smoke run under X11 with --scene");
+        assert_eq!(
+            x11.args,
+            [
+                "run",
+                "--",
+                "--exit-after-frames",
+                "300",
+                "--fail-on-warnings",
+                "--scene",
+                "crates/import/testdata/quad.gltf",
+            ]
+        );
+        assert_eq!(x11.unset, ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]);
     }
 
     /// Each smoke run renders a fixed number of frames, failing on any
@@ -605,7 +640,7 @@ mod tests {
         assert!(x11.env.is_empty());
     }
 
-    /// Windows has a single smoke run, under Win32.
+    /// Windows has smoke runs under Win32 alone.
     #[test]
     fn windows_smoke_runs_under_win32() {
         let runs = window_systems::smoke_runs(Platform::Windows, |_| false).unwrap();
@@ -613,10 +648,10 @@ mod tests {
             .into_iter()
             .map(|step| step.name)
             .collect();
-        assert_eq!(names.last().unwrap(), "smoke run under Win32");
+        assert_eq!(names.last().unwrap(), "smoke run under Win32 with --scene");
         assert_eq!(
             names.iter().filter(|name| name.contains("smoke")).count(),
-            1
+            2
         );
     }
 
@@ -676,7 +711,7 @@ mod tests {
             &virtual_display_env(),
         );
         let without = steps_for(GPU);
-        let count = with.len() - 2;
+        let count = with.len() - 4;
         assert_eq!(with[..count], without[..count]);
     }
 
