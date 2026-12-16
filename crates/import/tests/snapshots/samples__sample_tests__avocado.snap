@@ -1,0 +1,20 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"Avocado\")"
+---
+nodes:
+  0 "Avocado" at (0.0000, 0.0000, 0.0000) rotated (0.0000, 1.0000, 0.0000, 0.0000) scaled (1.0000, 1.0000, 1.0000) mesh 0
+meshes:
+  0 "Avocado"
+    submesh 0: material 0, 406 vertices, 682 triangles, 1 UV set, tangents, bounds (-0.0213, 0.0000, -0.0138)..(0.0213, 0.0628, 0.0138)
+materials:
+  0 "2256_Avocado_d": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000)
+images:
+  0 "Avocado_baseColor.png" 2048x2048 rgba8
+  1 "Avocado_roughnessMetallic.png" 2048x2048 rgba8
+  2 "Avocado_normal.png" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-0.0213, 0.0000, -0.0138)..(0.0213, 0.0628, 0.0138)
+report:
+  (empty)

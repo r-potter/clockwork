@@ -177,11 +177,19 @@ The pin is `PIN` in `xtask/src/lavapipe.rs`: a full commit hash, its date, and, 
 The glTF importer is tested against models from Khronos' [`glTF-Sample-Assets`](https://github.com/KhronosGroup/glTF-Sample-Assets) repository (R14 in [design 0004](design/0004-importers.md)). They have licences of their own, so they're fetched rather than checked in.
 
 `cargo xtask samples` fetches them from a pinned commit, the same way in CI and locally:
-1. It fetches the pinned commit alone, without the repository's history, and with only each listed model's `glTF` form, its plain JSON with separate buffers and images, and its licence. That's about 75 MB, most of it Sponza and DamagedHelmet. It needs Git 2.35 or later, for `git sparse-checkout set --no-cone`.
+1. It fetches the pinned commit alone, without the repository's history, and with only each listed model's `glTF` form, its plain JSON with separate buffers and images, and its licence. That's about 280 MB, most of it the showcase models, such as FlightHelmet, SciFiHelmet and ABeautifulGame. It needs Git 2.35 or later, for `git sparse-checkout set --no-cone`.
 2. It checks out the files byte for byte, whatever Git's line-ending settings, so they're the same on Windows as on Linux.
 3. It checks every model is there, removes Git's own files, and leaves the models in `target/samples/Models/<model>/glTF/`.
 
 Running it again does nothing, unless the pin or the list of models has changed since, in which case it fetches them again from scratch. `cargo clean` removes them. The pin and the models are `COMMIT` and `MODELS` in `xtask/src/samples.rs`.
+
+The models are also there to look at in the viewer. Besides those the importer's tests need, they include showcase models, such as FlightHelmet and SciFiHelmet, the `Compare*` material tests, light tests, and texture and vertex tests, all using only what the renderer draws. Show one with `--scene`:
+
+```sh
+cargo run --release -- --scene target/samples/Models/FlightHelmet/glTF/FlightHelmet.gltf
+```
+
+Use a release build: a debug build decodes images and generates their mips slowly enough that a large model takes seconds to appear (Sponza about 20 seconds, against 1 in release), and frames show the background until it does.
 
 #### Sample tests
 

@@ -1,0 +1,22 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"CompareNormal\")"
+---
+nodes:
+  0 "Sphere001" at (-0.5500, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 "Sphere002" at (0.5500, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 1
+meshes:
+  0 "Sphere001"
+    submesh 0: material 0, 1538 vertices, 3072 triangles, 0 UV sets, bounds (-0.5001, -0.4902, -0.5001)..(0.5001, 0.4902, 0.5001)
+  1 "Sphere002"
+    submesh 0: material 1, 1734 vertices, 3072 triangles, 1 UV set, tangents, bounds (-0.5001, -0.4902, -0.5001)..(0.5001, 0.4902, 0.5001)
+materials:
+  0 "Wicker no Normal": diffuse_color (0.5020, 0.4392, 0.3529), roughness 0.2500
+  1 "Wicker with Normal": diffuse_color (0.5020, 0.4431, 0.3529), roughness 0.2500, normal image 0 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000)
+images:
+  0 "Compare_Normal_img0.jpg" 512x512 rgba8
+cameras:
+lights:
+bounds: (-1.0501, -0.4902, -0.5001)..(1.0501, 0.4902, 0.5001)
+report:
+  /meshes/1/primitives/0: generated tangents

@@ -1,0 +1,51 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"NegativeScaleTest\")"
+---
+nodes:
+  0 "NegativeScaleBack" mesh 0
+  1 "BackgroundMesh" mesh 1
+  2 "Labels" mesh 2
+  3 "PositiveScaleTest" mesh 3
+  4 "NegativeScaleFront" at (0.0073, 1.5203, 0.1000) rotated (0.0000, 1.0000, 0.0000, 0.0000) scaled (-1.0000, -1.0000, -1.0000) mesh 4
+  5 "Not Shiny Parent" at (1.0000, -1.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000)
+    6 "NotShiny1" mesh 5
+    7 "NotShinyMinus1" at (2.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 1.0000, 0.0000) scaled (-1.0000, -1.0000, -1.0000) mesh 5
+  8 "Shiny Parent" at (1.0000, -3.5000, 0.0000) rotated (0.0000, 0.0000, 1.0000, 0.0000) scaled (-1.0000, -1.0000, -1.0000)
+    9 "Shiny1" mesh 6
+    10 "ShinyMinus1" at (2.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 1.0000, 0.0000) scaled (-1.0000, -1.0000, -1.0000) mesh 6
+  11 "Dark Parent" at (1.0000, -2.2500, 0.0000) rotated (0.0000, 0.0000, 1.0000, 0.0000) scaled (-1.0000, -1.0000, -1.0000)
+    12 "Dark1" mesh 7
+    13 "DarkMinus1" at (2.0000, 0.0000, 0.0000) rotated (0.0000, 0.0000, 1.0000, 0.0000) scaled (-1.0000, -1.0000, -1.0000) mesh 7
+meshes:
+  0 "NegativeScaleBackMesh"
+    submesh 0: material 0, 18 vertices, 6 triangles, 1 UV set, bounds (-0.4427, 1.0703, 0.0000)..(4.2776, 1.9703, 0.0000)
+  1 "BackgroundMesh"
+    submesh 0: material 1, 10 vertices, 4 triangles, 0 UV sets, bounds (-5.1617, -4.4535, -0.1500)..(5.1617, 4.4535, -0.1000)
+  2 "LabelMesh"
+    submesh 0: material 2, 40 vertices, 20 triangles, 1 UV set, bounds (-4.5177, -3.8582, 0.0000)..(4.6904, 3.8865, 0.0000)
+  3 "PositiveScaleTestMesh"
+    submesh 0: material 0, 30 vertices, 10 triangles, 1 UV set, bounds (-0.4427, 2.2300, 0.0000)..(4.2776, 3.1300, 0.1000)
+  4 "NegativeScaleFrontMesh"
+    submesh 0: material 0, 8 vertices, 4 triangles, 1 UV set, bounds (-0.4500, -0.4500, 0.0000)..(2.3427, 0.4500, 0.0000)
+  5 "Icosphere"
+    submesh 0: material 3, 642 vertices, 1280 triangles, 0 UV sets, double-sided, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+  6 "Icosphere"
+    submesh 0: material 4, 642 vertices, 1280 triangles, 0 UV sets, double-sided, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+  7 "Icosphere"
+    submesh 0: material 5, 642 vertices, 1280 triangles, 0 UV sets, double-sided, bounds (-0.5000, -0.5000, -0.5000)..(0.5000, 0.5000, 0.5000)
+materials:
+  0 "ChecksAndXMaterial": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, roughness 0.9000
+  1 "BackgroundMaterial": diffuse_color (0.0892, 0.1793, 0.6400), roughness 0.9000
+  2 "LabelMat": diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat
+  3 "Not So Shiny": diffuse_color (0.8000, 0.8000, 0.8000), roughness 0.0000
+  4 "So Shiny": diffuse_color (0.8000, 0.8000, 0.8000), metallic 1.0000, roughness 0.0000
+  5 "Dark": diffuse_color (0.0040, 0.0080, 0.0200), roughness 0.0000
+images:
+  0 "CheckAndX" 512x512 rgba8
+  1 "NegativeScaleLabels2" 512x512 rgba8
+cameras:
+lights:
+bounds: (-5.1617, -4.4535, -0.5000)..(5.1617, 4.4535, 0.5000)
+report:
+  (empty)

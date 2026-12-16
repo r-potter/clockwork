@@ -1,0 +1,39 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"CompareAmbientOcclusion\")"
+---
+nodes:
+  0 "BasketRight" at (0.1600, -0.0073, -0.0056) rotated (-0.5000, 0.0000, 0.0000, 0.8660) scaled (1.0000, 1.0000, 1.0000) mesh 0
+  1 "FruitRight" at (0.1600, -0.0073, -0.0056) rotated (-0.5000, 0.0000, 0.0000, 0.8660) scaled (1.0000, 1.0000, 1.0000) mesh 1
+  2 "LogoRight" at (0.1571, -0.0468, 0.1782) rotated (0.3420, 0.0000, 0.0000, 0.9397) scaled (0.0007, 0.0007, 0.0007) mesh 2
+  3 "BasketLeft" at (-0.1600, -0.0073, -0.0056) rotated (-0.5000, 0.0000, 0.0000, 0.8660) scaled (1.0000, 1.0000, 1.0000) mesh 3
+  4 "FruitLeft" at (-0.1600, -0.0073, -0.0056) rotated (-0.5000, 0.0000, 0.0000, 0.8660) scaled (1.0000, 1.0000, 1.0000) mesh 4
+  5 "LogoLeft" at (-0.1629, -0.0468, 0.1782) rotated (0.3420, 0.0000, 0.0000, 0.9397) scaled (0.0007, 0.0007, 0.0007) mesh 5
+meshes:
+  0 "BasketRight"
+    submesh 0: material 0, 17832 vertices, 22276 triangles, 1 UV set, bounds (-0.1479, -0.1919, -0.0009)..(0.1471, 0.1913, 0.1165)
+  1 "FruitRight"
+    submesh 0: material 1, 28918 vertices, 39200 triangles, 1 UV set, bounds (-0.1405, -0.1696, 0.0064)..(0.1345, 0.1796, 0.2017)
+  2 "LogoRight"
+    submesh 0: material 2, 1605 vertices, 955 triangles, 0 UV sets, bounds (-104.1575, -59.5366, 1.0000)..(104.1575, 59.5366, 2.0000)
+  3 "BasketLeft"
+    submesh 0: material 3, 11240 vertices, 22276 triangles, 0 UV sets, bounds (-0.1479, -0.1919, -0.0009)..(0.1471, 0.1913, 0.1165)
+  4 "FruitLeft"
+    submesh 0: material 4, 28918 vertices, 39200 triangles, 1 UV set, bounds (-0.1405, -0.1696, 0.0064)..(0.1345, 0.1796, 0.2017)
+  5 "LogoLeft"
+    submesh 0: material 2, 1605 vertices, 955 triangles, 0 UV sets, bounds (-104.1575, -59.5366, 1.0000)..(104.1575, 59.5366, 2.0000)
+materials:
+  0 "Basket with Occlusion": diffuse_color (1.0000, 1.0000, 1.0000), roughness 1.0000, occlusion 1.0000 image 0 r sampler mag - min - mip - wrap clamp clamp
+  1 "Fruit with Occlusion": diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb sampler mag - min - mip - wrap clamp clamp, metallic 1.0000 image 2 b sampler mag - min - mip - wrap clamp clamp, roughness 1.0000 image 2 g sampler mag - min - mip - wrap clamp clamp, occlusion 1.0000 image 2 r sampler mag - min - mip - wrap clamp clamp
+  2 "Logo": diffuse_color (1.0000, 1.0000, 1.0000), roughness 1.0000
+  3 "Basket without Occlusion": diffuse_color (1.0000, 1.0000, 1.0000), roughness 1.0000
+  4 "Fruit without Occlusion": diffuse_color (1.0000, 1.0000, 1.0000) image 1 rgb srgb sampler mag - min - mip - wrap clamp clamp, metallic 1.0000 image 2 b sampler mag - min - mip - wrap clamp clamp, roughness 1.0000 image 2 g sampler mag - min - mip - wrap clamp clamp
+images:
+  0 "BasketORM.jpg" 1024x1024 rgba8
+  1 "FruitBaseColor.jpg" 2048x2048 rgba8
+  2 "FruitORM.jpg" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-0.3079, -0.1041, -0.1718)..(0.3071, 0.2571, 0.2422)
+report:
+  (empty)

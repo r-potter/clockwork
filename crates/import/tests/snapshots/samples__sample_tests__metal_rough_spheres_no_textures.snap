@@ -1,0 +1,456 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"MetalRoughSpheresNoTextures\")"
+---
+nodes:
+  0 "Gray Spheres"
+    1 "m0%"
+      2 "m0%_r0%" mesh 0
+      3 "m0%_r16%" at (0.0010, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 1
+      4 "m0%_r33%" at (0.0020, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 2
+      5 "m0%_r50%" at (0.0030, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 3
+      6 "m0%_r66%" at (0.0040, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 4
+      7 "m0%_r83%" at (0.0050, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 5
+      8 "m0%_r100%" at (0.0060, 0.0000, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 6
+    9 "m16%"
+      10 "m16%_r0%" at (0.0000, 0.0010, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 7
+      11 "m16%_r16%" at (0.0010, 0.0010, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 8
+      12 "m16%_r33%" at (0.0020, 0.0010, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 9
+      13 "m16%_r50%" at (0.0030, 0.0010, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 10
+      14 "m16%_r66%" at (0.0040, 0.0010, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 11
+      15 "m16%_r83%" at (0.0050, 0.0010, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 12
+      16 "m16%_r100%" at (0.0060, 0.0010, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 13
+    17 "m33%"
+      18 "m33%_r0%" at (0.0000, 0.0020, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 14
+      19 "m33%_r16%" at (0.0010, 0.0020, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 15
+      20 "m33%_r33%" at (0.0020, 0.0020, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 16
+      21 "m33%_r50%" at (0.0030, 0.0020, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 17
+      22 "m33%_r66%" at (0.0040, 0.0020, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 18
+      23 "m33%_r83%" at (0.0050, 0.0020, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 19
+      24 "m33%_r100%" at (0.0060, 0.0020, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 20
+    25 "m50%"
+      26 "m50%_r0%" at (0.0000, 0.0030, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 21
+      27 "m50%_r16%" at (0.0010, 0.0030, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 22
+      28 "m50%_r33%" at (0.0020, 0.0030, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 23
+      29 "m50%_r50%" at (0.0030, 0.0030, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 24
+      30 "m50%_r66%" at (0.0040, 0.0030, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 25
+      31 "m50%_r83%" at (0.0050, 0.0030, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 26
+      32 "m50%_r100%" at (0.0060, 0.0030, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 27
+    33 "m66%"
+      34 "m66%_r0%" at (0.0000, 0.0040, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 28
+      35 "m66%_r16%" at (0.0010, 0.0040, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 29
+      36 "m66%_r33%" at (0.0020, 0.0040, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 30
+      37 "m66%_r50%" at (0.0030, 0.0040, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 31
+      38 "m66%_r66%" at (0.0040, 0.0040, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 32
+      39 "m66%_r83%" at (0.0050, 0.0040, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 33
+      40 "m66%_r100%" at (0.0060, 0.0040, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 34
+    41 "m83%"
+      42 "m83%_r0%" at (0.0000, 0.0050, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 35
+      43 "m83%_r16%" at (0.0010, 0.0050, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 36
+      44 "m83%_r33%" at (0.0020, 0.0050, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 37
+      45 "m83%_r50%" at (0.0030, 0.0050, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 38
+      46 "m83%_r66%" at (0.0040, 0.0050, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 39
+      47 "m83%_r83%" at (0.0050, 0.0050, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 40
+      48 "m83%_r100%" at (0.0060, 0.0050, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 41
+    49 "m100%"
+      50 "m100%_r0%" at (0.0000, 0.0060, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 42
+      51 "m100%_r16%" at (0.0010, 0.0060, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 43
+      52 "m100%_r33%" at (0.0020, 0.0060, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 44
+      53 "m100%_r50%" at (0.0030, 0.0060, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 45
+      54 "m100%_r66%" at (0.0040, 0.0060, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 46
+      55 "m100%_r83%" at (0.0050, 0.0060, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 47
+      56 "m100%_r100%" at (0.0060, 0.0060, 0.0000) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 48
+  57 "Golden Spheres"
+    58 "g_m0%"
+      59 "g_m0%_r0%" at (0.0000, 0.0000, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 49
+      60 "g_m0%_r16%" at (0.0010, 0.0000, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 50
+      61 "g_m0%_r33%" at (0.0020, 0.0000, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 51
+      62 "g_m0%_r50%" at (0.0030, 0.0000, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 52
+      63 "g_m0%_r66%" at (0.0040, 0.0000, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 53
+      64 "g_m0%_r83%" at (0.0050, 0.0000, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 54
+      65 "g_m0%_r100%" at (0.0060, 0.0000, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 55
+    66 "g_m16%"
+      67 "g_m16%_r0%" at (0.0000, 0.0010, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 56
+      68 "g_m16%_r16%" at (0.0010, 0.0010, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 57
+      69 "g_m16%_r33%" at (0.0020, 0.0010, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 58
+      70 "g_m16%_r50%" at (0.0030, 0.0010, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 59
+      71 "g_m16%_r66%" at (0.0040, 0.0010, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 60
+      72 "g_m16%_r83%" at (0.0050, 0.0010, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 61
+      73 "g_m16%_r100%" at (0.0060, 0.0010, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 62
+    74 "g_m33%"
+      75 "g_m33%_r0%" at (0.0000, 0.0020, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 63
+      76 "g_m33%_r16%" at (0.0010, 0.0020, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 64
+      77 "g_m33%_r33%" at (0.0020, 0.0020, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 65
+      78 "g_m33%_r50%" at (0.0030, 0.0020, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 66
+      79 "g_m33%_r66%" at (0.0040, 0.0020, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 67
+      80 "g_m33%_r83%" at (0.0050, 0.0020, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 68
+      81 "g_m33%_r100%" at (0.0060, 0.0020, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 69
+    82 "g_m50%"
+      83 "g_m50%_r0%" at (0.0000, 0.0030, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 70
+      84 "g_m50%_r16%" at (0.0010, 0.0030, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 71
+      85 "g_m50%_r33%" at (0.0020, 0.0030, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 72
+      86 "g_m50%_r50%" at (0.0030, 0.0030, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 73
+      87 "g_m50%_r66%" at (0.0040, 0.0030, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 74
+      88 "g_m50%_r83%" at (0.0050, 0.0030, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 75
+      89 "g_m50%_r100%" at (0.0060, 0.0030, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 76
+    90 "g_m66%"
+      91 "g_m66%_r0%" at (0.0000, 0.0040, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 77
+      92 "g_m66%_r16%" at (0.0010, 0.0040, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 78
+      93 "g_m66%_r33%" at (0.0020, 0.0040, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 79
+      94 "g_m66%_r50%" at (0.0030, 0.0040, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 80
+      95 "g_m66%_r66%" at (0.0040, 0.0040, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 81
+      96 "g_m66%_r83%" at (0.0050, 0.0040, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 82
+      97 "g_m66%_r100%" at (0.0060, 0.0040, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 83
+    98 "g_m83%"
+      99 "g_m83%_r0%" at (0.0000, 0.0050, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 84
+      100 "g_m83%_r16%" at (0.0010, 0.0050, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 85
+      101 "g_m83%_r33%" at (0.0020, 0.0050, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 86
+      102 "g_m83%_r50%" at (0.0030, 0.0050, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 87
+      103 "g_m83%_r66%" at (0.0040, 0.0050, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 88
+      104 "g_m83%_r83%" at (0.0050, 0.0050, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 89
+      105 "g_m83%_r100%" at (0.0060, 0.0050, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 90
+    106 "g_m100%"
+      107 "g_m100%_r0%" at (0.0000, 0.0060, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 91
+      108 "g_m100%_r16%" at (0.0010, 0.0060, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 92
+      109 "g_m100%_r33%" at (0.0020, 0.0060, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 93
+      110 "g_m100%_r50%" at (0.0030, 0.0060, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 94
+      111 "g_m100%_r66%" at (0.0040, 0.0060, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 95
+      112 "g_m100%_r83%" at (0.0050, 0.0060, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 96
+      113 "g_m100%_r100%" at (0.0060, 0.0060, -0.0030) rotated (0.0000, 0.0000, 0.0000, 1.0000) scaled (1.0000, 1.0000, 1.0000) mesh 97
+  114 "Labels"
+    115 "Metal" at (-0.0005, 0.0065, 0.0000) rotated (0.5000, -0.5000, -0.5000, 0.5000) scaled (1.0000, 1.0000, 1.0000) mesh 98
+    116 "Non-metal" at (-0.0005, -0.0005, 0.0000) rotated (0.5000, -0.5000, -0.5000, 0.5000) scaled (1.0000, 1.0000, 1.0000) mesh 99
+    117 "Smooth" at (-0.0005, -0.0005, 0.0000) rotated (0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) mesh 100
+    118 "Rough" at (0.0065, -0.0005, 0.0000) rotated (0.7071, 0.0000, 0.0000, 0.7071) scaled (1.0000, 1.0000, 1.0000) mesh 101
+meshes:
+  0 "Sphere"
+    submesh 0: material 0, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  1 "Sphere"
+    submesh 0: material 1, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  2 "Sphere"
+    submesh 0: material 2, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  3 "Sphere"
+    submesh 0: material 3, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  4 "Sphere"
+    submesh 0: material 4, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  5 "Sphere"
+    submesh 0: material 5, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  6 "Sphere"
+    submesh 0: material 6, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  7 "Sphere"
+    submesh 0: material 7, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  8 "Sphere"
+    submesh 0: material 8, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  9 "Sphere"
+    submesh 0: material 9, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  10 "Sphere"
+    submesh 0: material 10, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  11 "Sphere"
+    submesh 0: material 11, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  12 "Sphere"
+    submesh 0: material 12, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  13 "Sphere"
+    submesh 0: material 13, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  14 "Sphere"
+    submesh 0: material 14, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  15 "Sphere"
+    submesh 0: material 15, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  16 "Sphere"
+    submesh 0: material 16, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  17 "Sphere"
+    submesh 0: material 17, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  18 "Sphere"
+    submesh 0: material 18, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  19 "Sphere"
+    submesh 0: material 19, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  20 "Sphere"
+    submesh 0: material 20, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  21 "Sphere"
+    submesh 0: material 21, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  22 "Sphere"
+    submesh 0: material 22, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  23 "Sphere"
+    submesh 0: material 23, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  24 "Sphere"
+    submesh 0: material 24, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  25 "Sphere"
+    submesh 0: material 25, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  26 "Sphere"
+    submesh 0: material 26, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  27 "Sphere"
+    submesh 0: material 27, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  28 "Sphere"
+    submesh 0: material 28, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  29 "Sphere"
+    submesh 0: material 29, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  30 "Sphere"
+    submesh 0: material 30, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  31 "Sphere"
+    submesh 0: material 31, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  32 "Sphere"
+    submesh 0: material 32, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  33 "Sphere"
+    submesh 0: material 33, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  34 "Sphere"
+    submesh 0: material 34, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  35 "Sphere"
+    submesh 0: material 35, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  36 "Sphere"
+    submesh 0: material 36, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  37 "Sphere"
+    submesh 0: material 37, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  38 "Sphere"
+    submesh 0: material 38, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  39 "Sphere"
+    submesh 0: material 39, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  40 "Sphere"
+    submesh 0: material 40, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  41 "Sphere"
+    submesh 0: material 41, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  42 "Sphere"
+    submesh 0: material 42, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  43 "Sphere"
+    submesh 0: material 43, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  44 "Sphere"
+    submesh 0: material 44, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  45 "Sphere"
+    submesh 0: material 45, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  46 "Sphere"
+    submesh 0: material 46, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  47 "Sphere"
+    submesh 0: material 47, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  48 "Sphere"
+    submesh 0: material 48, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  49 "Sphere"
+    submesh 0: material 49, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  50 "Sphere"
+    submesh 0: material 50, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  51 "Sphere"
+    submesh 0: material 51, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  52 "Sphere"
+    submesh 0: material 52, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  53 "Sphere"
+    submesh 0: material 53, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  54 "Sphere"
+    submesh 0: material 54, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  55 "Sphere"
+    submesh 0: material 55, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  56 "Sphere"
+    submesh 0: material 56, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  57 "Sphere"
+    submesh 0: material 57, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  58 "Sphere"
+    submesh 0: material 58, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  59 "Sphere"
+    submesh 0: material 59, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  60 "Sphere"
+    submesh 0: material 60, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  61 "Sphere"
+    submesh 0: material 61, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  62 "Sphere"
+    submesh 0: material 62, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  63 "Sphere"
+    submesh 0: material 63, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  64 "Sphere"
+    submesh 0: material 64, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  65 "Sphere"
+    submesh 0: material 65, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  66 "Sphere"
+    submesh 0: material 66, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  67 "Sphere"
+    submesh 0: material 67, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  68 "Sphere"
+    submesh 0: material 68, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  69 "Sphere"
+    submesh 0: material 69, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  70 "Sphere"
+    submesh 0: material 70, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  71 "Sphere"
+    submesh 0: material 71, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  72 "Sphere"
+    submesh 0: material 72, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  73 "Sphere"
+    submesh 0: material 73, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  74 "Sphere"
+    submesh 0: material 74, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  75 "Sphere"
+    submesh 0: material 75, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  76 "Sphere"
+    submesh 0: material 76, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  77 "Sphere"
+    submesh 0: material 77, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  78 "Sphere"
+    submesh 0: material 78, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  79 "Sphere"
+    submesh 0: material 79, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  80 "Sphere"
+    submesh 0: material 80, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  81 "Sphere"
+    submesh 0: material 81, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  82 "Sphere"
+    submesh 0: material 82, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  83 "Sphere"
+    submesh 0: material 83, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  84 "Sphere"
+    submesh 0: material 84, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  85 "Sphere"
+    submesh 0: material 85, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  86 "Sphere"
+    submesh 0: material 86, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  87 "Sphere"
+    submesh 0: material 87, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  88 "Sphere"
+    submesh 0: material 88, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  89 "Sphere"
+    submesh 0: material 89, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  90 "Sphere"
+    submesh 0: material 90, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  91 "Sphere"
+    submesh 0: material 91, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  92 "Sphere"
+    submesh 0: material 92, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  93 "Sphere"
+    submesh 0: material 93, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  94 "Sphere"
+    submesh 0: material 94, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  95 "Sphere"
+    submesh 0: material 95, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  96 "Sphere"
+    submesh 0: material 96, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  97 "Sphere"
+    submesh 0: material 97, 5374 vertices, 10600 triangles, 0 UV sets, double-sided, bounds (-0.0003, -0.0003, -0.0003)..(0.0003, 0.0003, 0.0003)
+  98 "Metal"
+    submesh 0: material 98, 45 vertices, 43 triangles, 0 UV sets, bounds (0.0000, 0.0000, 0.0001)..(0.0003, 0.0000, 0.0004)
+    submesh 1: material 98, 82 vertices, 82 triangles, 0 UV sets, bounds (0.0003, 0.0000, 0.0002)..(0.0006, 0.0000, 0.0004)
+    submesh 2: material 98, 51 vertices, 49 triangles, 0 UV sets, bounds (0.0006, 0.0000, 0.0001)..(0.0009, 0.0000, 0.0004)
+    submesh 3: material 98, 92 vertices, 92 triangles, 0 UV sets, bounds (0.0009, 0.0000, 0.0002)..(0.0012, 0.0000, 0.0004)
+    submesh 4: material 98, 19 vertices, 17 triangles, 0 UV sets, bounds (0.0012, 0.0000, 0.0001)..(0.0015, 0.0000, 0.0004)
+  99 "Non-metal"
+    submesh 0: material 98, 35 vertices, 33 triangles, 0 UV sets, bounds (-0.0027, 0.0000, 0.0001)..(-0.0024, 0.0000, 0.0004)
+    submesh 1: material 98, 86 vertices, 86 triangles, 0 UV sets, bounds (-0.0024, 0.0000, 0.0002)..(-0.0021, 0.0000, 0.0004)
+    submesh 2: material 98, 61 vertices, 59 triangles, 0 UV sets, bounds (-0.0021, 0.0000, 0.0002)..(-0.0018, 0.0000, 0.0004)
+    submesh 3: material 98, 4 vertices, 2 triangles, 0 UV sets, bounds (-0.0018, 0.0000, 0.0003)..(-0.0015, 0.0000, 0.0003)
+    submesh 4: material 98, 72 vertices, 70 triangles, 0 UV sets, bounds (-0.0015, 0.0000, 0.0002)..(-0.0012, 0.0000, 0.0004)
+    submesh 5: material 98, 82 vertices, 82 triangles, 0 UV sets, bounds (-0.0012, 0.0000, 0.0002)..(-0.0009, 0.0000, 0.0004)
+    submesh 6: material 98, 51 vertices, 49 triangles, 0 UV sets, bounds (-0.0009, 0.0000, 0.0001)..(-0.0006, 0.0000, 0.0004)
+    submesh 7: material 98, 92 vertices, 92 triangles, 0 UV sets, bounds (-0.0006, 0.0000, 0.0002)..(-0.0003, 0.0000, 0.0004)
+    submesh 8: material 98, 19 vertices, 17 triangles, 0 UV sets, bounds (-0.0003, 0.0000, 0.0001)..(0.0000, 0.0000, 0.0004)
+  100 "Smooth"
+    submesh 0: material 98, 119 vertices, 117 triangles, 0 UV sets, bounds (0.0000, 0.0000, 0.0001)..(0.0003, 0.0000, 0.0004)
+    submesh 1: material 98, 72 vertices, 70 triangles, 0 UV sets, bounds (0.0003, 0.0000, 0.0002)..(0.0006, 0.0000, 0.0004)
+    submesh 2: material 98, 86 vertices, 86 triangles, 0 UV sets, bounds (0.0006, 0.0000, 0.0002)..(0.0009, 0.0000, 0.0004)
+    submesh 3: material 98, 86 vertices, 86 triangles, 0 UV sets, bounds (0.0009, 0.0000, 0.0002)..(0.0012, 0.0000, 0.0004)
+    submesh 4: material 98, 51 vertices, 49 triangles, 0 UV sets, bounds (0.0012, 0.0000, 0.0001)..(0.0015, 0.0000, 0.0004)
+    submesh 5: material 98, 61 vertices, 59 triangles, 0 UV sets, bounds (0.0015, 0.0000, 0.0001)..(0.0018, 0.0000, 0.0004)
+  101 "Rough"
+    submesh 0: material 98, 80 vertices, 80 triangles, 0 UV sets, bounds (-0.0015, 0.0000, 0.0001)..(-0.0012, 0.0000, 0.0004)
+    submesh 1: material 98, 86 vertices, 86 triangles, 0 UV sets, bounds (-0.0012, 0.0000, 0.0002)..(-0.0009, 0.0000, 0.0004)
+    submesh 2: material 98, 50 vertices, 48 triangles, 0 UV sets, bounds (-0.0009, 0.0000, 0.0002)..(-0.0006, 0.0000, 0.0004)
+    submesh 3: material 98, 96 vertices, 96 triangles, 0 UV sets, bounds (-0.0006, 0.0000, 0.0002)..(-0.0003, 0.0000, 0.0005)
+    submesh 4: material 98, 61 vertices, 59 triangles, 0 UV sets, bounds (-0.0003, 0.0000, 0.0001)..(0.0000, 0.0000, 0.0004)
+materials:
+  0 "mat_0": diffuse_color (0.6038, 0.6038, 0.6038), roughness 0.0000
+  1 "mat_1": diffuse_color (0.6038, 0.6038, 0.6038), roughness 0.1667
+  2 "mat_2": diffuse_color (0.6038, 0.6038, 0.6038), roughness 0.3333
+  3 "mat_3": diffuse_color (0.6038, 0.6038, 0.6038)
+  4 "mat_4": diffuse_color (0.6038, 0.6038, 0.6038), roughness 0.6667
+  5 "mat_5": diffuse_color (0.6038, 0.6038, 0.6038), roughness 0.8333
+  6 "mat_6": diffuse_color (0.6038, 0.6038, 0.6038), roughness 1.0000
+  7 "mat_7": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.1667, roughness 0.0000
+  8 "mat_8": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.1667, roughness 0.1667
+  9 "mat_9": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.1667, roughness 0.3333
+  10 "mat_10": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.1667
+  11 "mat_11": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.1667, roughness 0.6667
+  12 "mat_12": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.1667, roughness 0.8333
+  13 "mat_13": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.1667, roughness 1.0000
+  14 "mat_14": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.3333, roughness 0.0000
+  15 "mat_15": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.3333, roughness 0.1667
+  16 "mat_16": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.3333, roughness 0.3333
+  17 "mat_17": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.3333
+  18 "mat_18": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.3333, roughness 0.6667
+  19 "mat_19": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.3333, roughness 0.8333
+  20 "mat_20": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.3333, roughness 1.0000
+  21 "mat_21": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.5000, roughness 0.0000
+  22 "mat_22": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.5000, roughness 0.1667
+  23 "mat_23": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.5000, roughness 0.3333
+  24 "mat_24": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.5000
+  25 "mat_25": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.5000, roughness 0.6667
+  26 "mat_26": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.5000, roughness 0.8333
+  27 "mat_27": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.5000, roughness 1.0000
+  28 "mat_28": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.6667, roughness 0.0000
+  29 "mat_29": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.6667, roughness 0.1667
+  30 "mat_30": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.6667, roughness 0.3333
+  31 "mat_31": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.6667
+  32 "mat_32": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.6667, roughness 0.6667
+  33 "mat_33": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.6667, roughness 0.8333
+  34 "mat_34": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.6667, roughness 1.0000
+  35 "mat_35": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.8333, roughness 0.0000
+  36 "mat_36": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.8333, roughness 0.1667
+  37 "mat_37": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.8333, roughness 0.3333
+  38 "mat_38": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.8333
+  39 "mat_39": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.8333, roughness 0.6667
+  40 "mat_40": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.8333, roughness 0.8333
+  41 "mat_41": diffuse_color (0.6038, 0.6038, 0.6038), metallic 0.8333, roughness 1.0000
+  42 "mat_42": diffuse_color (0.6038, 0.6038, 0.6038), metallic 1.0000, roughness 0.0000
+  43 "mat_43": diffuse_color (0.6038, 0.6038, 0.6038), metallic 1.0000, roughness 0.1667
+  44 "mat_44": diffuse_color (0.6038, 0.6038, 0.6038), metallic 1.0000, roughness 0.3333
+  45 "mat_45": diffuse_color (0.6038, 0.6038, 0.6038), metallic 1.0000
+  46 "mat_46": diffuse_color (0.6038, 0.6038, 0.6038), metallic 1.0000, roughness 0.6667
+  47 "mat_47": diffuse_color (0.6038, 0.6038, 0.6038), metallic 1.0000, roughness 0.8333
+  48 "mat_48": diffuse_color (0.6038, 0.6038, 0.6038), metallic 1.0000, roughness 1.0000
+  49 "mat_49": diffuse_color (0.6038, 0.4397, 0.0123), roughness 0.0000
+  50 "mat_50": diffuse_color (0.6038, 0.4397, 0.0123), roughness 0.1667
+  51 "mat_51": diffuse_color (0.6038, 0.4397, 0.0123), roughness 0.3333
+  52 "mat_52": diffuse_color (0.6038, 0.4397, 0.0123)
+  53 "mat_53": diffuse_color (0.6038, 0.4397, 0.0123), roughness 0.6667
+  54 "mat_54": diffuse_color (0.6038, 0.4397, 0.0123), roughness 0.8333
+  55 "mat_55": diffuse_color (0.6038, 0.4397, 0.0123), roughness 1.0000
+  56 "mat_56": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.1667, roughness 0.0000
+  57 "mat_57": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.1667, roughness 0.1667
+  58 "mat_58": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.1667, roughness 0.3333
+  59 "mat_59": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.1667
+  60 "mat_60": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.1667, roughness 0.6667
+  61 "mat_61": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.1667, roughness 0.8333
+  62 "mat_62": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.1667, roughness 1.0000
+  63 "mat_63": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.3333, roughness 0.0000
+  64 "mat_64": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.3333, roughness 0.1667
+  65 "mat_65": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.3333, roughness 0.3333
+  66 "mat_66": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.3333
+  67 "mat_67": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.3333, roughness 0.6667
+  68 "mat_68": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.3333, roughness 0.8333
+  69 "mat_69": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.3333, roughness 1.0000
+  70 "mat_70": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.5000, roughness 0.0000
+  71 "mat_71": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.5000, roughness 0.1667
+  72 "mat_72": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.5000, roughness 0.3333
+  73 "mat_73": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.5000
+  74 "mat_74": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.5000, roughness 0.6667
+  75 "mat_75": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.5000, roughness 0.8333
+  76 "mat_76": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.5000, roughness 1.0000
+  77 "mat_77": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.6667, roughness 0.0000
+  78 "mat_78": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.6667, roughness 0.1667
+  79 "mat_79": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.6667, roughness 0.3333
+  80 "mat_80": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.6667
+  81 "mat_81": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.6667, roughness 0.6667
+  82 "mat_82": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.6667, roughness 0.8333
+  83 "mat_83": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.6667, roughness 1.0000
+  84 "mat_84": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.8333, roughness 0.0000
+  85 "mat_85": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.8333, roughness 0.1667
+  86 "mat_86": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.8333, roughness 0.3333
+  87 "mat_87": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.8333
+  88 "mat_88": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.8333, roughness 0.6667
+  89 "mat_89": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.8333, roughness 0.8333
+  90 "mat_90": diffuse_color (0.6038, 0.4397, 0.0123), metallic 0.8333, roughness 1.0000
+  91 "mat_91": diffuse_color (0.6038, 0.4397, 0.0123), metallic 1.0000, roughness 0.0000
+  92 "mat_92": diffuse_color (0.6038, 0.4397, 0.0123), metallic 1.0000, roughness 0.1667
+  93 "mat_93": diffuse_color (0.6038, 0.4397, 0.0123), metallic 1.0000, roughness 0.3333
+  94 "mat_94": diffuse_color (0.6038, 0.4397, 0.0123), metallic 1.0000
+  95 "mat_95": diffuse_color (0.6038, 0.4397, 0.0123), metallic 1.0000, roughness 0.6667
+  96 "mat_96": diffuse_color (0.6038, 0.4397, 0.0123), metallic 1.0000, roughness 0.8333
+  97 "mat_97": diffuse_color (0.6038, 0.4397, 0.0123), metallic 1.0000, roughness 1.0000
+  98: diffuse_color (1.0000, 1.0000, 1.0000), metallic 1.0000, roughness 1.0000
+images:
+cameras:
+lights:
+bounds: (-0.0009, -0.0010, -0.0033)..(0.0065, 0.0065, 0.0003)
+report:
+  (empty)

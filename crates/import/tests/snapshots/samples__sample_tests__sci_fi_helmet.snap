@@ -1,0 +1,22 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"SciFiHelmet\")"
+---
+nodes:
+  0 "Camera" at (7.4811, 5.3437, 6.5076) rotated (0.4835, 0.3369, -0.2087, 0.7805) scaled (1.0000, 1.0000, 1.0000)
+  1 "SciFiHelmet" mesh 0
+meshes:
+  0 "SciFiHelmet"
+    submesh 0: material 0, 70074 vertices, 23358 triangles, 1 UV set, tangents, bounds (-1.1512, -1.4587, -1.2511)..(1.1512, 1.4587, 1.2511)
+materials:
+  0 "SciFiHelmet": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb, metallic 1.0000 image 1 b, roughness 1.0000 image 1 g, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000), occlusion 1.0000 image 3 r
+images:
+  0 "SciFiHelmet_BaseColor.png" 2048x2048 rgba8
+  1 "SciFiHelmet_MetallicRoughness.png" 2048x2048 rgba8
+  2 "SciFiHelmet_Normal.png" 2048x2048 rgba8
+  3 "SciFiHelmet_AmbientOcclusion.png" 2048x2048 rgba8
+cameras:
+lights:
+bounds: (-1.1512, -1.4587, -1.2511)..(1.1512, 1.4587, 1.2511)
+report:
+  (empty)

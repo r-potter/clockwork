@@ -1,0 +1,52 @@
+---
+source: crates/import/tests/samples.rs
+expression: "summary(\"FlightHelmet\")"
+---
+nodes:
+  0 "Hose_low" mesh 0
+  1 "RubberWood_low" mesh 1
+  2 "GlassPlastic_low" mesh 2
+  3 "MetalParts_low" mesh 3
+  4 "LeatherParts_low" mesh 4
+  5 "Lenses_low" mesh 5
+meshes:
+  0 "Hose_low"
+    submesh 0: material 0, 10472 vertices, 19680 triangles, 1 UV set, tangents, double-sided, bounds (-0.0722, 0.1041, -0.0884)..(0.1081, 0.3566, 0.1904)
+  1 "RubberWood_low"
+    submesh 0: material 1, 13638 vertices, 24178 triangles, 1 UV set, tangents, bounds (-0.1589, 0.0000, -0.1715)..(0.1629, 0.7025, 0.2000)
+  2 "GlassPlastic_low"
+    submesh 0: material 2, 4676 vertices, 8136 triangles, 1 UV set, tangents, bounds (-0.1408, 0.4410, -0.1078)..(0.1405, 0.6183, 0.1474)
+  3 "MetalParts_low"
+    submesh 0: material 3, 13636 vertices, 20096 triangles, 1 UV set, tangents, bounds (-0.2036, 0.0212, -0.1475)..(0.1327, 0.6024, 0.1995)
+  4 "LeatherParts_low"
+    submesh 0: material 4, 12534 vertices, 21896 triangles, 1 UV set, tangents, bounds (-0.1259, 0.2958, -0.1542)..(0.1249, 0.7160, 0.1292)
+  5 "Lenses_low"
+    submesh 0: material 5, 436 vertices, 736 triangles, 1 UV set, tangents, bounds (-0.1019, 0.5300, 0.0902)..(0.1019, 0.5937, 0.1529)
+materials:
+  0 "HoseMat": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 1 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 1 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 1 r sampler mag linear min linear mip linear wrap repeat repeat
+  1 "RubberWoodMat": diffuse_color (1.0000, 1.0000, 1.0000) image 0 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 1 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 1 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 2 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 1 r sampler mag linear min linear mip linear wrap repeat repeat
+  2 "GlassPlasticMat": diffuse_color (1.0000, 1.0000, 1.0000) image 3 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 4 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 4 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 5 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 4 r sampler mag linear min linear mip linear wrap repeat repeat
+  3 "MetalPartsMat": diffuse_color (1.0000, 1.0000, 1.0000) image 6 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 7 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 7 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 8 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 7 r sampler mag linear min linear mip linear wrap repeat repeat
+  4 "LeatherPartsMat": diffuse_color (1.0000, 1.0000, 1.0000) image 9 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 10 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 10 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 11 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 10 r sampler mag linear min linear mip linear wrap repeat repeat
+  5 "LensesMat": diffuse_color (1.0000, 1.0000, 1.0000) image 12 rgb srgb sampler mag linear min linear mip linear wrap repeat repeat, metallic 1.0000 image 13 b sampler mag linear min linear mip linear wrap repeat repeat, roughness 1.0000 image 13 g sampler mag linear min linear mip linear wrap repeat repeat, normal image 14 rgb scale (2.0000, 2.0000, 2.0000, 1.0000) bias (-1.0000, -1.0000, -1.0000, 0.0000) sampler mag linear min linear mip linear wrap repeat repeat, occlusion 1.0000 image 13 r sampler mag linear min linear mip linear wrap repeat repeat
+images:
+  0 "FlightHelmet_Materials_RubberWoodMat_BaseColor.png" 2048x2048 rgba8
+  1 "FlightHelmet_Materials_RubberWoodMat_OcclusionRoughMetal.png" 2048x2048 rgba8
+  2 "FlightHelmet_Materials_RubberWoodMat_Normal.png" 2048x2048 rgba8
+  3 "FlightHelmet_Materials_GlassPlasticMat_BaseColor.png" 2048x2048 rgba8
+  4 "FlightHelmet_Materials_GlassPlasticMat_OcclusionRoughMetal.png" 2048x2048 rgba8
+  5 "FlightHelmet_Materials_GlassPlasticMat_Normal.png" 2048x2048 rgba8
+  6 "FlightHelmet_Materials_MetalPartsMat_BaseColor.png" 2048x2048 rgba8
+  7 "FlightHelmet_Materials_MetalPartsMat_OcclusionRoughMetal.png" 2048x2048 rgba8
+  8 "FlightHelmet_Materials_MetalPartsMat_Normal.png" 2048x2048 rgba8
+  9 "FlightHelmet_Materials_LeatherPartsMat_BaseColor.png" 2048x2048 rgba8
+  10 "FlightHelmet_Materials_LeatherPartsMat_OcclusionRoughMetal.png" 2048x2048 rgba8
+  11 "FlightHelmet_Materials_LeatherPartsMat_Normal.png" 2048x2048 rgba8
+  12 "FlightHelmet_Materials_LensesMat_BaseColor.png" 1024x1024 rgba8
+  13 "FlightHelmet_Materials_LensesMat_OcclusionRoughMetal.png" 1024x1024 rgba8
+  14 "FlightHelmet_Materials_LensesMat_Normal.png" 1024x1024 rgba8
+cameras:
+lights:
+bounds: (-0.2036, 0.0000, -0.1715)..(0.1629, 0.7160, 0.2000)
+report:
+  /extensionsUsed: KHR_materials_transmission isn't supported, so what it adds is left out
