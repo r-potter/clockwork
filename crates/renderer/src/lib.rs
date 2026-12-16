@@ -23,6 +23,8 @@ mod recorders;
 mod reference;
 mod scene_frame;
 mod snapshot;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod texture;
 
 pub use assets::{MaterialId, MeshId, RenderAssets, RenderAssetsBuilder, SamplerId, TextureId};

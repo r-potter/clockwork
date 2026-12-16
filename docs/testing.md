@@ -209,7 +209,7 @@ See "Documentation and lints" in design 0001 for what each kind of doc comment m
 
 ## Test tiers
 
-Tests are unit tests inside the crate they test, so they can reach its private items (ADR 0006). A crate may also have `tests/`, for tests of its public API, and `benches/`, for benchmarks (see "Benchmarks"). Fixtures another crate's tests need sit behind a `test-support` feature, which that crate enables in its `[dev-dependencies]`: `TestSession` is in `clockwork-diagnostics`'s, and `unissued_texture`, `unissued_buffer`, `unissued_program` and `unissued_sampler`, handles no backend issued, for T0 tests that build and compare commands naming resources with no device, and `unissued_timepoint`, for T0 tests that keep track of submissions, are in `clockwork-rhi`'s.
+Tests are unit tests inside the crate they test, so they can reach its private items (ADR 0006). A crate may also have `tests/`, for tests of its public API, and `benches/`, for benchmarks (see "Benchmarks"). Fixtures another crate's tests need sit behind a `test-support` feature, which that crate enables in its `[dev-dependencies]`: `TestSession` is in `clockwork-diagnostics`'s, and `unissued_texture`, `unissued_buffer`, `unissued_program` and `unissued_sampler`, handles no backend issued, for T0 tests that build and compare commands naming resources with no device, and `unissued_timepoint`, for T0 tests that keep track of submissions, are in `clockwork-rhi`'s. `unissued_mesh`, `unissued_material`, `unissued_texture` and `unissued_sampler`, the renderer's asset IDs no builder issued, for T0 tests of snapshots and materials that name assets, are in `clockwork-renderer`'s.
 
 | Tier | Kind | Needs | How to run |
 |---|---|---|---|
