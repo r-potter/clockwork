@@ -132,8 +132,10 @@ Any unexpected `WARN` or `ERROR` fails the test that caused it, and fails the ap
 The engine is a Cargo workspace with a crate per subsystem, under `crates/`, each named `clockwork-<subsystem>`: see [ADR 0006](decisions/0006-crates-by-subsystem.md). The root package is the `clockwork` binary, the platform layer and the application code above the subsystems. `xtask`, the developer tooling, is in the workspace too, but isn't a default member.
 
 ```
-src/main.rs                     clockwork: platform layer, options, winit event loop, window, frame loop
-src/triangle.rs                 the triangle, drawn through the frame graph until the renderer replaces it
+src/main.rs                     clockwork: platform layer, options, winit event loop, window, frame loop, input
+src/loading.rs                  the loading thread, which imports the scene and builds its residency
+src/scene_view.rs               the scene's residency and render snapshot, until the ECS builds them
+src/viewer.rs                   the viewer's controls: its cameras, exposure and tone mapping
 src/workers.rs                  the frame graph's worker pool, over rayon
 assets/techniques/              the application's techniques, which the frame graph loads
 assets/shaders/                 the application's Slang shaders, which loading a technique compiles

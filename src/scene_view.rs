@@ -8,10 +8,6 @@
 //! materials read their textures, which `add_material` can't check, since a
 //! texture can be shared: each image's [`AlphaContent`], and the UV sets
 //! inputs read.
-#![expect(
-    dead_code,
-    reason = "the loading thread builds the residency and the view, later in render-viewer"
-)]
 
 use std::collections::HashMap;
 use std::sync::Arc;
