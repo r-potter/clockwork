@@ -458,6 +458,20 @@ Outstanding tasks and future work.
       from the pool, 660 µs against 212 µs. Consider recording passes
       whose last frame held few commands inline, on the calling thread,
       or in batches of several to a job.
+- [ ] **Meter lights by their range and cone.** `metered_ev100`
+      (`crates/renderer/src/exposure.rs`) counts every point and spot
+      light at its full intensity over the squared distance to the
+      scene's bounds, ignoring its `range` and a spot's cone, which
+      shading applies. A strong light out of range of the scene, or a
+      spot aimed away from it, raises the EV100, so the scene shows too
+      dark until the exposure keys correct it. One fix is to weight a
+      light outside the bounding sphere by `KHR_lights_punctual`'s range
+      window at its distance to the centre, and by its cone attenuation
+      towards the centre, sharing those functions with the CPU reference
+      and `GpuLight`. A light inside the sphere would count as now, since
+      it lights some of the content whichever way it points. Deferred
+      until a scene shows the problem. Revise design 0005's "Shading"
+      with it.
 - [ ] **Add frame pacing.** The `winit` event loop runs in
       `ControlFlow::Poll` mode so the engine can pace frames itself. For now,
       the swapchain's FIFO present mode limits the frame rate to the
