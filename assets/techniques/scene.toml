@@ -1,5 +1,6 @@
 # A scene: a depth prepass, forward UsdPreviewSurface shading into an HDR
-# target, and tone mapping to the output (design 0005).
+# target, and tone mapping to the output (design 0005). scene-agx.toml is
+# the same with AgX tone mapping: keep the two in step.
 
 [programs.depth]
 source = "scene.slang"

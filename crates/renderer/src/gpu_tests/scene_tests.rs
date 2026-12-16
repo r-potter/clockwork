@@ -75,14 +75,16 @@ fn load_technique(rhi: &dyn RenderHardwareInterface, path: &str) -> Technique {
         .unwrap_or_else(|error| panic!("the technique doesn't load:\n{error}"))
 }
 
-/// The scene technique loads: its shaders compile, the backend creates
-/// its programs without a validation message, and its passes name only
-/// the programs and textures it declares (design 0005, R7).
+/// The scene techniques load, with PBR Neutral and with AgX: their
+/// shaders compile, the backend creates their programs without a
+/// validation message, and their passes name only the programs and
+/// textures they declare (design 0005, R7 and R11).
 #[test]
-fn scene_technique_loads() {
+fn scene_techniques_load() {
     let session = TestSession::new();
     let rhi = backend(&session);
     load_technique(&*rhi, crate::TECHNIQUE);
+    load_technique(&*rhi, crate::AGX_TECHNIQUE);
 }
 
 /// The headless backend and a frame graph running the scene technique,
@@ -1093,5 +1095,55 @@ fn normal_maps_tilt_shading() {
             reference::srgb8(ToneCurve::PbrNeutral.apply(reference::exposed(radiance, scale)))
         },
         "normal-mapped quads, with and without tangents, and a flat map",
+    );
+}
+
+/// A quad filling the frame, drawn with the AgX technique and lit by a
+/// bright, saturated point light close to it, so its texels run from
+/// shadow to the curve's shoulder, matches the reference's AgX at every
+/// texel (design 0005, R11).
+#[test]
+fn agx_matches_reference() {
+    let mut renderer = SceneRenderer::new(crate::AGX_TECHNIQUE);
+    let mut uploader = uploader(renderer.rhi());
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(renderer.rhi().resources()));
+    let quad = add_quad(&mut builder, &mut uploader, 1.5, 0.0);
+    let material = SurfaceMaterial {
+        diffuse_color: Input::constant(Vec3::new(0.8, 0.8, 0.7)),
+        roughness: Input::constant(0.3),
+        ..SurfaceMaterial::default()
+    };
+    let id = builder.add_material(&material);
+    let assets = builder.finish(&mut uploader).unwrap();
+    let uploads = [uploader.flush().unwrap()];
+
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances: vec![Instance {
+            mesh: quad,
+            material: id,
+            transform: Mat4::IDENTITY,
+            double_sided: false,
+        }],
+        lights: vec![light(
+            LightKind::Point {
+                intensity: 20.0,
+                range: None,
+            },
+            Vec3::new(1.0, 0.3, 0.05),
+            Vec3::new(0.2, 0.1, 0.4),
+            Vec3::NEG_Z,
+        )],
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &uploads, &snapshot);
+    let surface = surface_point(&material);
+    assert_texels(
+        &texels,
+        |x, y| {
+            let position = texel_position(x, y, 0.0);
+            expected_texel(&surface, position, &snapshot, ToneCurve::Agx)
+        },
+        "a quad tone mapped with AgX",
     );
 }
