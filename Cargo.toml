@@ -14,7 +14,9 @@ clap.workspace = true
 clockwork-assets.workspace = true
 clockwork-diagnostics.workspace = true
 clockwork-frame-graph.workspace = true
+clockwork-renderer.workspace = true
 clockwork-rhi.workspace = true
+clockwork-scene.workspace = true
 glam.workspace = true
 rayon.workspace = true
 tracing.workspace = true
@@ -23,6 +25,10 @@ winit.workspace = true
 
 [dev-dependencies]
 clockwork-diagnostics = { workspace = true, features = ["test-support"] }
+# Scenes to build residency from, for the T1 tests.
+clockwork-import.workspace = true
+# IDs no builder issued, for the T0 tests of the snapshot builder.
+clockwork-renderer = { workspace = true, features = ["test-support"] }
 clockwork-rhi = { workspace = true, features = ["test-support"] }
 
 # The engine is a crate per subsystem, under `crates/` (ADR 0006), and the
@@ -57,6 +63,8 @@ clockwork-assets = { path = "crates/assets" }
 clockwork-diagnostics = { path = "crates/diagnostics" }
 clockwork-frame-graph = { path = "crates/frame-graph" }
 clockwork-gpu-memory = { path = "crates/gpu-memory" }
+clockwork-import = { path = "crates/import" }
+clockwork-renderer = { path = "crates/renderer" }
 clockwork-rhi = { path = "crates/rhi" }
 clockwork-scene = { path = "crates/scene" }
 clockwork-types = { path = "crates/types" }
