@@ -1147,3 +1147,85 @@ fn agx_matches_reference() {
         "a quad tone mapped with AgX",
     );
 }
+
+/// Assets built on another thread, with their own uploader, render on the
+/// first frame that acquires their upload: a textured quad filling the
+/// frame matches the reference (design 0005, R6).
+#[test]
+fn assets_built_on_another_thread_render() {
+    let mut renderer = SceneRenderer::new(crate::TECHNIQUE);
+    #[rustfmt::skip]
+    let colours: [u8; 16] = [
+        220, 60, 40, 255,   40, 200, 80, 255,
+        60, 80, 230, 255,   200, 200, 60, 255,
+    ];
+    let diffuse_input = |texture, sampler| TextureInput {
+        texture,
+        sampler,
+        channel: Channel::Rgb,
+        scale: Vec4::ONE,
+        bias: Vec4::ZERO,
+        uv_set: 0,
+        transform: None,
+    };
+    let (assets, quad, material, upload) = std::thread::scope(|scope| {
+        let rhi = renderer.rhi();
+        let resources = Arc::clone(rhi.resources());
+        let mut uploader = uploader(rhi);
+        scope
+            .spawn(move || {
+                let mut builder = RenderAssetsBuilder::new(resources);
+                let quad = add_quad(&mut builder, &mut uploader, 1.0, 0.0);
+                let texture = add_texture(
+                    &mut builder,
+                    &mut uploader,
+                    (2, 2),
+                    ColorSpace::Srgb,
+                    &colours,
+                );
+                let sampler = builder.add_sampler(&nearest(Wrap::ClampToEdge)).unwrap();
+                let material = builder.add_material(&SurfaceMaterial {
+                    diffuse_color: Input {
+                        value: Vec3::ZERO,
+                        texture: Some(diffuse_input(texture, sampler)),
+                    },
+                    ..SurfaceMaterial::default()
+                });
+                let assets = builder.finish(&mut uploader).unwrap();
+                (assets, quad, material, uploader.flush().unwrap())
+            })
+            .join()
+            .expect("the loading thread doesn't panic")
+    });
+
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances: vec![Instance {
+            mesh: quad,
+            material,
+            transform: Mat4::IDENTITY,
+            double_sided: false,
+        }],
+        lights: vec![light(
+            LightKind::Directional { illuminance: 3.0 },
+            Vec3::ONE,
+            Vec3::ZERO,
+            Vec3::new(0.0, -0.5, -1.0),
+        )],
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &[upload], &snapshot);
+    assert_texels(
+        &texels,
+        |x, y| {
+            let position = texel_position(x, y, 0.0);
+            let uv = Vec2::new((position.x + 1.0) / 2.0, (1.0 - position.y) / 2.0);
+            let surface = SurfacePoint {
+                diffuse: nearest_texel(&colours, uv, srgb_decode).truncate(),
+                ..SurfacePoint::default()
+            };
+            expected_texel(&surface, position, &snapshot, ToneCurve::PbrNeutral)
+        },
+        "a quad built on another thread",
+    );
+}
