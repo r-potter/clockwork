@@ -15,14 +15,16 @@ mod gpu_tests;
 mod material;
 mod mesh;
 pub mod mips;
+mod snapshot;
 mod texture;
 
 pub use assets::{MaterialId, MeshId, RenderAssets, RenderAssetsBuilder, SamplerId, TextureId};
 pub use camera::CameraView;
 pub use clockwork_types::{
-    Aabb, Channel, ColorSpace, Filter, ImageFormat, Lens, MipmapMode, Projection, Sampler,
-    UvTransform, Wrap,
+    Aabb, Channel, ColorSpace, Filter, ImageFormat, Lens, LightKind, MipmapMode, Projection,
+    Sampler, UvTransform, Wrap,
 };
 pub use descriptions::{AlphaContent, ImageData, MeshData};
 pub use framing::framing_camera;
 pub use material::{Input, SurfaceMaterial, TextureInput};
+pub use snapshot::{AmbientLight, Instance, Light, RenderSnapshot};
