@@ -531,6 +531,8 @@ The application takes command-line options (R14), listed by `cargo run -- --help
 | `--validation <FEATURES>` | `off`, or a comma-separated list of the features in "`CLOCKWORK_VALIDATION`" above. Used if the validation layer is available; otherwise a warning is logged and the application runs without it. | `sync` in debug builds, `off` in release builds |
 | `--exit-after-frames <N>` | Exit cleanly after rendering N frames, at least 1 | Run until the window is closed |
 | `--fail-on-warnings` | Require validation, unless it's off, and exit with an error if any warning or error was logged | Off |
+| `--assets <DIR>` | The directory of assets: techniques, their shaders, and the default scene | The source tree's `assets/` |
+| `--scene <PATH>` | The glTF file to show, imported on a thread of its own. An import that fails ends the run with its error. | BoxTextured, in the assets' `scenes/` |
 
 At exit, the application logs a summary of the warnings and errors it counted, from every subsystem and dependency, at `INFO`:
 
