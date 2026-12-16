@@ -41,23 +41,30 @@ pub fn metered_ev100(lights: &[Light], ambient: &AmbientLight, bounds: Option<Aa
     } else {
         LIGHT_DISTANCE_WITHOUT_BOUNDS
     };
-    let lit: f32 = lights
+    // Summed in f64, where nothing finite lights give can overflow, and a
+    // distance of at least `nearest`, which is above 0, can't square to 0.
+    let lit: f64 = lights
         .iter()
         .map(|light| {
             let illuminance = match light.kind {
-                LightKind::Directional { illuminance } => illuminance,
+                LightKind::Directional { illuminance } => f64::from(illuminance),
                 LightKind::Point { intensity, .. } | LightKind::Spot { intensity, .. } => {
                     let position = light.transform.w_axis.truncate();
-                    let distance = position.distance(centre).max(nearest);
-                    intensity / (distance * distance)
+                    let distance = f64::from(position.distance(centre).max(nearest));
+                    f64::from(intensity) / (distance * distance)
                 }
             };
-            illuminance * luminance(light.colour)
+            illuminance * f64::from(luminance(light.colour))
         })
         .sum();
-    let illuminance = lit + PI * luminance(ambient.sky);
-    if illuminance > 0.0 && illuminance.is_finite() {
-        (illuminance * 100.0 / INCIDENT_CALIBRATION).log2()
+    let illuminance = lit + f64::from(PI * luminance(ambient.sky));
+    if illuminance > 0.0 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "an EV100 is at most about 425, which an f32 holds"
+        )]
+        let ev100 = (illuminance * 100.0 / f64::from(INCIDENT_CALIBRATION)).log2() as f32;
+        ev100
     } else {
         0.0
     }
@@ -148,6 +155,36 @@ mod tests {
         // Without bounds, a light at the origin is measured at a metre.
         let unbounded = metered_ev100(&[point(1000.0, Vec3::ZERO)], &DARK, None);
         assert!((unbounded - at(1.0)).abs() < 1e-4, "{unbounded}");
+    }
+
+    /// Bounds whose radius is above 0 but squares to 0 in an f32, so a
+    /// light at their centre would divide by 0, and its radius.
+    fn tiny_bounds() -> (Aabb, f32) {
+        let bounds = Aabb::from_points([Vec3::ZERO, Vec3::new(4e-23, 0.0, 0.0)])
+            .expect("the points are finite");
+        let radius = bounds.radius();
+        assert!(radius > 0.0 && radius * radius == 0.0, "{radius}");
+        (bounds, radius)
+    }
+
+    /// A point light at the centre of bounds so small that its illuminance
+    /// would overflow an f32 meters a very high EV100, rather than the 0
+    /// of an unlit scene.
+    #[test]
+    fn tiny_bounds_meter_high() {
+        let (bounds, radius) = tiny_bounds();
+        let ev100 = metered_ev100(&[point(1000.0, bounds.centre())], &DARK, Some(bounds));
+        let expected = (1000.0 / f64::from(radius).powi(2) * 0.4).log2();
+        assert!((f64::from(ev100) - expected).abs() < 1e-3, "{ev100}");
+    }
+
+    /// A dark point light at the centre of the same bounds meters 0, as an
+    /// unlit scene does, rather than dividing 0 by 0.
+    #[test]
+    fn a_dark_light_in_tiny_bounds_meters_zero() {
+        let (bounds, _) = tiny_bounds();
+        let ev100 = metered_ev100(&[point(0.0, bounds.centre())], &DARK, Some(bounds));
+        assert_eq!(ev100, 0.0);
     }
 
     /// Lights add: two equal lights meter a stop above one.
