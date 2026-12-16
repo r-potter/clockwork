@@ -1,6 +1,7 @@
 //! Clockwork application entry point: the platform layer, above the engine's
 //! crates (ADR 0006).
 
+mod scene_view;
 mod triangle;
 mod workers;
 

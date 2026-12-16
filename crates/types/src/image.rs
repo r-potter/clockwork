@@ -22,7 +22,7 @@ impl ImageFormat {
 }
 
 /// How an image's values are encoded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ColorSpace {
     /// sRGB-encoded colour, decoded to linear when read. Alpha is linear.
     Srgb,
