@@ -305,6 +305,20 @@ fn expected_texel(
     reference::srgb8(curve.apply(reference::exposed(radiance, scale)))
 }
 
+/// The texel the reference expects where the camera sees nothing in
+/// `snapshot`: its background, exposed and tone mapped with `curve`.
+fn background_texel(snapshot: &RenderSnapshot, curve: ToneCurve) -> [u8; 3] {
+    let scale = exposure_scale(snapshot.ev100, snapshot.camera.lens.exposure);
+    reference::srgb8(curve.apply(reference::exposed(snapshot.background, scale)))
+}
+
+/// Whether the texel at column `x` and row `y` has its centre inside the
+/// square of half-width `half` about `centre`, on X and Y.
+fn is_inside(x: u32, y: u32, centre: Vec2, half: f32) -> bool {
+    let position = texel_position(x, y, 0.0).truncate();
+    (position - centre).abs().max_element() < half
+}
+
 /// Asserts that every texel of `texels` is within [`TOLERANCE`] of
 /// `expected`'s for its column and row, naming the first that isn't.
 fn assert_texels(texels: &[[u8; 3]], expected: impl Fn(u32, u32) -> [u8; 3], what: &str) {
@@ -414,4 +428,148 @@ fn lit_quad_matches_reference() {
             );
         }
     }
+}
+
+/// Of two overlapping quads, the nearer is drawn wherever they overlap,
+/// even drawn first, and the background wherever neither is: the prepass's
+/// reverse-Z test keeps the nearest surface, the forward pass shades only
+/// it, and the background is kept only where nothing was drawn (design
+/// 0005, R7).
+#[test]
+fn nearest_surface_wins_with_reverse_z() {
+    let mut renderer = SceneRenderer::new(crate::TECHNIQUE);
+    let mut uploader = uploader(renderer.rhi());
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(renderer.rhi().resources()));
+    // The nearer quad's mesh is added first, so the draws, sorted by mesh,
+    // draw it first, and only the depth test can keep it.
+    let near = add_quad(&mut builder, &mut uploader, 0.5, 0.5);
+    let far = add_quad(&mut builder, &mut uploader, 0.75, -1.0);
+    let materials = [
+        SurfaceMaterial {
+            diffuse_color: Input::constant(Vec3::new(0.1, 0.7, 0.2)),
+            ..SurfaceMaterial::default()
+        },
+        SurfaceMaterial {
+            diffuse_color: Input::constant(Vec3::new(0.8, 0.1, 0.1)),
+            ..SurfaceMaterial::default()
+        },
+    ];
+    let ids: Vec<MaterialId> = materials
+        .iter()
+        .map(|material| builder.add_material(material))
+        .collect();
+    let assets = builder.finish(&mut uploader).unwrap();
+    let uploads = [uploader.flush().unwrap()];
+
+    let instance = |mesh, material| Instance {
+        mesh,
+        material,
+        transform: Mat4::IDENTITY,
+        double_sided: false,
+    };
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances: vec![instance(far, ids[1]), instance(near, ids[0])],
+        lights: vec![light(
+            LightKind::Point {
+                intensity: 3.0,
+                range: None,
+            },
+            Vec3::ONE,
+            Vec3::new(0.2, 0.3, 2.0),
+            Vec3::NEG_Z,
+        )],
+        background: Vec3::new(0.05, 0.1, 0.3),
+        ev100: 0.5,
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &uploads, &snapshot);
+    let [near_surface, far_surface] = materials.each_ref().map(surface_point);
+    assert_texels(
+        &texels,
+        |x, y| {
+            if is_inside(x, y, Vec2::ZERO, 0.5) {
+                let position = texel_position(x, y, 0.5);
+                expected_texel(&near_surface, position, &snapshot, ToneCurve::PbrNeutral)
+            } else if is_inside(x, y, Vec2::ZERO, 0.75) {
+                let position = texel_position(x, y, -1.0);
+                expected_texel(&far_surface, position, &snapshot, ToneCurve::PbrNeutral)
+            } else {
+                background_texel(&snapshot, ToneCurve::PbrNeutral)
+            }
+        },
+        "two quads over the background",
+    );
+}
+
+/// Quads in each quarter of the frame, seen from behind or mirrored: a
+/// double-sided quad seen from behind is drawn, lit on the side that's
+/// seen, a single-sided one isn't, and a mirrored quad is drawn and lit as
+/// an unmirrored one is, whichever side is seen (design 0005, R10).
+#[test]
+fn double_sided_and_mirrored_instances_face_the_camera() {
+    let mut renderer = SceneRenderer::new(crate::TECHNIQUE);
+    let mut uploader = uploader(renderer.rhi());
+    let mut builder = RenderAssetsBuilder::new(Arc::clone(renderer.rhi().resources()));
+    let quad = add_quad(&mut builder, &mut uploader, 0.375, 0.0);
+    let material = SurfaceMaterial {
+        diffuse_color: Input::constant(Vec3::new(0.7, 0.5, 0.2)),
+        roughness: Input::constant(0.3),
+        ..SurfaceMaterial::default()
+    };
+    let id = builder.add_material(&material);
+    let assets = builder.finish(&mut uploader).unwrap();
+    let uploads = [uploader.flush().unwrap()];
+
+    let behind = Mat4::from_rotation_y(std::f32::consts::PI);
+    let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    // Each quarter's centre, its transform about it, whether it's double
+    // sided, and whether it's drawn.
+    let quarters = [
+        (Vec2::new(-0.5, 0.5), behind, true, true),
+        (Vec2::new(0.5, 0.5), behind, false, false),
+        (Vec2::new(-0.5, -0.5), mirror, false, true),
+        (Vec2::new(0.5, -0.5), mirror * behind, true, true),
+    ];
+    let snapshot = RenderSnapshot {
+        camera: camera(),
+        instances: quarters
+            .iter()
+            .map(|&(centre, transform, double_sided, _)| Instance {
+                mesh: quad,
+                material: id,
+                transform: Mat4::from_translation(centre.extend(0.0)) * transform,
+                double_sided,
+            })
+            .collect(),
+        lights: vec![light(
+            LightKind::Point {
+                intensity: 2.0,
+                range: None,
+            },
+            Vec3::ONE,
+            Vec3::new(-0.1, 0.2, 1.0),
+            Vec3::NEG_Z,
+        )],
+        background: Vec3::new(0.3, 0.05, 0.3),
+        ev100: 0.0,
+        ..RenderSnapshot::default()
+    };
+    let texels = renderer.render(&assets, &uploads, &snapshot);
+    let surface = surface_point(&material);
+    assert_texels(
+        &texels,
+        |x, y| {
+            let drawn = quarters
+                .iter()
+                .any(|&(centre, _, _, drawn)| drawn && is_inside(x, y, centre, 0.375));
+            if drawn {
+                let position = texel_position(x, y, 0.0);
+                expected_texel(&surface, position, &snapshot, ToneCurve::PbrNeutral)
+            } else {
+                background_texel(&snapshot, ToneCurve::PbrNeutral)
+            }
+        },
+        "quads seen from behind and mirrored",
+    );
 }
