@@ -1,6 +1,7 @@
 //! The interim snapshot builder (design 0005, "Loading and residency", ADR
-//! 0007): a scene model's residency, built on the loading thread. The ECS's
-//! extraction replaces it.
+//! 0007): a scene model's residency, and its static instances, lights and
+//! cameras, built on the loading thread, then a render snapshot of them each
+//! frame. The ECS's extraction replaces it.
 //!
 //! Every image, sampler, mesh and material the scene uses is added to a
 //! [`RenderAssetsBuilder`]. Two things are matched to how the scene's
@@ -9,23 +10,35 @@
 //! inputs read.
 #![expect(
     dead_code,
-    reason = "the loading thread builds residency, later in render-viewer"
+    reason = "the loading thread builds the residency and the view, later in render-viewer"
 )]
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use clockwork_renderer::{
-    AlphaContent, ImageData, MaterialId, MeshData, MeshId, RenderAssets, RenderAssetsBuilder,
-    SurfaceMaterial,
+    Aabb, AlphaContent, CameraView, ImageData, Instance, Light, LightKind, MaterialId, MeshData,
+    MeshId, RenderAssets, RenderAssetsBuilder, RenderSnapshot, SurfaceMaterial, metered_ev100,
 };
 use clockwork_rhi::{GpuResources, RhiResult, Upload, Uploader};
 use clockwork_scene::{Channel, ImageFormat, Material, Scene, Submesh, TextureInput};
+use glam::{EulerRot, Mat4, Quat};
 use tracing::info;
 
 /// The most bytes staged between the uploader's flushes, so that loading a
 /// large scene doesn't hold all of it in staging memory at once.
 const FLUSH_BYTES: u64 = 64 << 20;
+
+/// The illuminance of the light a scene with none is given, in lux.
+const DEFAULT_ILLUMINANCE: f32 = 3.0;
+
+/// How far above the horizon the default light shines from, in degrees.
+const DEFAULT_ELEVATION: f32 = 50.0;
+
+/// How far to the right of the scene's front, its +Z, the default light
+/// shines from, in degrees, so faces the framing camera sees, from the
+/// front and to the right, are lit unevenly enough to read their shape.
+const DEFAULT_AZIMUTH: f32 = 30.0;
 
 /// One submesh of a scene's mesh, as the renderer draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +168,117 @@ pub(crate) fn build_assets(
         uploads,
         meshes,
     })
+}
+
+/// A scene's static content, built once when it loads, and the snapshot
+/// of it each frame draws.
+#[derive(Debug, Default)]
+pub(crate) struct SceneView {
+    /// The snapshot: the scene's instances and lights, with the default
+    /// ambient light, whose camera and exposure each frame sets. Kept from
+    /// frame to frame, so its lists aren't copied.
+    snapshot: RenderSnapshot,
+    /// The file's cameras, in the order of the nodes they're on.
+    cameras: Vec<CameraView>,
+    /// The bounds of every instance, or `None` if there are none.
+    bounds: Option<Aabb>,
+}
+
+impl SceneView {
+    /// `scene`'s instances, lights and cameras, placed by their nodes' world
+    /// transforms, drawing what `meshes` says each of its meshes draws, as
+    /// [`build_assets`] built them (R12). A scene without lights is given
+    /// the default light, which is reported.
+    pub(crate) fn new(scene: &Scene, meshes: &[Vec<SubmeshDraw>]) -> Self {
+        let transforms = scene.world_transforms();
+        let mut snapshot = RenderSnapshot::default();
+        let mut cameras = Vec::new();
+        for (node, &transform) in scene.nodes.iter().zip(&transforms) {
+            if let Some(mesh) = node.mesh {
+                snapshot
+                    .instances
+                    .extend(meshes[mesh.index()].iter().map(|draw| Instance {
+                        mesh: draw.mesh,
+                        material: draw.material,
+                        transform,
+                        double_sided: draw.double_sided,
+                    }));
+            }
+            if let Some(light) = node.light {
+                let light = &scene.lights[light.index()];
+                snapshot.lights.push(Light {
+                    kind: light.kind,
+                    colour: light.color,
+                    transform,
+                });
+            }
+            if let Some(camera) = node.camera {
+                cameras.push(CameraView {
+                    transform: without_scale(transform),
+                    lens: scene.cameras[camera.index()].lens,
+                });
+            }
+        }
+        if snapshot.lights.is_empty() {
+            info!(
+                "the scene has no lights, so it's lit by a default light of {DEFAULT_ILLUMINANCE} \
+                 lux from {DEFAULT_ELEVATION}° above the horizon"
+            );
+            snapshot.lights.push(default_light());
+        }
+        Self {
+            snapshot,
+            cameras,
+            bounds: scene.bounds(),
+        }
+    }
+
+    /// The file's cameras, in the order of the nodes they're on.
+    pub(crate) fn cameras(&self) -> &[CameraView] {
+        &self.cameras
+    }
+
+    /// The bounds of every instance, or `None` if there are none.
+    pub(crate) fn bounds(&self) -> Option<Aabb> {
+        self.bounds
+    }
+
+    /// The exposure the scene's lights and ambient light meter, in EV100.
+    pub(crate) fn metered_ev100(&self) -> f32 {
+        metered_ev100(&self.snapshot.lights, &self.snapshot.ambient, self.bounds)
+    }
+
+    /// The snapshot of a frame seen through `camera` at `ev100`.
+    pub(crate) fn snapshot(&mut self, camera: CameraView, ev100: f32) -> &RenderSnapshot {
+        self.snapshot.camera = camera;
+        self.snapshot.ev100 = ev100;
+        &self.snapshot
+    }
+}
+
+/// The light a scene without lights is given: a directional light of
+/// [`DEFAULT_ILLUMINANCE`], shining from [`DEFAULT_ELEVATION`] above the
+/// horizon, and [`DEFAULT_AZIMUTH`] to the right of the scene's front.
+fn default_light() -> Light {
+    Light {
+        kind: LightKind::Directional {
+            illuminance: DEFAULT_ILLUMINANCE,
+        },
+        colour: glam::Vec3::ONE,
+        transform: Mat4::from_quat(Quat::from_euler(
+            EulerRot::YXZ,
+            DEFAULT_AZIMUTH.to_radians(),
+            -DEFAULT_ELEVATION.to_radians(),
+            0.0,
+        )),
+    }
+}
+
+/// `transform` without its scale, so a camera on a scaled node sees as its
+/// lens says, rather than through a scaled view.
+fn without_scale(transform: Mat4) -> Mat4 {
+    let (_, rotation, translation) = transform.to_scale_rotation_translation();
+    Mat4::from_rotation_translation(rotation, translation)
 }
 
 /// A label for an asset: its `name`, or else `kind` and its index.
@@ -321,8 +445,13 @@ where
 
 #[cfg(test)]
 mod tests {
-    use clockwork_renderer::test_support::{unissued_sampler, unissued_texture};
-    use clockwork_scene::{Aabb, ColorSpace, Image, ImageId, Input, MaterialId, Sampler, Vertices};
+    use clockwork_renderer::test_support::{
+        unissued_material, unissued_mesh, unissued_sampler, unissued_texture,
+    };
+    use clockwork_scene::{
+        Camera, ColorSpace, Image, ImageId, Input, Lens, Mesh, Node, NodeId, Sampler, Transform,
+        Vertices,
+    };
     use glam::{Vec2, Vec3, Vec4};
 
     use super::*;
@@ -407,7 +536,7 @@ mod tests {
                 ..Vertices::default()
             },
             indices: vec![0, 1, 2],
-            material: MaterialId(0),
+            material: clockwork_scene::MaterialId(0),
             double_sided: false,
             bounds: Aabb::from_points([Vec3::ZERO]).unwrap(),
         };
@@ -578,6 +707,263 @@ mod tests {
             })
         });
         assert!(error.is_err());
+    }
+
+    /// A submesh of one triangle, from the origin to (1, 1, 0), with the
+    /// scene's first material.
+    fn triangle() -> Submesh {
+        let positions = vec![Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0)];
+        Submesh {
+            bounds: Aabb::from_points(positions.iter().copied()).unwrap(),
+            vertices: Vertices {
+                normals: vec![Vec3::Z; 3],
+                positions,
+                ..Vertices::default()
+            },
+            indices: vec![0, 1, 2],
+            material: clockwork_scene::MaterialId(0),
+            double_sided: false,
+        }
+    }
+
+    /// A node with `transform` and `children`, and nothing on it.
+    fn node(transform: Transform, children: &[u32]) -> Node {
+        Node {
+            transform,
+            children: children.iter().copied().map(NodeId).collect(),
+            ..Node::default()
+        }
+    }
+
+    /// A translation by `offset`.
+    fn moved(offset: Vec3) -> Transform {
+        Transform {
+            translation: offset,
+            ..Transform::IDENTITY
+        }
+    }
+
+    /// The draws of a scene whose one mesh has two submeshes, the second
+    /// double-sided.
+    fn draws() -> Vec<Vec<SubmeshDraw>> {
+        vec![vec![
+            SubmeshDraw {
+                mesh: unissued_mesh(0),
+                material: unissued_material(0),
+                double_sided: false,
+            },
+            SubmeshDraw {
+                mesh: unissued_mesh(1),
+                material: unissued_material(1),
+                double_sided: true,
+            },
+        ]]
+    }
+
+    /// A scene of one mesh of two submeshes on a node scaled by `scale`,
+    /// the child of a node moved by (1, 2, 3).
+    fn placed_mesh(scale: Vec3) -> Scene {
+        let mut child = node(
+            Transform {
+                scale,
+                ..Transform::IDENTITY
+            },
+            &[],
+        );
+        child.mesh = Some(clockwork_scene::MeshId(0));
+        Scene {
+            nodes: vec![node(moved(Vec3::new(1.0, 2.0, 3.0)), &[1]), child],
+            roots: vec![NodeId(0)],
+            meshes: vec![Mesh {
+                name: None,
+                submeshes: vec![triangle(), triangle()],
+            }],
+            materials: vec![Material::default()],
+            ..Scene::default()
+        }
+    }
+
+    /// Each submesh of a mesh on a node is an instance at the node's world
+    /// transform, with its own mesh, material and sidedness, and the bounds
+    /// are the instances' (R12).
+    #[test]
+    fn instances_are_placed_by_their_world_transforms() {
+        let mut view = SceneView::new(&placed_mesh(Vec3::splat(2.0)), &draws());
+        let transform =
+            Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0)) * Mat4::from_scale(Vec3::splat(2.0));
+        let snapshot = view.snapshot(CameraView::default(), 0.0);
+        assert_eq!(
+            snapshot.instances,
+            [
+                Instance {
+                    mesh: unissued_mesh(0),
+                    material: unissued_material(0),
+                    transform,
+                    double_sided: false,
+                },
+                Instance {
+                    mesh: unissued_mesh(1),
+                    material: unissued_material(1),
+                    transform,
+                    double_sided: true,
+                },
+            ]
+        );
+        let bounds = view.bounds().unwrap();
+        assert_eq!(
+            (bounds.min, bounds.max),
+            (Vec3::new(1.0, 2.0, 3.0), Vec3::new(3.0, 4.0, 3.0))
+        );
+    }
+
+    /// A node that mirrors gives its instances a transform that mirrors,
+    /// from which the renderer flips their winding (R10, R12).
+    #[test]
+    fn mirrored_nodes_give_mirrored_instances() {
+        let mut view = SceneView::new(&placed_mesh(Vec3::new(-1.0, 1.0, 1.0)), &draws());
+        let snapshot = view.snapshot(CameraView::default(), 0.0);
+        for instance in &snapshot.instances {
+            assert!(instance.transform.determinant() < 0.0, "{instance:?}");
+        }
+    }
+
+    /// A light is at its node's world position, pointing down its node's
+    /// world -Z, with its kind and colour (R12).
+    #[test]
+    fn lights_are_placed_by_their_world_transforms() {
+        let kind = LightKind::Spot {
+            intensity: 40.0,
+            range: Some(5.0),
+            inner_cone_angle: 0.2,
+            outer_cone_angle: 0.5,
+        };
+        let mut lamp = node(
+            Transform {
+                rotation: Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+                ..Transform::IDENTITY
+            },
+            &[],
+        );
+        lamp.light = Some(clockwork_scene::LightId(0));
+        let scene = Scene {
+            nodes: vec![node(moved(Vec3::new(0.0, 4.0, 0.0)), &[1]), lamp],
+            roots: vec![NodeId(0)],
+            lights: vec![clockwork_scene::Light {
+                name: None,
+                color: Vec3::new(1.0, 0.5, 0.25),
+                kind,
+            }],
+            ..Scene::default()
+        };
+        let mut view = SceneView::new(&scene, &[]);
+        let snapshot = view.snapshot(CameraView::default(), 0.0);
+        let [light] = snapshot.lights.as_slice() else {
+            panic!("{:?}", snapshot.lights);
+        };
+        assert_eq!(light.kind, kind);
+        assert_eq!(light.colour, Vec3::new(1.0, 0.5, 0.25));
+        assert!(
+            light
+                .transform
+                .w_axis
+                .truncate()
+                .abs_diff_eq(Vec3::new(0.0, 4.0, 0.0), 1e-6)
+        );
+        let direction = light.transform.transform_vector3(Vec3::NEG_Z);
+        assert!(direction.abs_diff_eq(Vec3::NEG_Y, 1e-6), "{direction}");
+    }
+
+    /// A scene with no lights is lit by a 3 lux directional light, from 50°
+    /// above the horizon and in front, which meters EV100 0.66 with the
+    /// default ambient light, as `metered_ev100`'s tests expect (R12).
+    #[test]
+    fn a_scene_without_lights_gets_the_default_light() {
+        let mut view = SceneView::new(&placed_mesh(Vec3::ONE), &draws());
+        assert!(
+            (view.metered_ev100() - 0.66).abs() < 0.01,
+            "{}",
+            view.metered_ev100()
+        );
+        let snapshot = view.snapshot(CameraView::default(), 0.0);
+        let [light] = snapshot.lights.as_slice() else {
+            panic!("{:?}", snapshot.lights);
+        };
+        assert_eq!(light.kind, LightKind::Directional { illuminance: 3.0 });
+        let towards = -light.transform.transform_vector3(Vec3::NEG_Z);
+        assert!(
+            (towards.y.asin().to_degrees() - 50.0).abs() < 1e-3,
+            "{towards}"
+        );
+        assert!(towards.z > 0.0 && towards.x > 0.0, "{towards}");
+    }
+
+    /// The file's cameras are kept in the order of their nodes, at their
+    /// world transforms, without their nodes' scale.
+    #[test]
+    fn cameras_are_kept_in_node_order_without_scale() {
+        let lens = |focal_length| Lens {
+            focal_length,
+            ..Lens::default()
+        };
+        let mut first = node(moved(Vec3::Z), &[]);
+        first.camera = Some(clockwork_scene::CameraId(1));
+        let mut second = node(
+            Transform {
+                translation: Vec3::X,
+                scale: Vec3::splat(3.0),
+                ..Transform::IDENTITY
+            },
+            &[],
+        );
+        second.camera = Some(clockwork_scene::CameraId(0));
+        let scene = Scene {
+            nodes: vec![first, second],
+            roots: vec![NodeId(0), NodeId(1)],
+            cameras: vec![
+                Camera {
+                    name: None,
+                    lens: lens(20.0),
+                },
+                Camera {
+                    name: None,
+                    lens: lens(80.0),
+                },
+            ],
+            ..Scene::default()
+        };
+        let view = SceneView::new(&scene, &[]);
+        assert_eq!(
+            view.cameras(),
+            [
+                CameraView {
+                    transform: Mat4::from_translation(Vec3::Z),
+                    lens: lens(80.0),
+                },
+                CameraView {
+                    transform: Mat4::from_translation(Vec3::X),
+                    lens: lens(20.0),
+                },
+            ]
+        );
+        assert_eq!(view.bounds(), None);
+    }
+
+    /// Each frame's snapshot is seen through the camera and at the exposure
+    /// it's given, and keeps the default ambient light.
+    #[test]
+    fn a_snapshot_has_the_frames_camera_and_exposure() {
+        let mut view = SceneView::new(&placed_mesh(Vec3::ONE), &draws());
+        let camera = CameraView {
+            transform: Mat4::from_translation(Vec3::new(0.0, 1.0, 5.0)),
+            lens: Lens::default(),
+        };
+        let snapshot = view.snapshot(camera, 4.5);
+        assert_eq!(snapshot.camera, camera);
+        assert_eq!(snapshot.ev100, 4.5);
+        assert_eq!(
+            snapshot.ambient,
+            clockwork_renderer::AmbientLight::default()
+        );
     }
 
     /// Unnamed assets are labelled by kind and index.
