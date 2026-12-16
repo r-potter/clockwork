@@ -261,11 +261,12 @@ Snapshot tests are T0 too.
 
 ## Benchmarks
 
-Benchmarks measure hot paths against the budgets in their designs, such as design 0002's "Performance", using [`criterion`](https://docs.rs/criterion). Each is in its crate's `benches/`, a separate crate that can reach only the public API, so it measures what callers pay. There are five:
+Benchmarks measure hot paths against the budgets in their designs, such as design 0002's "Performance", using [`criterion`](https://docs.rs/criterion). Each is in its crate's `benches/`, a separate crate that can reach only the public API, so it measures what callers pay. There are six:
 
 - `crates/gpu-memory/benches/allocator.rs` times the TLSF suballocator's and the pool's allocations and frees. It needs no GPU.
 - `crates/frame-graph/benches/compile.rs` times compiling a frame graph of 64 passes and 128 resources (design 0003). It needs no GPU.
 - `crates/frame-graph/benches/execute.rs` times executing a 32-pass frame, with empty recorders and with heavy ones, on one thread and on eight workers of a `rayon` pool, and prints how many allocations a steady-state frame makes, counted by a global allocator of its own (design 0003). Like the RHI's, it needs a GPU, and creates its backend without validation, in a `TestSession`.
+- `crates/renderer/benches/record.rs` times executing a frame of the scene technique with 1000 draws, beside one with none, on one thread, and prints how many allocations each makes in steady state (design 0005). Like the frame graph's `execute`, it needs a GPU, and creates its backend without validation, in a `TestSession`.
 - `crates/import/benches/import.rs` times importing DamagedHelmet and Sponza, the glTF samples design 0004 budgets. It needs no GPU, but needs the samples fetched by `cargo xtask samples` (see "Samples"), so the check runs it once only with `--samples`.
 - `crates/rhi/benches/rhi/` times the RHI, with a module for each group, such as `recording.rs`. It needs a GPU: every group shares one headless backend, created without validation, since the layers would time themselves, but in a `TestSession`, so a warning still fails the run.
 
@@ -275,6 +276,7 @@ cargo bench -p clockwork-gpu-memory -- tlsf/allocate
 cargo bench -p clockwork-frame-graph
 cargo bench -p clockwork-frame-graph -- execute
 cargo bench -p clockwork-import
+cargo bench -p clockwork-renderer -- record
 cargo bench -p clockwork-rhi
 cargo bench -p clockwork-rhi -- recording
 ```

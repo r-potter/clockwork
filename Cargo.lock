@@ -540,6 +540,7 @@ dependencies = [
  "clockwork-frame-graph",
  "clockwork-rhi",
  "clockwork-types",
+ "criterion",
  "glam",
  "half",
  "proptest",
