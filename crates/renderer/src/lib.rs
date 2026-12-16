@@ -9,6 +9,7 @@
 mod assets;
 mod camera;
 mod descriptions;
+mod exposure;
 mod framing;
 #[cfg(test)]
 mod gpu_tests;
@@ -25,6 +26,7 @@ pub use clockwork_types::{
     Sampler, UvTransform, Wrap,
 };
 pub use descriptions::{AlphaContent, ImageData, MeshData};
+pub use exposure::{exposure_scale, metered_ev100};
 pub use framing::framing_camera;
 pub use material::{Input, SurfaceMaterial, TextureInput};
 pub use snapshot::{AmbientLight, Instance, Light, RenderSnapshot};
