@@ -356,6 +356,12 @@ pub struct Instance {
     pub transform: Mat4,
     pub double_sided: bool,
 }
+
+/// A punctual light, pointing down its transform's -Z.
+pub struct Light { pub kind: LightKind, pub colour: Vec3, pub transform: Mat4 }
+
+/// Radiance from the sky above and the ground below, linear RGB, in nits.
+pub struct AmbientLight { pub sky: Vec3, pub ground: Vec3 }
 ```
 
 `Lens` is `clockwork_types::Lens`, the `UsdGeomCamera` parameters, which 0004's `Camera` also holds (ADR 0008). `Light` holds a `clockwork_types::LightKind`, with its intensity in photometric units, a colour and a world transform. The renderer derives `Instance`'s mirroring from the transform's determinant, and whether it's blended or masked from its material, so the builder needn't. Every type is plain data, `Send` and `Sync`, which extraction can produce later.
@@ -578,3 +584,4 @@ Filled in at close-out.
 | 2026-12-08 | Revised during `render-assets`, after review: each mip level is filtered from the level above before it's rounded, so 8-bit rounding doesn't build up down the chain, and where an image's alpha is opacity, colour is weighted by it, so transparent texels' colour doesn't bleed into opaque ones. `ImageData` says whether it is, as an `AlphaContent`, since alpha can be data such as a height map. The image's pixels are read as they're filtered, rather than decoded whole ("Textures and mips"). |
 | 2026-12-15 | Revised during `render-assets`, after review: `RenderAssets` is built by a `RenderAssetsBuilder`, whose `finish` takes the builder and gives the `RenderAssets`, rather than being a method called once on `RenderAssets` itself. Adding a material after the table is packed, or packing it twice, is then a compile error rather than a panic, and `prepare` is only given assets whose material table is uploaded. A builder dropped before it's finished, such as when an upload fails, destroys what it created ("Architecture", "Ownership and lifetimes", "Threading", "API"). |
 | 2026-12-16 | Revised during `render-assets`, after review: the interim builder chooses each image's `AlphaContent` from how the scene's masked and blended materials read it, and gives an input reading a UV set past 1 its constant, reported, since `add_material` panics on it and can't check either, a texture being shareable. `finish` uploads a material table only if a material was added ("Architecture", "Loading and residency") |
+| 2026-12-16 | Revised during `render-technique`, filling in what "The render snapshot" and "Shading" left open. `Light` is a `LightKind`, a linear RGB colour and a world transform, pointing down its -Z, and `AmbientLight` is the sky's and the ground's radiance, linear RGB in nits. The default sky's pale blue is (0.8, 0.9, 1.0), scaled so its luminance, by Rec. 709's weights, is 0.3 nits, and the ground is 0.1 nits in every channel. A snapshot's default background is black and its default EV100 is 0 ("The render snapshot", "Shading") |
